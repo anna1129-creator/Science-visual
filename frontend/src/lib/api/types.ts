@@ -1,0 +1,318 @@
+export type Vec3 = [number, number, number];
+
+export interface Transform {
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+}
+
+export interface Material {
+  base_color: string;
+  roughness: number;
+  metalness: number;
+}
+
+export type ShapeKind = "box" | "sphere" | "plane";
+
+export interface Shape {
+  kind: ShapeKind;
+  size: Vec3;
+}
+
+export const COLOR_MAPS = ["viridis", "plasma", "inferno", "cividis", "coolwarm", "grayscale"] as const;
+export type ColorMapName = (typeof COLOR_MAPS)[number];
+
+export interface ColorRange {
+  mode: "auto" | "custom";
+  min: number | null;
+  max: number | null;
+}
+
+export type Component = number | "magnitude" | null;
+
+export interface DataBinding {
+  dataset_id: number;
+  variable: string | null;
+  component: Component;
+  color_map: ColorMapName;
+  range: ColorRange;
+  point_size: number;
+}
+
+export interface LightProps {
+  kind: "ambient" | "directional";
+  intensity: number;
+  color: string;
+}
+
+export type ObjectType = "group" | "geometry" | "dataset" | "light";
+
+export interface SceneObject {
+  id: string;
+  name: string;
+  type: ObjectType;
+  parent_id: string | null;
+  visible: boolean;
+  locked: boolean;
+  transform: Transform;
+  opacity: number;
+  wireframe: boolean;
+  material: Material;
+  shape: Shape | null;
+  data: DataBinding | null;
+  light: LightProps | null;
+}
+
+export type Axis = "x" | "y" | "z";
+
+export interface SceneView {
+  grid: boolean;
+  axes: boolean;
+  up_axis: "y" | "z";
+  background: string;
+}
+
+export interface Section {
+  enabled: boolean;
+  axis: Axis;
+  position: number;
+  flip: boolean;
+}
+
+export interface CameraState {
+  position: Vec3;
+  target: Vec3;
+  fov: number;
+}
+
+export interface Scene {
+  version: 1;
+  objects: SceneObject[];
+  view: SceneView;
+  section: Section;
+  camera: CameraState | null;
+}
+
+export interface ProjectSummary {
+  id: number;
+  name: string;
+  description: string;
+  scene_revision: number;
+  created_at: string;
+  updated_at: string;
+  dataset_count: number;
+  object_count: number;
+}
+
+export interface Project extends ProjectSummary {
+  scene: Scene;
+}
+
+export interface VersionSummary {
+  id: number;
+  number: number;
+  label: string;
+  kind: "manual" | "restore" | "backup" | "duplicate" | "import";
+  scene_revision: number;
+  created_at: string;
+  object_count: number;
+}
+
+export type Level = "error" | "warning" | "info";
+
+export interface Issue {
+  level: Level;
+  code: string;
+  params: Record<string, unknown>;
+}
+
+export type StepStatus = "ok" | "warning" | "error" | "pending";
+
+export interface Report {
+  steps: Record<string, StepStatus>;
+  issues: Issue[];
+}
+
+export interface Variable {
+  key: string;
+  name: string;
+  association: "point" | "cell";
+  unit: string | null;
+  unit_source: "header" | "user" | null;
+  components: number;
+  dtype: string;
+  count: number;
+  min: (number | null)[];
+  max: (number | null)[];
+  nan_count: number;
+  inf_count: number;
+  empty_count?: number;
+  magnitude?: { min: number | null; max: number | null };
+}
+
+export interface CsvColumn {
+  name: string;
+  header: string;
+  unit: string | null;
+  numeric: boolean;
+  empty_count: number;
+  text_count: number;
+}
+
+export interface Coordinates {
+  system: "cartesian";
+  columns: { x: string | null; y: string | null; z: string | null } | null;
+  source: "detected" | "user" | "file";
+  planar: boolean;
+  length_unit?: string | null;
+  length_unit_source?: "header" | "user" | null;
+  units_differ?: string[] | null;
+}
+
+export interface TimeInfo {
+  source: string;
+  chosen_by?: "detected" | "user";
+  column: string | null;
+  distinct: number;
+  min: number | null;
+  max: number | null;
+}
+
+export interface DatasetMeta {
+  kind: "table" | "mesh";
+  n_points: number;
+  n_cells?: number;
+  bounds: number[] | null;
+  variables: Variable[];
+  coordinates: Coordinates;
+  time: TimeInfo | null;
+  row_count?: number;
+  blank_rows?: number;
+  encoding?: string;
+  delimiter?: string;
+  columns?: CsvColumn[];
+  vtk_type?: string;
+  cell_types?: Record<string, number>;
+  image?: { dimensions: number[]; spacing: number[]; origin: number[] };
+}
+
+export interface DisplayVariable {
+  key: string;
+  name: string;
+  association: "point" | "cell";
+  components: number;
+  index: number;
+}
+
+export interface DisplayManifest {
+  kind: "mesh" | "points" | "bbox" | "none";
+  point_count: number;
+  triangle_count: number;
+  points_total: number;
+  stride: number;
+  skipped: number;
+  bounds: number[] | null;
+  origin: Vec3;
+  planar: boolean;
+  time_filter: { column: string; value: number; distinct: number } | null;
+  variables: DisplayVariable[];
+  method: string | null;
+  precision: string;
+  reason: string | null;
+  source_sha256: string;
+  derived_at: string;
+}
+
+export type DatasetStatus = "processing" | "ready" | "failed" | "cancelled";
+
+export interface Mapping {
+  x: string;
+  y: string;
+  z: string | null;
+  time: string | null;
+}
+
+export interface Dataset {
+  id: number;
+  project_id: number;
+  filename: string;
+  format: string;
+  sha256: string;
+  size: number;
+  status: DatasetStatus;
+  is_sample: boolean;
+  meta: DatasetMeta | null;
+  report: Report | null;
+  display: DisplayManifest | null;
+  mapping: Mapping | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export interface Job {
+  id: number;
+  project_id: number | null;
+  dataset_id: number | null;
+  kind: string;
+  status: JobStatus;
+  progress: number;
+  step: string | null;
+  steps: string[];
+  cancel_requested: boolean;
+  error: { code: string; params: Record<string, unknown> } | null;
+  log: string[];
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface DatasetJob {
+  dataset: Dataset;
+  job: Job;
+}
+
+export interface DatasetEvent {
+  id: number;
+  kind: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface Preview {
+  columns: string[];
+  rows: string[][];
+  truncated: boolean;
+}
+
+export interface FormatInfo {
+  ext: string;
+  label: string;
+  category: string;
+  implemented: boolean;
+}
+
+export interface FeatureInfo {
+  implemented: boolean;
+  phase: number | null;
+}
+
+export interface Capabilities {
+  formats: FormatInfo[];
+  features: Record<string, FeatureInfo>;
+  samples: { name: string; filename: string; formula: string }[];
+  limits: { max_upload_mb: number; max_display_points: number; max_display_triangles: number };
+}
+
+export interface Health {
+  status: string;
+  version: string;
+  database: string;
+  storage: string;
+  job_runner: string;
+  running_jobs: number;
+  libraries: Record<string, string>;
+}
+
+export const TERMINAL_JOB: JobStatus[] = ["succeeded", "failed", "cancelled"];

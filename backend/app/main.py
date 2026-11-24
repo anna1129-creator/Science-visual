@@ -1,0 +1,63 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import update
+
+from app import APP_VERSION
+from app.config import Settings
+from app.datasets.models import Dataset
+from app.datasets.router import router as datasets_router
+from app.db import Database
+from app.jobs.models import Job  # noqa: F401
+from app.jobs.router import router as jobs_router
+from app.jobs.runner import JobRunner, fail_unfinished
+from app.projects.router import router as projects_router
+from app.storage.local import LocalStorage
+from app.system.router import router as system_router
+
+EXPOSED_HEADERS = ["X-SVS-Count", "X-SVS-Components", "X-SVS-Method", "X-SVS-Derived-At", "Content-Disposition"]
+
+
+async def recover(db: Database) -> None:
+    """서버가 꺼질 때 돌던 작업 · 데이터를 실패로 닫기."""
+    async with db.sessions() as session:
+        await fail_unfinished(session)
+        await session.execute(
+            update(Dataset)
+            .where(Dataset.status == "processing")
+            .values(status="failed", report={"steps": {}, "issues": [{"level": "error", "code": "server_restarted", "params": {}}]})
+        )
+        await session.commit()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """앱 만들기. uvicorn app.main:create_app --factory 로 실행."""
+    settings = settings or Settings.from_env()
+    db = Database(settings.database_url)
+    storage = LocalStorage(settings.storage_dir)
+    runner = JobRunner(db, settings.max_jobs)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        """켤 때 테이블 · 복구, 끌 때 연결 닫기."""
+        await db.create_all()
+        await recover(db)
+        yield
+        await db.dispose()
+
+    app = FastAPI(title="Science Visual Studio API", version=APP_VERSION, lifespan=lifespan)
+    app.state.settings = settings
+    app.state.db = db
+    app.state.storage = storage
+    app.state.runner = runner
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=EXPOSED_HEADERS,
+    )
+    for router in (system_router, projects_router, datasets_router, jobs_router):
+        app.include_router(router)
+    return app

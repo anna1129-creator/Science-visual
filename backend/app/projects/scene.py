@@ -1,0 +1,219 @@
+import math
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+MAX_OBJECTS = 2000
+ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+COLOR_MAPS = ("viridis", "plasma", "inferno", "cividis", "coolwarm", "grayscale")
+PARTS = {"geometry": "shape", "dataset": "data", "light": "light"}
+
+
+def _finite(values: list[float]) -> list[float]:
+    """NaN · 무한대 막기."""
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError("values must be finite")
+    return values
+
+
+def _positive(values: list[float]) -> list[float]:
+    """0 보다 큰 값만."""
+    if not all(v > 0 for v in values):
+        raise ValueError("values must be positive")
+    return values
+
+
+Vec3 = Annotated[list[float], Field(min_length=3, max_length=3), AfterValidator(_finite)]
+Size3 = Annotated[Vec3, AfterValidator(_positive)]
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+Color = Annotated[str, Field(pattern=HEX_COLOR)]
+
+
+class Strict(BaseModel):
+    """모르는 칸은 거부."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class Transform(Strict):
+    """표시 위치 · 회전(도) · 크기. 데이터 좌표는 바꾸지 않는다."""
+
+    position: Vec3 = [0.0, 0.0, 0.0]
+    rotation: Vec3 = [0.0, 0.0, 0.0]
+    scale: Vec3 = [1.0, 1.0, 1.0]
+
+    @model_validator(mode="after")
+    def _scale_not_zero(self):
+        """크기 0 은 물체를 없애므로 거부."""
+        if any(abs(s) < 1e-9 for s in self.scale):
+            raise ValueError("scale must not be zero")
+        return self
+
+
+class Material(Strict):
+    """겉모습."""
+
+    base_color: Color = "#9aa4b2"
+    roughness: float = Field(0.6, ge=0, le=1)
+    metalness: float = Field(0.0, ge=0, le=1)
+
+
+class Shape(Strict):
+    """참고용 기본 도형."""
+
+    kind: Literal["box", "sphere", "plane"]
+    size: Size3 = [1.0, 1.0, 1.0]
+
+
+class ColorRange(Strict):
+    """색 범위. auto 는 원본 데이터 전체의 최소 · 최대."""
+
+    mode: Literal["auto", "custom"] = "auto"
+    min: Finite | None = None
+    max: Finite | None = None
+
+    @model_validator(mode="after")
+    def _custom_needs_bounds(self):
+        """custom 이면 min < max."""
+        if self.mode == "custom" and (self.min is None or self.max is None or self.min >= self.max):
+            raise ValueError("custom range needs min < max")
+        return self
+
+
+class DataBinding(Strict):
+    """장면 물체가 가리키는 데이터와 색 설정."""
+
+    dataset_id: int = Field(ge=1)
+    variable: str | None = Field(None, max_length=300)
+    component: int | Literal["magnitude"] | None = Field(None)
+    color_map: Literal[COLOR_MAPS] = "viridis"
+    range: ColorRange = ColorRange()
+    point_size: float = Field(2.0, ge=0.5, le=50)
+
+    @model_validator(mode="after")
+    def _component_range(self):
+        """성분 번호는 0~8."""
+        if isinstance(self.component, int) and not 0 <= self.component <= 8:
+            raise ValueError("component must be 0..8")
+        return self
+
+
+class Light(Strict):
+    """조명."""
+
+    kind: Literal["ambient", "directional"]
+    intensity: float = Field(1.0, ge=0, le=20)
+    color: Color = "#ffffff"
+
+
+class SceneObject(Strict):
+    """장면 물체 하나."""
+
+    id: str = Field(pattern=ID_PATTERN)
+    name: str = Field(min_length=1, max_length=120)
+    type: Literal["group", "geometry", "dataset", "light"]
+    parent_id: str | None = Field(None, pattern=ID_PATTERN)
+    visible: bool = True
+    locked: bool = False
+    transform: Transform = Transform()
+    opacity: float = Field(1.0, ge=0, le=1)
+    wireframe: bool = False
+    material: Material = Material()
+    shape: Shape | None = None
+    data: DataBinding | None = None
+    light: Light | None = None
+
+    @model_validator(mode="after")
+    def _parts_match_type(self):
+        """종류에 맞는 칸만 있어야 한다."""
+        expected = PARTS.get(self.type)
+        for part in PARTS.values():
+            present = getattr(self, part) is not None
+            if present and part != expected:
+                raise ValueError(f"{self.type} object must not have {part}")
+            if not present and part == expected:
+                raise ValueError(f"{self.type} object needs {part}")
+        return self
+
+
+class Section(Strict):
+    """단면 보기(화면에서 자르기만, 계산 없음)."""
+
+    enabled: bool = False
+    axis: Literal["x", "y", "z"] = "x"
+    position: Finite = 0.0
+    flip: bool = False
+
+
+class View(Strict):
+    """화면 설정."""
+
+    grid: bool = True
+    axes: bool = True
+    up_axis: Literal["y", "z"] = "y"
+    background: Color = "#0d1117"
+
+
+class Camera(Strict):
+    """카메라."""
+
+    position: Vec3
+    target: Vec3
+    fov: float = Field(50, ge=10, le=120)
+
+
+class Scene(Strict):
+    """프로젝트 장면 전체."""
+
+    version: Literal[1] = 1
+    objects: list[SceneObject] = Field(default_factory=list, max_length=MAX_OBJECTS)
+    view: View = View()
+    section: Section = Section()
+    camera: Camera | None = None
+
+    @model_validator(mode="after")
+    def _check_tree(self):
+        """아이디 중복 · 없는 부모 · 순환 막기."""
+        by_id: dict[str, SceneObject] = {}
+        for obj in self.objects:
+            if obj.id in by_id:
+                raise ValueError(f"duplicate object id {obj.id}")
+            by_id[obj.id] = obj
+        for obj in self.objects:
+            if obj.parent_id is None:
+                continue
+            parent = by_id.get(obj.parent_id)
+            if parent is None:
+                raise ValueError(f"parent {obj.parent_id} not found")
+            if parent.type != "group":
+                raise ValueError(f"parent {obj.parent_id} is not a group")
+        for obj in self.objects:
+            seen = {obj.id}
+            current = obj
+            while current.parent_id is not None:
+                if current.parent_id in seen:
+                    raise ValueError(f"cycle at {obj.id}")
+                seen.add(current.parent_id)
+                current = by_id[current.parent_id]
+        return self
+
+    def dataset_ids(self) -> set[int]:
+        """장면이 쓰는 데이터 번호."""
+        return {o.data.dataset_id for o in self.objects if o.data is not None}
+
+
+def empty_scene() -> dict:
+    """빈 장면(JSON)."""
+    return Scene().model_dump()
+
+
+def remap_datasets(scene: dict, mapping: dict[int, int]) -> dict:
+    """복제 · 가져오기 때 데이터 번호 바꾸기."""
+    parsed = Scene.model_validate(scene)
+    for obj in parsed.objects:
+        if obj.data is not None:
+            if obj.data.dataset_id not in mapping:
+                raise ValueError(f"dataset {obj.data.dataset_id} not in mapping")
+            obj.data.dataset_id = mapping[obj.data.dataset_id]
+    return parsed.model_dump()
