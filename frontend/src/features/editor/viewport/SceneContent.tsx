@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { Group, Plane } from "three";
 import { Curve, DoubleSide, MathUtils, TubeGeometry, Vector3 } from "three";
 import type { Dataset, Helix, Scene, SceneObject, Series } from "@/lib/api/types";
-import { helixPoint } from "../chirality/chirality";
+import { helixPoint, mirrorSign } from "../chirality/chirality";
 import { inherited } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { childrenOf } from "../state/tree";
@@ -48,6 +48,7 @@ function SceneNode({ object, scene, datasets, series, planes, wireframe, selecte
           series={object.data!.series_id ? series.get(object.data!.series_id) : undefined}
           wireframe={wireframe}
           planes={planes}
+          mirrored={mirrorSign(scene, object.id) < 0}
           onPick={pick}
         />
       ) : null}

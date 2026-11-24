@@ -15,6 +15,7 @@ import type {
   Health,
   Job,
   Mapping,
+  MoleculeDisplay,
   Preview,
   Project,
   ProjectSummary,
@@ -65,6 +66,8 @@ export const datasets = {
   triangles: (id: number) => binary(`/datasets/${id}/display/triangles`),
   values: (id: number, index: number, component: Component, timeIndex = 0) =>
     binary(`/datasets/${id}/display/values/${index}?component=${componentParam(component)}&time_index=${timeIndex}`),
+  molecule: (id: number) => request<MoleculeDisplay>(`/datasets/${id}/display/molecule`),
+  mirror: (id: number) => sendJson<DatasetJob>(`/datasets/${id}/mirror`, "POST", {}),
   outliers: (id: number, variable: string, component: "magnitude" | number) =>
     request<OutlierReport>(`/datasets/${id}/outliers?variable=${encodeURIComponent(variable)}&component=${component}`),
 };

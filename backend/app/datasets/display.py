@@ -52,11 +52,12 @@ def clear(path: Path) -> None:
 
 
 def manifest(kind: str, sha256: str, **fields) -> dict:
-    """표시 정보. kind: mesh | points | bbox | none."""
+    """표시 정보. kind: mesh | points | molecule | bbox | none."""
     base = {
         "kind": kind,
         "point_count": 0,
         "triangle_count": 0,
+        "bond_count": 0,
         "points_total": 0,
         "stride": 1,
         "skipped": 0,

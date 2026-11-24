@@ -1,4 +1,5 @@
 import numpy
+import rdkit
 import pyvista
 import vtk
 from fastapi import APIRouter, Depends, Request
@@ -33,6 +34,7 @@ FEATURES = {
     "time_series": {"implemented": True, "phase": 2},
     "particle_tracing": {"implemented": False, "phase": 4},
     "vorticity": {"implemented": False, "phase": None},
+    "molecule_chirality": {"implemented": True, "phase": None},
 }
 ANALYSES = [
     {"kind": "threshold", "needs": "vtk"},
@@ -57,7 +59,7 @@ async def health(request: Request):
         "storage": state.storage.kind,
         "job_runner": state.runner.kind,
         "running_jobs": state.runner.running(),
-        "libraries": {"vtk": vtk.vtkVersion.GetVTKVersion(), "pyvista": pyvista.__version__, "numpy": numpy.__version__},
+        "libraries": {"vtk": vtk.vtkVersion.GetVTKVersion(), "pyvista": pyvista.__version__, "numpy": numpy.__version__, "rdkit": rdkit.__version__},
     }
 
 

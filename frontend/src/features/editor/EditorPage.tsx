@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Notice, Panel } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { projects, system } from "@/lib/api/endpoints";
-import type { Capabilities, Dataset } from "@/lib/api/types";
+import type { Capabilities, Dataset, Vec3 } from "@/lib/api/types";
 import { AssistantPanel } from "./assistant/AssistantPanel";
 import { DataPanel } from "./data/DataPanel";
 import { GraphEditor } from "./graph/GraphEditor";
@@ -86,10 +86,12 @@ export function EditorPage({ projectId }: { projectId: number }) {
   }, [undo, redo]);
 
   const autoAdd = useCallback(
-    (dataset: Dataset) => {
+    (dataset: Dataset, position: Vec3 | null) => {
       if (!dataset.display || dataset.display.kind === "none") return;
       if (usesDataset(useEditor.getState().scene, dataset.id)) return;
-      edit((s) => addObject(s, datasetObject(dataset)));
+      const obj = datasetObject(dataset);
+      if (position) obj.transform = { ...obj.transform, position };
+      edit((s) => addObject(s, obj));
       useEditor.getState().send({ kind: "fit" });
     },
     [edit],
@@ -197,7 +199,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           />
         }
       >
-        {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} /> : null}
+        {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} /> : null}
         {right === "assistant" ? <AssistantPanel projectId={projectId} datasets={data.datasets} /> : null}
         {right === "presets" ? <PresetsPanel datasets={data.datasets} /> : null}
         {right === "versions" ? <VersionPanel projectId={projectId} flush={save} /> : null}

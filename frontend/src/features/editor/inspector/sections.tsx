@@ -114,16 +114,18 @@ export function TransformSection({ object, patch, extent }: { object: SceneObjec
 }
 
 /** 겉모습. */
-export function AppearanceSection({ object, patch, isPoints }: { object: SceneObject; patch: Patch; isPoints: boolean }) {
+export function AppearanceSection({ object, patch, isPoints, colorless = false }: { object: SceneObject; patch: Patch; isPoints: boolean; colorless?: boolean }) {
   const { t } = useI18n();
   const m = object.material;
   return (
     <Section title={t("inspector.appearance")}>
       <NumberField label={t("inspector.opacity")} value={object.opacity} min={0} max={1} step={0.01} check={(v) => (v < 0 || v > 1 ? "inspector.invalidNumber" : null)} onCommit={(opacity) => patch({ opacity })} />
       {isPoints ? null : <Toggle label={t("inspector.wireframe")} checked={object.wireframe} onChange={(wireframe) => patch({ wireframe })} />}
-      <Field label={t("inspector.baseColor")}>
-        <input type="color" className="h-7 w-full" value={m.base_color} onChange={(e) => patch({ material: { ...m, base_color: e.target.value } })} />
-      </Field>
+      {colorless ? null : (
+        <Field label={t("inspector.baseColor")}>
+          <input type="color" className="h-7 w-full" value={m.base_color} onChange={(e) => patch({ material: { ...m, base_color: e.target.value } })} />
+        </Field>
+      )}
       {isPoints ? null : (
         <>
           <NumberField label={t("inspector.roughness")} value={m.roughness} min={0} max={1} step={0.01} check={(v) => (v < 0 || v > 1 ? "inspector.invalidNumber" : null)} onCommit={(roughness) => patch({ material: { ...m, roughness } })} />

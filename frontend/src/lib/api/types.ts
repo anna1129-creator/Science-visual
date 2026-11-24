@@ -259,7 +259,7 @@ export interface Coordinates {
   source: "detected" | "user" | "file";
   planar: boolean;
   length_unit?: string | null;
-  length_unit_source?: "header" | "user" | null;
+  length_unit_source?: "header" | "user" | "format" | null;
   units_differ?: string[] | null;
 }
 
@@ -273,8 +273,50 @@ export interface TimeInfo {
   values?: number[];
 }
 
+/** 입체 중심 하나. atom 은 파일의 원자 번호(0부터). label: R · S · r · s(가짜 비대칭) · ?(정해지지 않음). */
+export interface StereoCenter {
+  atom: number;
+  element: string;
+  label: string;
+}
+
+export type ChiralityStatus = "chiral" | "achiral" | "meso" | "undetermined";
+
+export interface MoleculeStereo {
+  status: ChiralityStatus;
+  source: "3d_coordinates" | "wedge_bonds";
+  centers: StereoCenter[];
+  unassigned: number;
+  double_bonds: { atoms: [number, number]; label: string }[];
+  smiles: string;
+  mirror_smiles: string;
+  method: string;
+  rule: string;
+}
+
+export interface MoleculeMeta {
+  format: "mol" | "sdf" | "pdb";
+  title: string;
+  formula: string;
+  atoms: number;
+  heavy_atoms: number;
+  bonds: number;
+  dimension: "2d" | "3d";
+  molecules_in_file: number;
+  models: number;
+  stereo: MoleculeStereo;
+}
+
+/** 분자 표시(좌표는 display/positions). bonds 는 원자 번호 두 개씩. */
+export interface MoleculeDisplay {
+  elements: number[];
+  bonds: number[];
+  orders: number[];
+}
+
 export interface DatasetMeta {
-  kind: "table" | "mesh";
+  kind: "table" | "mesh" | "molecule";
+  molecule?: MoleculeMeta;
   n_points: number;
   n_cells?: number;
   bounds: number[] | null;
@@ -300,9 +342,10 @@ export interface DisplayVariable {
 }
 
 export interface DisplayManifest {
-  kind: "mesh" | "points" | "bbox" | "none";
+  kind: "mesh" | "points" | "molecule" | "bbox" | "none";
   point_count: number;
   triangle_count: number;
+  bond_count?: number;
   points_total: number;
   stride: number;
   skipped: number;

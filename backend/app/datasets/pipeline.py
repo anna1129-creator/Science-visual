@@ -2,6 +2,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.datasets import csv_steps, vtk_steps
+from app.molecules import steps as molecule_steps
+from app.molecules.reader import MOLECULE_FORMATS
 from app.datasets.events import add_event
 from app.datasets.issues import DataError, Issues
 from app.datasets.models import Dataset
@@ -32,7 +34,7 @@ def _tracked(key: str, run):
 
 def steps_for(fmt: str) -> list[Step]:
     """형식에 맞는 검증 단계 여섯 개."""
-    module = csv_steps if fmt == "csv" else vtk_steps
+    module = csv_steps if fmt == "csv" else molecule_steps if fmt in MOLECULE_FORMATS else vtk_steps
     return [Step(key, _tracked(key, getattr(module, f"step_{key}"))) for key in STEP_KEYS]
 
 

@@ -20,7 +20,7 @@ import { useViewport } from "../viewport/viewportStore";
 import { NumberField } from "./NumberField";
 import { Section } from "./sections";
 
-type Kind = "mesh" | "points" | "lines" | "glyphs" | "volume" | "bbox" | "none" | "empty" | null;
+type Kind = "mesh" | "points" | "lines" | "glyphs" | "volume" | "molecule" | "bbox" | "none" | "empty" | null;
 
 interface Props {
   object: SceneObject;

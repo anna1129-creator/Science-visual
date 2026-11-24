@@ -25,6 +25,8 @@ from app.deps import get_runner, get_session, get_settings, get_storage
 from app.display_io import binary, select_component, step_rows
 from app.errors import api_error
 from app.jobs.runner import JobRunner, active_jobs
+from app.molecules import chirality as molecule_chirality
+from app.molecules import reader as molecule_reader
 from app.projects.models import Project
 from app.projects.scene import Scene
 from app.series.service import series_using
@@ -317,7 +319,7 @@ def _display_file(storage: LocalStorage, dataset: Dataset):
     """표시 파일 열기."""
     if dataset.status != "ready" or not dataset.display:
         raise api_error(409, "dataset_not_ready", status=dataset.status)
-    if dataset.display["kind"] not in ("mesh", "points"):
+    if dataset.display["kind"] not in ("mesh", "points", "molecule"):
         raise api_error(404, "display_unavailable", kind=dataset.display["kind"])
     path = storage.display_path(dataset.id)
     if not path.is_file():
@@ -377,3 +379,60 @@ async def display_values(
         values = data[f"v{index}"] if rows is None else data[f"v{index}"][rows]
     values, method = select_component(values, component)
     return _binary(values, "f4", dataset, count=len(values), components=values.shape[1], method=method)
+
+
+@router.get("/datasets/{dataset_id}/display/molecule")
+async def display_molecule(
+    dataset_id: int, session: AsyncSession = Depends(get_session), storage: LocalStorage = Depends(get_storage)
+):
+    """분자 표시: 원자 번호 · 결합(원자 번호 두 개씩) · 결합 차수. 좌표는 display/positions."""
+    dataset = await _dataset(session, dataset_id)
+    with _display_file(storage, dataset) as data:
+        if "elements" not in data:
+            raise api_error(404, "display_unavailable", kind=dataset.display["kind"])
+        return {
+            "elements": data["elements"].astype(int).tolist(),
+            "bonds": data["bonds"].astype(int).reshape(-1).tolist(),
+            "orders": [float(v) for v in data["orders"]],
+        }
+
+
+@router.post("/datasets/{dataset_id}/mirror", status_code=202, response_model=DatasetJob)
+async def mirror_molecule(
+    dataset_id: int,
+    session: AsyncSession = Depends(get_session),
+    storage: LocalStorage = Depends(get_storage),
+    runner: JobRunner = Depends(get_runner),
+    settings: Settings = Depends(get_settings),
+):
+    """거울상 이성질체 파일을 만들어 새 데이터로 올린다(x → −x, 사면체 중심 표시 반전). 원본은 그대로."""
+    dataset = await _dataset(session, dataset_id)
+    if dataset.format not in molecule_reader.MOLECULE_FORMATS:
+        raise api_error(422, "mirror_needs_molecule", format=dataset.format)
+    if dataset.status != "ready":
+        raise api_error(409, "dataset_not_ready", status=dataset.status)
+    project = await _project(session, dataset.project_id)
+    path = storage.original_path(dataset.sha256)
+
+    def build() -> tuple[str, bytes]:
+        """원본을 읽어 거울상 파일 내용 만들기."""
+        mol, _, _ = molecule_reader.read_molecule(path, dataset.format)
+        return molecule_chirality.mirrored_file(mol, dataset.format)
+
+    try:
+        ext, content = await asyncio.to_thread(build)
+    except DataError as exc:
+        raise api_error(422, exc.code, **exc.params) from None
+    filename = clean_filename(f"{PurePath(dataset.filename).stem}_mirror.{ext}")
+    sha256, size = storage.save_bytes(content)
+    return await _register(
+        session, runner, storage, settings, project, filename, sha256, size,
+        (
+            "mirror_derived",
+            {
+                "source": dataset.filename,
+                "source_sha256": dataset.sha256,
+                "method": "x -> -x reflection of all atom coordinates; tetrahedral stereo tags inverted",
+            },
+        ),
+    )
