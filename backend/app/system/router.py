@@ -15,7 +15,7 @@ FEATURES = {
     "dashboard": {"implemented": True, "phase": 1},
     "project_library": {"implemented": True, "phase": 1},
     "data_visualization_studio": {"implemented": True, "phase": 1},
-    "scientific_simulation_lab": {"implemented": False, "phase": 2},
+    "scientific_simulation_lab": {"implemented": True, "phase": 2},
     "molecular_visualization_studio": {"implemented": False, "phase": None},
     "medical_biological_visualization": {"implemented": False, "phase": None},
     "animation_studio": {"implemented": False, "phase": 4},
@@ -24,7 +24,22 @@ FEATURES = {
     "node_editor": {"implemented": False, "phase": 3},
     "ai_assistant": {"implemented": False, "phase": 3},
     "undo_redo": {"implemented": False, "phase": 3},
+    "scalar_field": {"implemented": True, "phase": 2},
+    "vector_field": {"implemented": True, "phase": 2},
+    "streamlines": {"implemented": True, "phase": 2},
+    "volume_rendering": {"implemented": True, "phase": 2},
+    "time_series": {"implemented": True, "phase": 2},
+    "particle_tracing": {"implemented": False, "phase": 4},
+    "vorticity": {"implemented": False, "phase": None},
 }
+ANALYSES = [
+    {"kind": "threshold", "needs": "vtk"},
+    {"kind": "contour", "needs": "vtk_point_scalar"},
+    {"kind": "slice", "needs": "vtk"},
+    {"kind": "streamlines", "needs": "vtk_point_vector"},
+    {"kind": "glyphs", "needs": "vtk_vector"},
+    {"kind": "volume", "needs": "vti"},
+]
 
 
 @router.get("/health")
@@ -49,9 +64,11 @@ async def capabilities(settings: Settings = Depends(get_settings)):
         "formats": list(FORMATS),
         "features": FEATURES,
         "samples": [{"name": name, **info} for name, info in SAMPLES.items()],
+        "analyses": ANALYSES,
         "limits": {
             "max_upload_mb": settings.max_upload_mb,
             "max_display_points": settings.max_display_points,
             "max_display_triangles": settings.max_display_triangles,
+            "max_volume_voxels": settings.max_volume_voxels,
         },
     }

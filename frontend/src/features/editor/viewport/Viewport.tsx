@@ -5,7 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { BoxHelper, MathUtils, Plane, Vector3, type Object3D, type PerspectiveCamera } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import type { Dataset, Vec3 } from "@/lib/api/types";
+import type { Dataset, Series, Vec3 } from "@/lib/api/types";
 import { findObject, inherited, updateObject } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { sameBounds, visibleBounds } from "./bounds";
@@ -164,7 +164,7 @@ function CaptureRegistrar() {
 }
 
 /** 3D 뷰포트. */
-export function Viewport({ datasets }: { datasets: Dataset[] }) {
+export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Series[] }) {
   const scene = useEditor((s) => s.scene);
   const select = useEditor((s) => s.select);
   const bounds = useViewport((s) => s.bounds);
@@ -191,7 +191,7 @@ export function Viewport({ datasets }: { datasets: Dataset[] }) {
     >
       <color attach="background" args={[view.background]} />
       <UpAxis upAxis={view.up_axis} />
-      <SceneContent scene={scene} datasets={datasets} planes={planes} />
+      <SceneContent scene={scene} datasets={datasets} series={series} planes={planes} />
       {view.grid ? (
         <Grid
           infiniteGrid

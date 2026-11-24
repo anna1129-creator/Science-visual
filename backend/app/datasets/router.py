@@ -20,10 +20,12 @@ from app.datasets.schemas import DatasetJob, DatasetOut, EventOut, MappingIn, Pr
 from app.datasets.units import refresh_report
 from app.db import utcnow
 from app.deps import get_runner, get_session, get_settings, get_storage
+from app.display_io import binary, select_component, step_rows
 from app.errors import api_error
-from app.jobs.runner import JobRunner
+from app.jobs.runner import JobRunner, active_jobs
 from app.projects.models import Project
 from app.projects.scene import Scene
+from app.series.service import series_using
 from app.storage.local import LocalStorage, TooLarge
 
 router = APIRouter(tags=["datasets"])
@@ -166,11 +168,16 @@ async def delete_dataset(
     """장면에서 쓰지 않는 데이터만 지운다."""
     dataset = await _dataset(session, dataset_id)
     _not_busy(dataset)
+    if await active_jobs(session, dataset.id):
+        raise api_error(409, "dataset_busy")
     project = await _project(session, dataset.project_id)
     scene = Scene.model_validate(project.scene)
     users = [o.name for o in scene.objects if o.data is not None and o.data.dataset_id == dataset_id]
     if users:
         raise api_error(409, "dataset_in_use", objects=users)
+    in_series = [s.name for s in await series_using(session, dataset)]
+    if in_series:
+        raise api_error(409, "dataset_in_series", series=in_series)
     await remove_datasets(session, storage, [dataset])
     await session.commit()
     return Response(status_code=204)
@@ -295,20 +302,21 @@ def _display_file(storage: LocalStorage, dataset: Dataset):
 
 def _binary(array: np.ndarray, dtype: str, dataset: Dataset, **headers) -> Response:
     """작은 끝(little-endian) 이진 응답."""
-    data = np.ascontiguousarray(array, dtype=np.dtype(dtype).newbyteorder("<"))
-    extra = {f"X-SVS-{k.replace('_', '-').title()}": str(v) for k, v in headers.items()}
-    extra["X-SVS-Derived-At"] = dataset.display["derived_at"]
-    return Response(content=data.tobytes(), media_type="application/octet-stream", headers=extra)
+    return binary(array, dtype, dataset.display["derived_at"], **headers)
 
 
 @router.get("/datasets/{dataset_id}/display/positions")
 async def display_positions(
-    dataset_id: int, session: AsyncSession = Depends(get_session), storage: LocalStorage = Depends(get_storage)
+    dataset_id: int,
+    time_index: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_session),
+    storage: LocalStorage = Depends(get_storage),
 ):
-    """점 좌표 float32 (origin 기준)."""
+    """점 좌표 float32 (origin 기준). CSV 여러 시각이면 time_index 시각의 행만."""
     dataset = await _dataset(session, dataset_id)
     with _display_file(storage, dataset) as data:
-        points = data["positions"]
+        rows = step_rows(data, dataset.display.get("time_steps"), time_index)
+        points = data["positions"] if rows is None else data["positions"][rows]
     return _binary(points, "f4", dataset, count=len(points))
 
 
@@ -330,6 +338,7 @@ async def display_values(
     dataset_id: int,
     index: int,
     component: str = Query("all", pattern=r"^(all|magnitude|[0-8])$"),
+    time_index: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
     storage: LocalStorage = Depends(get_storage),
 ):
@@ -339,16 +348,7 @@ async def display_values(
     with _display_file(storage, dataset) as data:
         if index not in known or f"v{index}" not in data:
             raise api_error(404, "variable_not_displayed", index=index)
-        values = data[f"v{index}"]
-    method = "copied"
-    if component == "magnitude":
-        if values.shape[1] < 2:
-            raise api_error(422, "magnitude_needs_vector")
-        values = np.sqrt(np.sum(values.astype(np.float64) ** 2, axis=1, keepdims=True))
-        method = "magnitude=sqrt(sum(component^2)) of displayed float32 values"
-    elif component != "all":
-        c = int(component)
-        if c >= values.shape[1]:
-            raise api_error(422, "component_out_of_range", component=c, components=values.shape[1])
-        values = values[:, c : c + 1]
+        rows = step_rows(data, dataset.display.get("time_steps"), time_index)
+        values = data[f"v{index}"] if rows is None else data[f"v{index}"][rows]
+    values, method = select_component(values, component)
     return _binary(values, "f4", dataset, count=len(values), components=values.shape[1], method=method)

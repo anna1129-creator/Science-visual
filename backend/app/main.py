@@ -6,6 +6,8 @@ from sqlalchemy import update
 
 from app import APP_VERSION
 from app.config import Settings
+from app.analysis.models import Derivation
+from app.analysis.router import router as analysis_router
 from app.datasets.models import Dataset
 from app.datasets.router import router as datasets_router
 from app.db import Database
@@ -13,10 +15,13 @@ from app.jobs.models import Job  # noqa: F401
 from app.jobs.router import router as jobs_router
 from app.jobs.runner import JobRunner, fail_unfinished
 from app.projects.router import router as projects_router
+from app.series.router import router as series_router
 from app.storage.local import LocalStorage
 from app.system.router import router as system_router
 
-EXPOSED_HEADERS = ["X-SVS-Count", "X-SVS-Components", "X-SVS-Method", "X-SVS-Derived-At", "Content-Disposition"]
+EXPOSED_HEADERS = [
+    "X-SVS-Count", "X-SVS-Components", "X-SVS-Method", "X-SVS-Derived-At", "X-SVS-Dimensions", "Content-Disposition",
+]
 
 
 async def recover(db: Database) -> None:
@@ -27,6 +32,11 @@ async def recover(db: Database) -> None:
             update(Dataset)
             .where(Dataset.status == "processing")
             .values(status="failed", report={"steps": {}, "issues": [{"level": "error", "code": "server_restarted", "params": {}}]})
+        )
+        await session.execute(
+            update(Derivation)
+            .where(Derivation.status == "processing")
+            .values(status="failed", error={"code": "server_restarted", "params": {}})
         )
         await session.commit()
 
@@ -58,6 +68,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=EXPOSED_HEADERS,
     )
-    for router in (system_router, projects_router, datasets_router, jobs_router):
+    for router in (system_router, projects_router, datasets_router, series_router, analysis_router, jobs_router):
         app.include_router(router)
     return app

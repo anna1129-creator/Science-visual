@@ -1,5 +1,6 @@
 import type { Object3D } from "three";
 import { create } from "zustand";
+import type { Derivation } from "@/lib/api/types";
 
 export interface ColorInfo {
   min: number;
@@ -13,10 +14,19 @@ export interface LoadInfo {
   error?: unknown;
 }
 
+export interface AnalysisState {
+  derivation: Derivation | null;
+  error: unknown;
+}
+
 interface ViewportState {
   objects: Record<string, Object3D>;
   colors: Record<string, ColorInfo>;
   loads: Record<string, LoadInfo>;
+  analyses: Record<string, AnalysisState>;
+  refreshNonce: number;
+  setAnalysis: (id: string, state: AnalysisState | null) => void;
+  requestRefresh: () => void;
   bounds: number[] | null;
   geometryVersion: number;
   capture: (() => string) | null;
@@ -33,6 +43,15 @@ export const useViewport = create<ViewportState>((set) => ({
   objects: {},
   colors: {},
   loads: {},
+  analyses: {},
+  refreshNonce: 0,
+  setAnalysis: (id, state) =>
+    set((s) => {
+      if (state) return { analyses: { ...s.analyses, [id]: state } };
+      const { [id]: _gone, ...rest } = s.analyses;
+      return { analyses: rest };
+    }),
+  requestRefresh: () => set((s) => ({ refreshNonce: s.refreshNonce + 1 })),
   bounds: null,
   geometryVersion: 0,
   capture: null,

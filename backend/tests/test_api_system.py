@@ -25,17 +25,29 @@ async def test_capabilities_only_marks_real_formats(client):
 
 
 @pytest.mark.asyncio
-async def test_capabilities_features_phase1_only(client):
+async def test_capabilities_features_phase1_and_2(client):
     features = (await client.get("/capabilities")).json()["features"]
     done = sorted(name for name, f in features.items() if f["implemented"])
-    assert done == ["dashboard", "data_visualization_studio", "project_library"]
+    assert done == [
+        "dashboard", "data_visualization_studio", "project_library", "scalar_field", "scientific_simulation_lab",
+        "streamlines", "time_series", "vector_field", "volume_rendering",
+    ]
+    assert all(f["phase"] in (1, 2) for f in features.values() if f["implemented"])
+
+
+@pytest.mark.asyncio
+async def test_capabilities_analyses(client):
+    kinds = [a["kind"] for a in (await client.get("/capabilities")).json()["analyses"]]
+    assert kinds == ["threshold", "contour", "slice", "streamlines", "glyphs", "volume"]
 
 
 @pytest.mark.asyncio
 async def test_capabilities_limits_and_samples(client):
     body = (await client.get("/capabilities")).json()
-    assert body["limits"] == {"max_upload_mb": 5, "max_display_points": 1000, "max_display_triangles": 100000}
-    assert [s["name"] for s in body["samples"]] == ["sphere_surface", "wave_points", "distance_grid"]
+    assert body["limits"] == {
+        "max_upload_mb": 5, "max_display_points": 1000, "max_display_triangles": 100000, "max_volume_voxels": 8388608,
+    }
+    assert [s["name"] for s in body["samples"]] == ["sphere_surface", "wave_points", "distance_grid", "swirl_field"]
     assert all(s["formula"] for s in body["samples"])
 
 

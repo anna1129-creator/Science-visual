@@ -37,6 +37,37 @@ export interface DataBinding {
   color_map: ColorMapName;
   range: ColorRange;
   point_size: number;
+  series_id: number | null;
+  time_index: number;
+  line_width: number;
+  glyph_scale: number;
+}
+
+export type SeedSpec =
+  | { kind: "sphere"; center: Vec3; radius: number; count: number }
+  | { kind: "line"; start: Vec3; end: Vec3; count: number };
+
+export type AnalysisParams =
+  | { kind: "threshold"; variable: string; component: Component; lower: number; upper: number }
+  | { kind: "contour"; variable: string; component: Component; values: number[] }
+  | { kind: "slice"; origin: Vec3; normal: Vec3 }
+  | {
+      kind: "streamlines";
+      vector: string;
+      seed: SeedSpec;
+      direction: "forward" | "backward" | "both";
+      integrator: "rk2" | "rk4" | "rk45";
+      max_length: number | null;
+    }
+  | { kind: "glyphs"; vector: string; max_count: number }
+  | { kind: "volume"; variable: string; component: Component };
+
+export type AnalysisKind = AnalysisParams["kind"];
+export const ANALYSIS_KINDS: AnalysisKind[] = ["threshold", "contour", "slice", "streamlines", "glyphs", "volume"];
+
+export interface Analysis {
+  dataset_id: number;
+  params: AnalysisParams;
 }
 
 export interface LightProps {
@@ -45,7 +76,7 @@ export interface LightProps {
   color: string;
 }
 
-export type ObjectType = "group" | "geometry" | "dataset" | "light";
+export type ObjectType = "group" | "geometry" | "dataset" | "light" | "analysis";
 
 export interface SceneObject {
   id: string;
@@ -61,6 +92,7 @@ export interface SceneObject {
   shape: Shape | null;
   data: DataBinding | null;
   light: LightProps | null;
+  analysis: Analysis | null;
 }
 
 export type Axis = "x" | "y" | "z";
@@ -176,6 +208,7 @@ export interface TimeInfo {
   distinct: number;
   min: number | null;
   max: number | null;
+  values?: number[];
 }
 
 export interface DatasetMeta {
@@ -214,7 +247,7 @@ export interface DisplayManifest {
   bounds: number[] | null;
   origin: Vec3;
   planar: boolean;
-  time_filter: { column: string; value: number; distinct: number } | null;
+  time_steps: { column: string; values: number[]; counts: number[]; totals: number[] } | null;
   variables: DisplayVariable[];
   method: string | null;
   precision: string;
@@ -302,7 +335,60 @@ export interface Capabilities {
   formats: FormatInfo[];
   features: Record<string, FeatureInfo>;
   samples: { name: string; filename: string; formula: string }[];
-  limits: { max_upload_mb: number; max_display_points: number; max_display_triangles: number };
+  analyses: { kind: AnalysisKind; needs: string }[];
+  limits: { max_upload_mb: number; max_display_points: number; max_display_triangles: number; max_volume_voxels: number };
+}
+
+export interface VariableStats {
+  components: number;
+  min: (number | null)[];
+  max: (number | null)[];
+  magnitude?: { min: number | null; max: number | null };
+}
+
+export interface DerivedVariable extends DisplayVariable, VariableStats {}
+
+export interface DerivedManifest {
+  kind: "mesh" | "lines" | "points" | "glyphs" | "volume" | "empty";
+  point_count: number;
+  triangle_count: number;
+  segment_count: number;
+  glyph_count: number;
+  points_total: number;
+  stride: number;
+  bounds: number[] | null;
+  origin: Vec3;
+  variables: DerivedVariable[];
+  volume: { dimensions: Vec3; spacing: Vec3; origin: Vec3; association: "point" | "cell"; stride: number } | null;
+  method: Record<string, unknown>;
+  precision: string;
+  source_sha256: string;
+  derived_at: string;
+}
+
+export interface Derivation {
+  id: number;
+  project_id: number;
+  dataset_id: number;
+  kind: AnalysisKind;
+  params: AnalysisParams;
+  status: "processing" | "ready" | "failed" | "cancelled";
+  display: DerivedManifest | null;
+  error: { code: string; params: Record<string, unknown> } | null;
+  issues: Issue[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Series {
+  id: number;
+  project_id: number;
+  name: string;
+  dataset_ids: number[];
+  times: (number | null)[];
+  time_source: "field" | "order";
+  stats: Record<string, VariableStats>;
+  created_at: string;
 }
 
 export interface Health {

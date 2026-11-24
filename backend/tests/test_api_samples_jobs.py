@@ -25,7 +25,7 @@ async def sample(client, app, project_id: int, name: str) -> dict:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "name, kind, fmt",
-    [("sphere_surface", "mesh", "vtp"), ("wave_points", "points", "csv"), ("distance_grid", "mesh", "vtu")],
+    [("sphere_surface", "mesh", "vtp"), ("wave_points", "points", "csv"), ("distance_grid", "mesh", "vtu"), ("swirl_field", "mesh", "vti")],
 )
 async def test_samples_are_marked(client, app, project, name, kind, fmt):
     data = await sample(client, app, project["id"], name)
@@ -167,3 +167,21 @@ async def test_health_counts_running_jobs(client, app, project, monkeypatch):
     await app.state.runner.drain()
     assert running == 1
     assert (await client.get("/health")).json()["running_jobs"] == 0
+
+
+@pytest.mark.asyncio
+async def test_swirl_sample_supports_phase2(client, app, project):
+    data = await sample(client, app, project["id"], "swirl_field")
+    keys = {v["key"]: v for v in data["meta"]["variables"]}
+    assert keys["point:U"]["components"] == 3
+    assert keys["point:density"]["max"][0] == pytest.approx(1.0)
+    for params in (
+        {"kind": "volume", "variable": "point:density"},
+        {"kind": "glyphs", "vector": "point:U", "max_count": 500},
+        {"kind": "streamlines", "vector": "point:U", "seed": {"kind": "line", "start": [0.3, 0, 0], "end": [0.6, 0, 0], "count": 4}},
+    ):
+        res = await client.post(f"/datasets/{data['id']}/analyses", json={"params": params})
+        assert res.status_code == 202, res.text
+    await app.state.runner.drain()
+    jobs = (await client.get("/jobs", params={"project_id": project["id"]})).json()
+    assert [j["status"] for j in jobs if j["kind"] == "analysis"] == ["succeeded"] * 3

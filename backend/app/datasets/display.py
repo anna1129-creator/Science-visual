@@ -63,7 +63,7 @@ def manifest(kind: str, sha256: str, **fields) -> dict:
         "bounds": None,
         "origin": [0.0, 0.0, 0.0],
         "planar": False,
-        "time_filter": None,
+        "time_steps": None,
         "variables": [],
         "method": None,
         "precision": PRECISION,

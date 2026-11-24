@@ -33,6 +33,7 @@ from app.projects.service import (
     delete_project,
     duplicate_project,
     missing_datasets,
+    series_problem,
 )
 from app.storage.local import LocalStorage, TooLarge
 
@@ -239,6 +240,9 @@ async def restore_version(project_id: int, version_id: int, session: AsyncSessio
     missing = await missing_datasets(session, project.id, scene)
     if missing:
         raise api_error(409, "version_missing_datasets", ids=missing)
+    problem = await series_problem(session, project.id, scene)
+    if problem:
+        raise api_error(409, "version_missing_series", **problem[1])
     await add_version(session, project, "backup", f"v{version.number}")
     project.scene = scene.model_dump()
     project.scene_revision += 1

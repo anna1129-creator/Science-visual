@@ -1,4 +1,14 @@
-import type { Dataset, LightProps, ObjectType, Scene, SceneObject, ShapeKind } from "@/lib/api/types";
+import type {
+  AnalysisParams,
+  DataBinding,
+  Dataset,
+  LightProps,
+  ObjectType,
+  Scene,
+  SceneObject,
+  Series,
+  ShapeKind,
+} from "@/lib/api/types";
 
 /** 장면 물체 아이디(서버 규칙 ^[A-Za-z0-9_-]{1,64}$). */
 export function newId(): string {
@@ -33,6 +43,23 @@ export function baseObject(type: ObjectType, name: string): SceneObject {
     shape: null,
     data: null,
     light: null,
+    analysis: null,
+  };
+}
+
+/** 데이터 화면 설정 기본값(서버 기본값과 같다). */
+export function binding(datasetId: number, variable: string | null, components: number): DataBinding {
+  return {
+    dataset_id: datasetId,
+    variable,
+    component: components > 1 ? "magnitude" : null,
+    color_map: "viridis",
+    range: { mode: "auto", min: null, max: null },
+    point_size: 3,
+    series_id: null,
+    time_index: 0,
+    line_width: 2,
+    glyph_scale: 1,
   };
 }
 
@@ -51,23 +78,36 @@ export function lightObject(kind: LightProps["kind"], name: string): SceneObject
   };
 }
 
-/** 데이터 물체. 좌표 열이 아닌 첫 스칼라 변수로 색을 칠한다(없으면 좌표라도). */
-export function datasetObject(dataset: Dataset): SceneObject {
+/** 색을 칠할 첫 변수: 좌표 · 시간 열이 아닌 첫 스칼라(없으면 좌표라도). */
+function firstVariable(dataset: Dataset) {
   const variables = dataset.display?.variables ?? [];
-  const coordinates = new Set(Object.values(dataset.meta?.coordinates.columns ?? {}).filter(Boolean));
-  const physical = variables.filter((v) => !coordinates.has(v.name));
-  const first = physical.find((v) => v.components === 1) ?? physical[0] ?? variables.find((v) => v.components === 1) ?? variables[0];
-  return {
-    ...baseObject("dataset", dataset.filename),
-    data: {
-      dataset_id: dataset.id,
-      variable: first ? first.key : null,
-      component: first && first.components > 1 ? "magnitude" : null,
-      color_map: "viridis",
-      range: { mode: "auto", min: null, max: null },
-      point_size: 3,
-    },
-  };
+  const skip = new Set(Object.values(dataset.meta?.coordinates.columns ?? {}).filter(Boolean));
+  if (dataset.meta?.time?.column) skip.add(dataset.meta.time.column);
+  const physical = variables.filter((v) => !skip.has(v.name));
+  return physical.find((v) => v.components === 1) ?? physical[0] ?? variables.find((v) => v.components === 1) ?? variables[0];
+}
+
+/** 데이터 물체. */
+export function datasetObject(dataset: Dataset): SceneObject {
+  const first = firstVariable(dataset);
+  return { ...baseObject("dataset", dataset.filename), data: binding(dataset.id, first?.key ?? null, first?.components ?? 1) };
+}
+
+/** 시계열 물체: 첫 시각의 데이터셋으로 시작. */
+export function seriesObject(series: Series, first: Dataset): SceneObject {
+  const obj = datasetObject(first);
+  return { ...obj, name: series.name, data: { ...obj.data!, series_id: series.id, time_index: 0 } };
+}
+
+/** 계산 물체. 색은 계산에 쓴 변수로 시작한다. */
+export function analysisObject(dataset: Dataset, params: AnalysisParams, name: string): SceneObject {
+  const variables = dataset.meta?.variables ?? [];
+  const fallback = variables.find((v) => v.association === "point" && v.components === 1) ?? variables[0];
+  const key = "variable" in params ? params.variable : "vector" in params ? params.vector : (fallback?.key ?? null);
+  const components = dataset.meta?.variables.find((v) => v.key === key)?.components ?? 1;
+  const data = binding(dataset.id, key, components);
+  if ("component" in params && params.component !== null) data.component = params.component;
+  return { ...baseObject("analysis", name), analysis: { dataset_id: dataset.id, params }, data };
 }
 
 /** 그룹. */

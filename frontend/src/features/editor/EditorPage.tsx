@@ -122,15 +122,15 @@ export function EditorPage({ projectId }: { projectId: number }) {
         {left === "scene" ? (
           <SceneHierarchy />
         ) : (
-          <DataPanel projectId={projectId} datasets={data.datasets} capabilities={capabilities} refresh={data.refresh} addWhenReady={data.addWhenReady} />
+          <DataPanel projectId={projectId} datasets={data.datasets} series={data.series} capabilities={capabilities} refresh={data.refresh} addWhenReady={data.addWhenReady} />
         )}
       </Panel>
 
       <div className="order-2 flex min-h-0 flex-col lg:order-none">
         <ViewportToolbar />
         <div className="relative min-h-0 flex-1">
-          <Viewport datasets={data.datasets} />
-          <ColorBar scene={scene} selectedId={selectedId} datasets={data.datasets} />
+          <Viewport datasets={data.datasets} series={data.series} />
+          <ColorBar scene={scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={scene} datasets={data.datasets} />
         </div>
       </div>
@@ -148,7 +148,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           />
         }
       >
-        {right === "inspector" ? <Inspector datasets={data.datasets} /> : <VersionPanel projectId={projectId} flush={save} />}
+        {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} /> : <VersionPanel projectId={projectId} flush={save} />}
       </Panel>
 
       <Panel className="order-5 border-t lg:order-none lg:col-span-3" title={t("editor.jobs")}>

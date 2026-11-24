@@ -17,6 +17,10 @@ SAMPLES = {
         "filename": "sample_distance_grid.vtu",
         "formula": "11x11x11 voxel grid on [-1,1]^3; point value distance = sqrt(x^2+y^2+z^2); cell value cell_id = index",
     },
+    "swirl_field": {
+        "filename": "sample_swirl_field.vti",
+        "formula": "21x21x21 ImageData on [-1,1]^3; point vector U = (-y, x, 0.2); point value density = exp(-(x^2+y^2+z^2)/0.25)",
+    },
 }
 
 
@@ -37,6 +41,16 @@ def _distance(path: Path) -> None:
     mesh.save(str(path))
 
 
+def _swirl(path: Path) -> None:
+    """회전하며 올라가는 벡터장과 가운데가 진한 밀도."""
+    grid = pv.ImageData(dimensions=(21, 21, 21), spacing=(0.1, 0.1, 0.1), origin=(-1.0, -1.0, -1.0))
+    points = np.asarray(grid.points)
+    x, y, z = points[:, 0], points[:, 1], points[:, 2]
+    grid.point_data["U"] = np.column_stack([-y, x, np.full_like(x, 0.2)])
+    grid.point_data["density"] = np.exp(-(x**2 + y**2 + z**2) / 0.25)
+    grid.save(str(path))
+
+
 def wave_csv() -> bytes:
     """해석식으로 만든 점 구름 CSV."""
     axis = np.linspace(-2.0, 2.0, 41)
@@ -55,8 +69,9 @@ def build(name: str, tmp: Path) -> bytes:
     if name == "wave_points":
         return wave_csv()
     target = tmp.with_suffix(Path(SAMPLES[name]["filename"]).suffix)
+    makers = {"sphere_surface": _sphere, "distance_grid": _distance, "swirl_field": _swirl}
     try:
-        (_sphere if name == "sphere_surface" else _distance)(target)
+        makers[name](target)
         return target.read_bytes()
     finally:
         target.unlink(missing_ok=True)

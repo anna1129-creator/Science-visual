@@ -120,16 +120,76 @@ async def test_sampling_over_limit(client, app, project):
     assert data["meta"]["variables"][0]["max"] == [2499.0]
 
 
+TIMED = b"x,y,z,time,v\n0,0,0,0.5,3\n0,0,0,0.0,1\n1,0,0,0.0,2\n1,0,0,0.5,4\n2,0,0,1.0,5\n"
+
+
 @pytest.mark.asyncio
-async def test_multiple_times_show_first_only(client, app, project):
-    content = b"x,y,z,time,v\n0,0,0,0.0,1\n1,0,0,0.0,2\n0,0,0,0.5,3\n1,0,0,0.5,4\n"
-    data = await ready(client, app, project["id"], "t.csv", content)
+async def test_multiple_times_each_selectable(client, app, project):
+    data = await ready(client, app, project["id"], "t.csv", TIMED)
     assert data["meta"]["time"] == {
-        "source": "column:time", "chosen_by": "detected", "column": "time", "distinct": 2, "min": 0.0, "max": 0.5,
+        "source": "column:time", "chosen_by": "detected", "column": "time", "distinct": 3, "min": 0.0, "max": 1.0,
+        "values": [0.0, 0.5, 1.0],
     }
-    assert data["display"]["time_filter"] == {"column": "time", "value": 0.0, "distinct": 2}
-    assert data["display"]["point_count"] == 2
-    assert "time_multiple_values" in issue_codes(data, "warning")
+    steps = data["display"]["time_steps"]
+    assert steps == {"column": "time", "values": [0.0, 0.5, 1.0], "counts": [2, 2, 1], "totals": [2, 2, 1]}
+    assert "time_multiple_values" in issue_codes(data, "info")
+    v = next(x["index"] for x in data["display"]["variables"] if x["name"] == "v")
+    got = []
+    for step in range(3):
+        values = await client.get(f"/datasets/{data['id']}/display/values/{v}", params={"time_index": step})
+        got.append(floats(values.content).tolist())
+    assert got == [[1, 2], [3, 4], [5]]
+
+
+@pytest.mark.asyncio
+async def test_time_positions_match_rows(client, app, project):
+    data = await ready(client, app, project["id"], "t.csv", TIMED)
+    res = await client.get(f"/datasets/{data['id']}/display/positions", params={"time_index": 2})
+    points = floats(res.content).reshape(-1, 3) + np.array(data["display"]["origin"])
+    assert points.tolist() == [[2, 0, 0]]
+    assert res.headers["x-svs-count"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_time_index_out_of_range(client, app, project):
+    data = await ready(client, app, project["id"], "t.csv", TIMED)
+    res = await client.get(f"/datasets/{data['id']}/display/positions", params={"time_index": 3})
+    assert res.status_code == 422
+    assert res.json()["detail"] == {"code": "time_index_out_of_range", "params": {"time_index": 3, "steps": 3}}
+
+
+@pytest.mark.asyncio
+async def test_time_index_without_time(client, app, project):
+    data = await ready(client, app, project["id"], "a.csv", b"x,y,z\n0,0,0\n")
+    assert (await client.get(f"/datasets/{data['id']}/display/positions", params={"time_index": 1})).status_code == 422
+    assert (await client.get(f"/datasets/{data['id']}/display/positions", params={"time_index": 0})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_rows_without_time_are_reported(client, app, project):
+    content = b"x,y,z,time\n0,0,0,0\n1,0,0,\n2,0,0,1\n"
+    data = await ready(client, app, project["id"], "t.csv", content)
+    assert "display_rows_no_time" in issue_codes(data, "warning")
+    assert data["display"]["time_steps"]["counts"] == [1, 1]
+
+
+@pytest.mark.asyncio
+async def test_time_sampling_per_step(client, app, project):
+    rows = [f"{i},0,0,0" for i in range(2500)] + [f"{i},0,0,1" for i in range(10)]
+    data = await ready(client, app, project["id"], "t.csv", ("x,y,z,time\n" + "\n".join(rows) + "\n").encode())
+    steps = data["display"]["time_steps"]
+    assert data["display"]["stride"] == 3
+    assert steps["totals"] == [2500, 10]
+    assert steps["counts"] == [834, 4]
+
+
+@pytest.mark.asyncio
+async def test_step_ranks():
+    import numpy as np_
+
+    from app.datasets.csv_steps import step_ranks
+
+    assert step_ranks(np_.array([1, 0, 1, 0, 1])).tolist() == [0, 0, 1, 1, 2]
 
 
 @pytest.mark.asyncio
@@ -149,6 +209,7 @@ async def test_user_can_turn_off_detected_time(client, app, project):
     await app.state.runner.drain()
     fixed = (await client.get(f"/datasets/{data['id']}")).json()
     assert fixed["meta"]["time"] is None
+    assert fixed["display"]["time_steps"] is None
     assert fixed["display"]["point_count"] == 2
 
 
@@ -160,13 +221,13 @@ async def test_user_can_choose_time_column(client, app, project):
     await app.state.runner.drain()
     fixed = (await client.get(f"/datasets/{data['id']}")).json()
     assert fixed["meta"]["time"]["chosen_by"] == "user"
-    assert fixed["display"]["time_filter"]["column"] == "step_no"
+    assert fixed["display"]["time_steps"]["column"] == "step_no"
 
 
 @pytest.mark.asyncio
 async def test_single_time_value(client, app, project):
     data = await ready(client, app, project["id"], "t.csv", b"x,y,t\n0,0,1.5\n1,1,1.5\n")
-    assert data["display"]["time_filter"] is None
+    assert data["display"]["time_steps"] is None
     assert "time_single_value" in issue_codes(data, "info")
 
 

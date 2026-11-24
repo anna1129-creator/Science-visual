@@ -6,6 +6,8 @@ from app.datasets.issues import DataError
 from app.datasets.stats import array_stats, bounds_of
 from app.datasets.units import coordinate_unit, unit_issues
 
+MAX_TIME_STEPS = 10_000
+
 
 def _columns(state: dict) -> dict:
     """이름 → 열."""
@@ -147,16 +149,28 @@ def step_time(state: dict) -> None:
         "min": float(distinct[0]) if distinct.size else None,
         "max": float(distinct[-1]) if distinct.size else None,
     }
-    if distinct.size > 1:
-        state["issues"].warning(
-            "time_multiple_values", column=column.name, distinct=int(distinct.size), shown=float(distinct[0])
-        )
+    if distinct.size > MAX_TIME_STEPS:
+        state["issues"].warning("time_too_many_steps", column=column.name, distinct=int(distinct.size), limit=MAX_TIME_STEPS)
+        state["time_column"] = None
+    elif distinct.size > 1:
+        meta["time"]["values"] = [float(v) for v in distinct]
+        state["issues"].info("time_multiple_values", column=column.name, distinct=int(distinct.size))
     elif distinct.size == 1:
         state["issues"].info("time_single_value", column=column.name, value=float(distinct[0]))
 
 
+def step_ranks(steps: np.ndarray) -> np.ndarray:
+    """같은 시각 안에서 몇 번째 행인지(파일 순서)."""
+    order = np.argsort(steps, kind="stable")
+    sorted_steps = steps[order]
+    starts = np.searchsorted(sorted_steps, sorted_steps, side="left")
+    ranks = np.empty_like(order)
+    ranks[order] = np.arange(steps.size) - starts
+    return ranks
+
+
 def step_preview(state: dict) -> None:
-    """6 미리보기: 점 구름 파생. 여러 시각이면 첫 시각만."""
+    """6 미리보기: 점 구름 파생. 여러 시각이면 시각마다 따로 고를 수 있게(보간 없음)."""
     issues = state["issues"]
     meta = state["meta"]
     sha = state["sha256"]
@@ -173,12 +187,13 @@ def step_preview(state: dict) -> None:
     if skipped:
         issues.warning("display_rows_skipped", count=skipped)
     keep = finite
-    time_filter = None
     column = state.get("time_column")
-    if column is not None and meta["time"]["distinct"] > 1:
-        shown = meta["time"]["min"]
-        keep = keep & (column.values == shown)
-        time_filter = {"column": column.name, "value": shown, "distinct": meta["time"]["distinct"]}
+    times = (meta.get("time") or {}).get("values") if column is not None else None
+    if times:
+        timed = np.isfinite(column.values)
+        if int((keep & ~timed).sum()):
+            issues.warning("display_rows_no_time", count=int((keep & ~timed).sum()))
+        keep = keep & timed
     rows = np.nonzero(keep)[0]
     total = int(rows.size)
     if total == 0:
@@ -186,29 +201,38 @@ def step_preview(state: dict) -> None:
         display.clear(path)
         state["display"] = display.manifest("none", sha, reason="no_finite_points", skipped=skipped)
         return
-    stride = display.stride_for(total, state["limits"]["points"])
-    rows = rows[::stride]
+    steps = np.searchsorted(np.asarray(times), column.values[rows]).astype(np.uint32) if times else np.zeros(total, np.uint32)
+    totals = np.bincount(steps, minlength=len(times) if times else 1)
+    stride = display.stride_for(int(totals.max()), state["limits"]["points"])
+    chosen = step_ranks(steps) % stride == 0
+    rows, steps = rows[chosen], steps[chosen]
+    counts = np.bincount(steps, minlength=totals.size)
     if stride > 1:
-        issues.info("display_sampled", stride=stride, shown=int(rows.size), total=total)
+        issues.info("display_sampled", stride=stride, shown=int(counts.max()), total=int(totals.max()))
     shown_points = points[rows]
     origin = display.origin_of(shown_points)
     arrays = {"positions": display.positions(shown_points, origin)}
+    if times:
+        arrays["steps"] = steps
     variables = []
     for index, variable in enumerate(meta["variables"]):
         arrays[f"v{index}"] = display.as_display(by_name[variable["name"]].values[rows])
         variables.append(display.display_variable(variable, index))
     display.save(path, arrays)
+    time_steps = None
+    if times:
+        time_steps = {"column": column.name, "values": times, "counts": counts.tolist(), "totals": totals.tolist()}
     state["display"] = display.manifest(
         "points",
         sha,
-        point_count=int(rows.size),
-        points_total=total,
+        point_count=int(counts[0]) if times else int(rows.size),
+        points_total=int(totals[0]) if times else total,
         stride=stride,
         skipped=skipped,
         bounds=bounds_of(shown_points),
         origin=origin,
         planar=meta["coordinates"]["planar"],
-        time_filter=time_filter,
+        time_steps=time_steps,
         variables=variables,
         method=display.POINTS_METHOD,
     )

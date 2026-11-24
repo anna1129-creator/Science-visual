@@ -1,8 +1,11 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  AnalysisParams,
   Capabilities,
   Component,
   Dataset,
+  Derivation,
+  Series,
   DatasetEvent,
   DatasetJob,
   Health,
@@ -53,10 +56,34 @@ export const datasets = {
     sendJson<Dataset>(`/datasets/${id}/units`, "PATCH", body),
   setMapping: (id: number, mapping: Mapping) => sendJson<DatasetJob>(`/datasets/${id}/mapping`, "PUT", mapping),
   originalUrl: (id: number) => url(`/datasets/${id}/original`),
-  positions: (id: number) => binary(`/datasets/${id}/display/positions`),
+  positions: (id: number, timeIndex = 0) => binary(`/datasets/${id}/display/positions?time_index=${timeIndex}`),
   triangles: (id: number) => binary(`/datasets/${id}/display/triangles`),
+  values: (id: number, index: number, component: Component, timeIndex = 0) =>
+    binary(`/datasets/${id}/display/values/${index}?component=${componentParam(component)}&time_index=${timeIndex}`),
+};
+
+/** 성분 → 요청 값. */
+export function componentParam(component: Component): string {
+  return component === null ? "all" : String(component);
+}
+
+export const analyses = {
+  request: (datasetId: number, params: AnalysisParams) =>
+    sendJson<{ derivation: Derivation; job: Job | null }>(`/datasets/${datasetId}/analyses`, "POST", { params }),
+  get: (id: number) => request<Derivation>(`/analyses/${id}`),
+  positions: (id: number) => binary(`/analyses/${id}/display/positions`),
+  triangles: (id: number) => binary(`/analyses/${id}/display/triangles`),
+  segments: (id: number) => binary(`/analyses/${id}/display/segments`),
   values: (id: number, index: number, component: Component) =>
-    binary(`/datasets/${id}/display/values/${index}?component=${component === null ? "all" : component}`),
+    binary(`/analyses/${id}/display/values/${index}?component=${componentParam(component)}`),
+  volume: (id: number) => binary(`/analyses/${id}/display/volume`),
+};
+
+export const series = {
+  list: (projectId: number) => request<Series[]>(`/projects/${projectId}/series`),
+  create: (projectId: number, name: string, datasetIds: number[]) =>
+    sendJson<Series>(`/projects/${projectId}/series`, "POST", { name, dataset_ids: datasetIds }),
+  remove: (id: number) => request<void>(`/series/${id}`, { method: "DELETE" }),
 };
 
 export const jobs = {

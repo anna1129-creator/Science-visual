@@ -141,10 +141,17 @@ class LocalStorage:
         shutil.rmtree(self.root / "derived" / str(int(dataset_id)), ignore_errors=True)
 
     def copy_derived(self, source_id: int, target_id: int) -> None:
-        """파생 파일 복사."""
+        """표시 파일만 복사(계산 결과는 새 데이터에서 다시 계산)."""
         source = self.root / "derived" / str(int(source_id))
-        if source.is_dir():
-            shutil.copytree(source, self.root / "derived" / str(int(target_id)), dirs_exist_ok=True)
+        if not source.is_dir():
+            return
+        target = self.derived_dir(target_id)
+        for file in source.glob("display*.npz"):
+            shutil.copy2(file, target / file.name)
+
+    def analysis_path(self, dataset_id: int, derivation_id: int) -> Path:
+        """계산 결과 파일."""
+        return self.derived_dir(dataset_id) / f"analysis_{int(derivation_id)}.npz"
 
     def temp_path(self, suffix: str = "") -> Path:
         """쓰고 지울 임시 경로."""

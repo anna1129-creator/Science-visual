@@ -181,6 +181,76 @@ def test_remap_requires_every_dataset():
         remap_datasets(scene, {})
 
 
+def analysis_obj(object_id: str = "a", **params) -> dict:
+    """계산 물체."""
+    return {
+        "id": object_id,
+        "name": object_id,
+        "type": "analysis",
+        "analysis": {"dataset_id": 1, "params": params or {"kind": "slice", "origin": [0, 0, 0], "normal": [0, 0, 1]}},
+        "data": {"dataset_id": 1},
+    }
+
+
+def test_analysis_object_valid():
+    scene = Scene.model_validate({"objects": [analysis_obj()]})
+    assert scene.objects[0].analysis.params.kind == "slice"
+    assert scene.dataset_ids() == {1}
+
+
+def test_analysis_needs_both_parts():
+    obj = analysis_obj()
+    del obj["data"]
+    with pytest.raises(ValidationError):
+        Scene.model_validate({"objects": [obj]})
+
+
+def test_analysis_params_validated_in_scene():
+    with pytest.raises(ValidationError):
+        Scene.model_validate({"objects": [analysis_obj(kind="threshold", variable="point:f", lower=3, upper=1)]})
+
+
+def test_analysis_cannot_use_series():
+    obj = analysis_obj()
+    obj["data"]["series_id"] = 2
+    with pytest.raises(ValidationError, match="time series"):
+        Scene.model_validate({"objects": [obj]})
+
+
+def test_dataset_part_not_allowed_analysis():
+    dataset_obj = {"id": "d", "name": "d", "type": "dataset", "data": {"dataset_id": 1}, "analysis": analysis_obj()["analysis"]}
+    with pytest.raises(ValidationError):
+        Scene.model_validate({"objects": [dataset_obj]})
+
+
+@pytest.mark.parametrize("field, value", [("time_index", -1), ("series_id", 0), ("line_width", 0), ("glyph_scale", 0)])
+def test_binding_limits(field, value):
+    with pytest.raises(ValidationError):
+        Scene.model_validate({"objects": [obj("a", "dataset", data={"dataset_id": 1, field: value})]})
+
+
+def test_series_bindings():
+    scene = Scene.model_validate(
+        {"objects": [obj("a", "dataset", data={"dataset_id": 1, "series_id": 4, "time_index": 2}), obj("b", "dataset")]}
+    )
+    assert [b.series_id for b in scene.series_bindings()] == [4]
+
+
+def test_remap_series_and_analysis():
+    scene = Scene.model_validate(
+        {"objects": [obj("a", "dataset", data={"dataset_id": 1, "series_id": 4}), analysis_obj("b")]}
+    ).model_dump()
+    mapped = remap_datasets(scene, {1: 10}, {4: 40})
+    assert mapped["objects"][0]["data"] == {**mapped["objects"][0]["data"], "dataset_id": 10, "series_id": 40}
+    assert mapped["objects"][1]["analysis"]["dataset_id"] == 10
+
+
+def test_remap_requires_series():
+    scene = Scene.model_validate({"objects": [obj("a", "dataset", data={"dataset_id": 1, "series_id": 4})]}).model_dump()
+    with pytest.raises(ValueError):
+        remap_datasets(scene, {1: 10})
+
+
 def test_too_many_objects():
     with pytest.raises(ValidationError):
         Scene.model_validate({"objects": [obj(f"o{i}") for i in range(2001)]})

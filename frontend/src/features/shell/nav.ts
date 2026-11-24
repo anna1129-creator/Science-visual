@@ -11,7 +11,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: "dashboard", label: "nav.dashboard", href: "/", phase: 1 },
   { key: "projects", label: "nav.projects", href: "/projects", phase: 1 },
-  { key: "simulation", label: "nav.simulation", href: null, phase: 2 },
+  { key: "simulation", label: "nav.simulation", href: "/studio", phase: 2 },
   { key: "dataviz", label: "nav.dataviz", href: "/studio", phase: 1 },
   { key: "molecular", label: "nav.molecular", href: null, phase: null },
   { key: "medical", label: "nav.medical", href: null, phase: null },

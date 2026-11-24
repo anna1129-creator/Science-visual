@@ -1,39 +1,18 @@
-import math
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from app.analysis.params import AnalysisParams
+from app.types import Finite, Size3, Strict, Vec3
 
 MAX_OBJECTS = 2000
 ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 COLOR_MAPS = ("viridis", "plasma", "inferno", "cividis", "coolwarm", "grayscale")
-PARTS = {"geometry": "shape", "dataset": "data", "light": "light"}
+PARTS = {"geometry": ("shape",), "dataset": ("data",), "light": ("light",), "analysis": ("analysis", "data")}
+ALL_PARTS = ("shape", "data", "light", "analysis")
 
-
-def _finite(values: list[float]) -> list[float]:
-    """NaN · 무한대 막기."""
-    if not all(math.isfinite(v) for v in values):
-        raise ValueError("values must be finite")
-    return values
-
-
-def _positive(values: list[float]) -> list[float]:
-    """0 보다 큰 값만."""
-    if not all(v > 0 for v in values):
-        raise ValueError("values must be positive")
-    return values
-
-
-Vec3 = Annotated[list[float], Field(min_length=3, max_length=3), AfterValidator(_finite)]
-Size3 = Annotated[Vec3, AfterValidator(_positive)]
-Finite = Annotated[float, Field(allow_inf_nan=False)]
 Color = Annotated[str, Field(pattern=HEX_COLOR)]
-
-
-class Strict(BaseModel):
-    """모르는 칸은 거부."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class Transform(Strict):
@@ -82,7 +61,7 @@ class ColorRange(Strict):
 
 
 class DataBinding(Strict):
-    """장면 물체가 가리키는 데이터와 색 설정."""
+    """장면 물체가 가리키는 데이터와 화면 설정(색 · 시각). 계산 설정은 Analysis 에 따로."""
 
     dataset_id: int = Field(ge=1)
     variable: str | None = Field(None, max_length=300)
@@ -90,6 +69,10 @@ class DataBinding(Strict):
     color_map: Literal[COLOR_MAPS] = "viridis"
     range: ColorRange = ColorRange()
     point_size: float = Field(2.0, ge=0.5, le=50)
+    series_id: int | None = Field(None, ge=1)
+    time_index: int = Field(0, ge=0, le=1_000_000)
+    line_width: float = Field(2.0, ge=0.5, le=20)
+    glyph_scale: float = Field(1.0, gt=0, le=1000)
 
     @model_validator(mode="after")
     def _component_range(self):
@@ -107,12 +90,19 @@ class Light(Strict):
     color: Color = "#ffffff"
 
 
+class Analysis(Strict):
+    """서버가 계산하는 결과(계산 설정). 바뀌면 다시 계산한다."""
+
+    dataset_id: int = Field(ge=1)
+    params: AnalysisParams
+
+
 class SceneObject(Strict):
     """장면 물체 하나."""
 
     id: str = Field(pattern=ID_PATTERN)
     name: str = Field(min_length=1, max_length=120)
-    type: Literal["group", "geometry", "dataset", "light"]
+    type: Literal["group", "geometry", "dataset", "light", "analysis"]
     parent_id: str | None = Field(None, pattern=ID_PATTERN)
     visible: bool = True
     locked: bool = False
@@ -123,17 +113,22 @@ class SceneObject(Strict):
     shape: Shape | None = None
     data: DataBinding | None = None
     light: Light | None = None
+    analysis: Analysis | None = None
 
     @model_validator(mode="after")
     def _parts_match_type(self):
         """종류에 맞는 칸만 있어야 한다."""
-        expected = PARTS.get(self.type)
-        for part in PARTS.values():
+        expected = PARTS.get(self.type, ())
+        for part in ALL_PARTS:
             present = getattr(self, part) is not None
-            if present and part != expected:
+            if present and part not in expected:
                 raise ValueError(f"{self.type} object must not have {part}")
-            if not present and part == expected:
+            if not present and part in expected:
                 raise ValueError(f"{self.type} object needs {part}")
+        if self.analysis is not None and self.data.dataset_id != self.analysis.dataset_id:
+            raise ValueError("analysis and data must use the same dataset")
+        if self.type == "analysis" and self.data.series_id is not None:
+            raise ValueError("analysis objects cannot use a time series")
         return self
 
 
@@ -202,18 +197,30 @@ class Scene(Strict):
         """장면이 쓰는 데이터 번호."""
         return {o.data.dataset_id for o in self.objects if o.data is not None}
 
+    def series_bindings(self) -> list[DataBinding]:
+        """시계열을 쓰는 물체의 데이터 설정."""
+        return [o.data for o in self.objects if o.data is not None and o.data.series_id is not None]
+
 
 def empty_scene() -> dict:
     """빈 장면(JSON)."""
     return Scene().model_dump()
 
 
-def remap_datasets(scene: dict, mapping: dict[int, int]) -> dict:
-    """복제 · 가져오기 때 데이터 번호 바꾸기."""
+def remap_datasets(scene: dict, mapping: dict[int, int], series: dict[int, int] | None = None) -> dict:
+    """복제 · 가져오기 때 데이터 · 시계열 번호 바꾸기."""
     parsed = Scene.model_validate(scene)
+    series = series or {}
     for obj in parsed.objects:
-        if obj.data is not None:
-            if obj.data.dataset_id not in mapping:
-                raise ValueError(f"dataset {obj.data.dataset_id} not in mapping")
-            obj.data.dataset_id = mapping[obj.data.dataset_id]
+        if obj.data is None:
+            continue
+        if obj.data.dataset_id not in mapping:
+            raise ValueError(f"dataset {obj.data.dataset_id} not in mapping")
+        obj.data.dataset_id = mapping[obj.data.dataset_id]
+        if obj.analysis is not None:
+            obj.analysis.dataset_id = obj.data.dataset_id
+        if obj.data.series_id is not None:
+            if obj.data.series_id not in series:
+                raise ValueError(f"series {obj.data.series_id} not in mapping")
+            obj.data.series_id = series[obj.data.series_id]
     return parsed.model_dump()

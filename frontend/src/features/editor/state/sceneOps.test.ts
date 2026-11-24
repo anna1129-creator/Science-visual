@@ -96,6 +96,17 @@ describe("ids and defaults", () => {
     expect(datasetObject(dataset).data?.variable).toBe("point:temperature");
   });
 
+  it("datasetObject skips the time column too", () => {
+    const variable = (name: string, index: number) => ({ key: `point:${name}`, name, association: "point", components: 1, index });
+    const dataset = {
+      id: 2,
+      filename: "plate_time.csv",
+      meta: { coordinates: { columns: { x: "x", y: "y", z: "z" } }, time: { column: "time" } },
+      display: { variables: [variable("x", 0), variable("time", 1), variable("temperature", 2)] },
+    } as unknown as Dataset;
+    expect(datasetObject(dataset).data?.variable).toBe("point:temperature");
+  });
+
   it("datasetObject falls back to a coordinate when nothing else exists", () => {
     const dataset = {
       id: 2,

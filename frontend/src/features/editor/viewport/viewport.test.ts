@@ -1,10 +1,11 @@
 import { BufferGeometry, Group, Mesh, MeshBasicMaterial, Points, BoxGeometry } from "three";
 import { describe, expect, it } from "vitest";
-import type { DataBinding, Dataset, Variable } from "@/lib/api/types";
+import type { DataBinding, Dataset, Derivation, Series, Variable } from "@/lib/api/types";
+import { binding } from "../state/defaults";
 import { visibleBounds, sameBounds } from "./bounds";
 import { buildGeometry, expandCells } from "./buildGeometry";
 import { axisRange, fitDistance, gridCell, normalize, sectionPlane, sphereOfBounds, upVector, VIEW_PRESETS, viewDirection } from "./cameraViews";
-import { boundVariable, colorRange, dataRange, effectiveComponent } from "./colorRange";
+import { colorRange, dataRange, effectiveComponent, resolveVariable } from "./colorRange";
 
 const length = (v: number[]) => Math.hypot(...v);
 
@@ -147,23 +148,22 @@ describe("bounds", () => {
 });
 
 describe("color range", () => {
-  const scalar = { key: "point:p", name: "p", components: 1, min: [2], max: [8] } as unknown as Variable;
-  const vector = { key: "point:U", name: "U", components: 3, min: [0, -1, 5], max: [1, 1, 6], magnitude: { min: 5, max: 7 } } as unknown as Variable;
-  const bind = (patch: Partial<DataBinding> = {}): DataBinding => ({
-    dataset_id: 1,
-    variable: "point:p",
-    component: null,
-    color_map: "viridis",
-    range: { mode: "auto", min: null, max: null },
-    point_size: 2,
-    ...patch,
-  });
+  const scalar = { key: "point:p", name: "p", unit: "Pa", components: 1, min: [2], max: [8] } as unknown as Variable;
+  const vector = { key: "point:U", name: "U", unit: null, components: 3, min: [0, -1, 5], max: [1, 1, 6], magnitude: { min: 5, max: 7 } } as unknown as Variable;
+  const bind = (patch: Partial<DataBinding> = {}): DataBinding => ({ ...binding(1, "point:p", 1), ...patch });
+  const shown = (key: string, index: number, components = 1) => ({ key, name: key.split(":")[1], association: "point", components, index });
+  const dataset = {
+    id: 1,
+    meta: { variables: [scalar, vector] },
+    display: { variables: [shown("point:p", 4), shown("point:U", 5, 3)] },
+  } as unknown as Dataset;
+  const resolved = (patch: Partial<DataBinding> = {}) => resolveVariable(bind(patch), dataset)!;
 
   it("effectiveComponent", () => {
-    expect(effectiveComponent(scalar, bind({ component: 2 }))).toBeNull();
-    expect(effectiveComponent(vector, bind())).toBe("magnitude");
-    expect(effectiveComponent(vector, bind({ component: 1 }))).toBe(1);
-    expect(effectiveComponent(vector, bind({ component: 7 }))).toBe("magnitude");
+    expect(effectiveComponent(1, bind({ component: 2 }))).toBeNull();
+    expect(effectiveComponent(3, bind())).toBe("magnitude");
+    expect(effectiveComponent(3, bind({ component: 1 }))).toBe(1);
+    expect(effectiveComponent(3, bind({ component: 7 }))).toBe("magnitude");
   });
 
   it("dataRange uses full-data statistics", () => {
@@ -173,28 +173,47 @@ describe("color range", () => {
   });
 
   it("dataRange without values", () => {
-    const empty = { components: 1, min: [null], max: [null] } as unknown as Variable;
-    expect(dataRange(empty, null)).toBeNull();
+    expect(dataRange({ components: 1, min: [null], max: [null] }, null)).toBeNull();
+  });
+
+  it("resolveVariable for a dataset", () => {
+    const v = resolved();
+    expect([v.displayIndex, v.unit, v.statsSource]).toEqual([4, "Pa", "dataset"]);
+    expect(resolveVariable(bind({ variable: "point:q" }), dataset)).toBeNull();
+    expect(resolveVariable(bind({ variable: null }), dataset)).toBeNull();
+    expect(resolveVariable(bind(), undefined)).toBeNull();
   });
 
   it("colorRange prefers custom", () => {
-    expect(colorRange(scalar, bind({ range: { mode: "custom", min: 0, max: 100 } }))).toEqual([0, 100]);
-    expect(colorRange(scalar, bind())).toEqual([2, 8]);
+    expect(colorRange(resolved({ range: { mode: "custom", min: 0, max: 100 } }), bind({ range: { mode: "custom", min: 0, max: 100 } }))).toEqual([0, 100]);
+    expect(colorRange(resolved(), bind())).toEqual([2, 8]);
+  });
+
+  it("series uses the range over all time steps", () => {
+    const series = { stats: { "point:p": { components: 1, min: [-10], max: [50] } } } as unknown as Series;
+    const v = resolveVariable(bind(), dataset, null, series)!;
+    expect(v.statsSource).toBe("series");
+    expect(colorRange(v, bind())).toEqual([-10, 50]);
+  });
+
+  it("analysis prefers the source data range when the variable exists there", () => {
+    const derivation = { display: { variables: [{ ...shown("point:p", 0), min: [3], max: [4] }] } } as unknown as Derivation;
+    const v = resolveVariable(bind(), dataset, derivation)!;
+    expect([v.displayIndex, v.statsSource]).toEqual([0, "dataset"]);
+    expect(colorRange(v, bind())).toEqual([2, 8]);
+  });
+
+  it("analysis falls back to the computed range", () => {
+    const derivation = { display: { variables: [{ ...shown("point:isovalue", 2), min: [0.5], max: [0.5] }] } } as unknown as Derivation;
+    const v = resolveVariable(bind({ variable: "point:isovalue" }), dataset, derivation)!;
+    expect(v.statsSource).toBe("derived");
+    expect(v.unit).toBeNull();
+    expect(colorRange(v, bind({ variable: "point:isovalue" }))).toEqual([0.5, 0.5]);
   });
 
   it("colorRange falls back to 0..1", () => {
-    const empty = { components: 1, min: [null], max: [null] } as unknown as Variable;
-    expect(colorRange(empty, bind())).toEqual([0, 1]);
-  });
-
-  it("boundVariable needs both meta and display", () => {
-    const dataset = {
-      meta: { variables: [scalar] },
-      display: { variables: [{ key: "point:p", name: "p", association: "point", components: 1, index: 4 }] },
-    } as unknown as Dataset;
-    expect(boundVariable(dataset, bind())?.display.index).toBe(4);
-    expect(boundVariable(dataset, bind({ variable: "point:q" }))).toBeNull();
-    expect(boundVariable(dataset, bind({ variable: null }))).toBeNull();
-    expect(boundVariable(undefined, bind())).toBeNull();
+    const empty = { key: "point:e", name: "e", unit: null, components: 1, min: [null], max: [null] } as unknown as Variable;
+    const d = { meta: { variables: [empty] }, display: { variables: [shown("point:e", 0)] } } as unknown as Dataset;
+    expect(colorRange(resolveVariable(bind({ variable: "point:e" }), d)!, bind())).toEqual([0, 1]);
   });
 });

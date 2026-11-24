@@ -106,7 +106,7 @@ export function TransformSection({ object, patch, extent }: { object: SceneObjec
         check={(v) => (Math.abs(v) < 1e-9 ? "inspector.zeroScale" : null)}
         onCommit={(v) => set("scale", v)}
       />
-      {object.type === "dataset" ? <p className="text-[11px] text-muted">{t("inspector.transformNote")}</p> : null}
+      {object.type === "dataset" || object.type === "analysis" ? <p className="text-[11px] text-muted">{t("inspector.transformNote")}</p> : null}
     </Section>
   );
 }

@@ -31,8 +31,11 @@ async def remove_datasets(session: AsyncSession, storage: LocalStorage, datasets
     """데이터 줄 · 이력 · 파생 파일을 지우고 남는 원본 정리."""
     if not datasets:
         return
+    from app.analysis.models import Derivation
+
     ids = [d.id for d in datasets]
     shas = {d.sha256 for d in datasets}
+    await session.execute(delete(Derivation).where(Derivation.dataset_id.in_(ids)))
     await session.execute(delete(DatasetEvent).where(DatasetEvent.dataset_id.in_(ids)))
     await session.execute(delete(Dataset).where(Dataset.id.in_(ids)))
     await session.flush()

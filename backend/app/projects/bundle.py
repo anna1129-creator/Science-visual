@@ -17,6 +17,8 @@ from app.errors import api_error
 from app.projects.models import Project, ProjectVersion
 from app.projects.scene import Scene, remap_datasets
 from app.projects.schemas import Description, Label, Name
+from app.series.models import Series
+from app.series.service import series_of_project
 from app.storage.local import SHA256, HashMismatch, LocalStorage, TooLarge
 
 FORMAT = "svs-project"
@@ -62,6 +64,20 @@ class BundleProject(BaseModel):
     scene: dict
     datasets: list[BundleDataset] = Field(default_factory=list, max_length=500)
     versions: list[BundleVersion] = Field(default_factory=list, max_length=1000)
+    series: list["BundleSeries"] = Field(default_factory=list, max_length=500)
+
+
+class BundleSeries(BaseModel):
+    """묶음 안 시계열."""
+
+    key: int
+    name: Name
+    dataset_keys: list[int] = Field(min_length=2, max_length=1000)
+    times: list[float | None]
+    time_source: Literal["field", "order"]
+
+
+BundleProject.model_rebuild()
 
 
 def _aware(value: datetime | None) -> datetime:
@@ -104,6 +120,10 @@ async def write_bundle(session: AsyncSession, storage: LocalStorage, project: Pr
             for d in datasets
         ],
         "versions": [{"number": v.number, "label": v.label, "kind": v.kind, "scene": v.scene} for v in versions],
+        "series": [
+            {"key": s.id, "name": s.name, "dataset_keys": s.dataset_ids, "times": s.times, "time_source": s.time_source}
+            for s in await series_of_project(session, project.id)
+        ],
     }
     manifest = {"format": FORMAT, "format_version": FORMAT_VERSION, "app_version": APP_VERSION, "exported_at": utcnow()}
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -156,8 +176,12 @@ def read_bundle(path: Path) -> tuple[zipfile.ZipFile, BundleProject]:
 def _check_scenes(payload: BundleProject) -> None:
     """장면 · 버전이 묶음 안 데이터만 가리키는지."""
     keys = {d.key for d in payload.datasets}
-    if len(keys) != len(payload.datasets):
+    series_keys = {s.key for s in payload.series}
+    if len(keys) != len(payload.datasets) or len(series_keys) != len(payload.series):
         raise api_error(422, "bundle_invalid", reason="duplicate_keys")
+    for series in payload.series:
+        if not set(series.dataset_keys) <= keys or len(series.times) != len(series.dataset_keys):
+            raise api_error(422, "bundle_invalid", reason="series")
     for scene in [payload.scene] + [v.scene for v in payload.versions]:
         try:
             parsed = Scene.model_validate(scene)
@@ -165,6 +189,8 @@ def _check_scenes(payload: BundleProject) -> None:
             raise api_error(422, "bundle_invalid", reason="scene") from None
         if not parsed.dataset_ids() <= keys:
             raise api_error(422, "bundle_invalid", reason="scene_datasets")
+        if not {b.series_id for b in parsed.series_bindings()} <= series_keys:
+            raise api_error(422, "bundle_invalid", reason="scene_series")
 
 
 def store_originals(zf: zipfile.ZipFile, payload: BundleProject, storage: LocalStorage, max_bytes: int) -> list[str]:
@@ -223,7 +249,19 @@ async def create_from_bundle(session: AsyncSession, payload: BundleProject) -> t
                 DatasetEvent(dataset_id=dataset.id, kind=event.kind, detail=event.detail, created_at=_aware(event.created_at))
             )
         add_event(session, dataset.id, "imported", source_key=item.key)
-    project.scene = remap_datasets(payload.scene, mapping)
+    series_map: dict[int, int] = {}
+    for item in payload.series:
+        series = Series(
+            project_id=project.id,
+            name=item.name,
+            dataset_ids=[mapping[k] for k in item.dataset_keys],
+            times=item.times,
+            time_source=item.time_source,
+        )
+        session.add(series)
+        await session.flush()
+        series_map[item.key] = series.id
+    project.scene = remap_datasets(payload.scene, mapping, series_map)
     for version in payload.versions:
         session.add(
             ProjectVersion(
@@ -231,7 +269,7 @@ async def create_from_bundle(session: AsyncSession, payload: BundleProject) -> t
                 number=version.number,
                 label=version.label,
                 kind=version.kind,
-                scene=remap_datasets(version.scene, mapping),
+                scene=remap_datasets(version.scene, mapping, series_map),
                 scene_revision=0,
             )
         )

@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Group, Plane } from "three";
 import { DoubleSide, MathUtils } from "three";
-import type { Dataset, Scene, SceneObject } from "@/lib/api/types";
+import type { Dataset, Scene, SceneObject, Series } from "@/lib/api/types";
 import { inherited } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { childrenOf } from "../state/tree";
+import { AnalysisObject } from "./AnalysisObject";
 import { DatasetObject } from "./DatasetObject";
 import { useViewport } from "./viewportStore";
 
@@ -14,13 +15,14 @@ interface NodeProps {
   object: SceneObject;
   scene: Scene;
   datasets: Map<number, Dataset>;
+  series: Map<number, Series>;
   planes: Plane[];
   wireframe: boolean;
   selectedId: string | null;
 }
 
 /** 장면 물체 하나와 그 아이들. 그룹의 변환은 아이에게 이어진다. */
-function SceneNode({ object, scene, datasets, planes, wireframe, selectedId }: NodeProps) {
+function SceneNode({ object, scene, datasets, series, planes, wireframe, selectedId }: NodeProps) {
   const ref = useRef<Group>(null);
   const register = useViewport((s) => s.register);
   const select = useEditor((s) => s.select);
@@ -39,11 +41,21 @@ function SceneNode({ object, scene, datasets, planes, wireframe, selectedId }: N
     <group ref={ref} name={object.id} visible={object.visible} position={object.transform.position} rotation={[rx, ry, rz]} scale={object.transform.scale}>
       {object.type === "geometry" ? <ShapeMesh object={object} planes={planes} wireframe={wireframe} onPick={pick} /> : null}
       {object.type === "dataset" ? (
-        <DatasetObject object={object} dataset={datasets.get(object.data!.dataset_id)} wireframe={wireframe} planes={planes} onPick={pick} />
+        <DatasetObject
+          object={object}
+          dataset={datasets.get(object.data!.dataset_id)}
+          series={object.data!.series_id ? series.get(object.data!.series_id) : undefined}
+          wireframe={wireframe}
+          planes={planes}
+          onPick={pick}
+        />
+      ) : null}
+      {object.type === "analysis" ? (
+        <AnalysisObject object={object} dataset={datasets.get(object.data!.dataset_id)} wireframe={wireframe} planes={planes} onPick={pick} />
       ) : null}
       {object.type === "light" ? <LightNode object={object} selected={selectedId === object.id} onPick={pick} /> : null}
       {childrenOf(scene, object.id).map((child) => (
-        <SceneNode key={child.id} object={child} scene={scene} datasets={datasets} planes={planes} wireframe={wireframe} selectedId={selectedId} />
+        <SceneNode key={child.id} object={child} scene={scene} datasets={datasets} series={series} planes={planes} wireframe={wireframe} selectedId={selectedId} />
       ))}
     </group>
   );
@@ -105,10 +117,11 @@ function LightNode({ object, selected, onPick }: { object: SceneObject; selected
 }
 
 /** 장면 뿌리. 조명이 하나도 없으면 기본 조명을 켠다. */
-export function SceneContent({ scene, datasets, planes }: { scene: Scene; datasets: Dataset[]; planes: Plane[] }) {
+export function SceneContent({ scene, datasets, series, planes }: { scene: Scene; datasets: Dataset[]; series: Series[]; planes: Plane[] }) {
   const wireframe = useEditor((s) => s.wireframeAll);
   const selectedId = useEditor((s) => s.selectedId);
   const byId = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
+  const seriesById = useMemo(() => new Map(series.map((s) => [s.id, s])), [series]);
   const hasLights = scene.objects.some((o) => o.type === "light" && !inherited(scene, o.id, "hidden"));
   return (
     <group name="scene-root">
@@ -119,7 +132,7 @@ export function SceneContent({ scene, datasets, planes }: { scene: Scene; datase
         </>
       )}
       {childrenOf(scene, null).map((object) => (
-        <SceneNode key={object.id} object={object} scene={scene} datasets={byId} planes={planes} wireframe={wireframe} selectedId={selectedId} />
+        <SceneNode key={object.id} object={object} scene={scene} datasets={byId} series={seriesById} planes={planes} wireframe={wireframe} selectedId={selectedId} />
       ))}
     </group>
   );

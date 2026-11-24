@@ -22,7 +22,7 @@ import {
 import { useEditor } from "../state/store";
 import { flattenTree } from "../state/tree";
 
-const TYPE_MARK: Record<ObjectType, string> = { group: "▣", geometry: "◆", dataset: "◉", light: "✶" };
+const TYPE_MARK: Record<ObjectType, string> = { group: "▣", geometry: "◆", dataset: "◉", light: "✶", analysis: "◈" };
 const ADD_CHOICES: [string, MessageKey][] = [
   ["group", "hierarchy.addGroup"],
   ["box", "hierarchy.addBox"],

@@ -9,6 +9,8 @@ from app.errors import api_error
 from app.jobs.models import TERMINAL, Job
 from app.projects.models import Project, ProjectVersion
 from app.projects.scene import Scene, remap_datasets
+from app.series.models import Series
+from app.series.service import series_of_project
 from app.storage.local import LocalStorage
 
 
@@ -56,11 +58,26 @@ async def missing_datasets(session: AsyncSession, project_id: int, scene: Scene)
     return sorted(wanted - owned)
 
 
+async def series_problem(session: AsyncSession, project_id: int, scene: Scene) -> tuple[str, dict] | None:
+    """시계열 연결이 틀린 첫 곳 (오류 코드, 값). 없으면 None."""
+    for binding in scene.series_bindings():
+        series = await session.get(Series, binding.series_id)
+        if series is None or series.project_id != project_id:
+            return "unknown_series", {"id": binding.series_id}
+        steps = series.dataset_ids
+        if binding.time_index >= len(steps) or steps[binding.time_index] != binding.dataset_id:
+            return "series_step_mismatch", {"id": series.id, "time_index": binding.time_index}
+    return None
+
+
 async def check_scene_datasets(session: AsyncSession, project_id: int, scene: Scene) -> None:
-    """장면이 다른 프로젝트 · 없는 데이터를 가리키면 거부."""
+    """장면이 다른 프로젝트 · 없는 데이터 · 틀린 시계열 단계를 가리키면 거부."""
     missing = await missing_datasets(session, project_id, scene)
     if missing:
         raise api_error(422, "unknown_dataset", ids=missing)
+    problem = await series_problem(session, project_id, scene)
+    if problem:
+        raise api_error(422, problem[0], **problem[1])
 
 
 async def ensure_idle(session: AsyncSession, project_id: int) -> None:
@@ -104,14 +121,27 @@ async def duplicate_project(session: AsyncSession, storage: LocalStorage, source
             )
         add_event(session, twin.id, "duplicated_from", project_id=source.id, dataset_id=dataset.id)
         storage.copy_derived(dataset.id, twin.id)
-    project.scene = remap_datasets(source.scene, mapping)
+    series_map: dict[int, int] = {}
+    for series in await series_of_project(session, source.id):
+        copy_series = Series(
+            project_id=project.id,
+            name=series.name,
+            dataset_ids=[mapping[i] for i in series.dataset_ids],
+            times=list(series.times),
+            time_source=series.time_source,
+        )
+        session.add(copy_series)
+        await session.flush()
+        series_map[series.id] = copy_series.id
+    project.scene = remap_datasets(source.scene, mapping, series_map)
     await add_version(session, project, "duplicate")
     return project
 
 
 async def delete_project(session: AsyncSession, storage: LocalStorage, project: Project) -> None:
-    """프로젝트와 버전 · 데이터 · 작업 기록 지우기."""
+    """프로젝트와 버전 · 데이터 · 시계열 · 작업 기록 지우기."""
     await ensure_idle(session, project.id)
+    await session.execute(delete(Series).where(Series.project_id == project.id))
     await remove_datasets(session, storage, await project_datasets(session, project.id))
     await session.execute(delete(ProjectVersion).where(ProjectVersion.project_id == project.id))
     await session.execute(delete(Job).where(Job.project_id == project.id))

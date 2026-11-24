@@ -21,6 +21,7 @@ class Settings:
     max_display_points: int = 2_000_000
     max_display_triangles: int = 4_000_000
     max_jobs: int = 2
+    max_volume_voxels: int = 8_388_608
     cors_origins: tuple[str, ...] = DEFAULT_ORIGINS
 
     @property
@@ -44,5 +45,6 @@ class Settings:
             max_display_points=_int("MAX_DISPLAY_POINTS", 2_000_000),
             max_display_triangles=_int("MAX_DISPLAY_TRIANGLES", 4_000_000),
             max_jobs=_int("MAX_JOBS", 2),
+            max_volume_voxels=_int("MAX_VOLUME_VOXELS", 8_388_608),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
         )
