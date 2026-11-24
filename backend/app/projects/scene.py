@@ -39,11 +39,33 @@ class Material(Strict):
     metalness: float = Field(0.0, ge=0, le=1)
 
 
-class Shape(Strict):
-    """참고용 기본 도형."""
+class Helix(Strict):
+    """나선. 축은 물체의 +Y, 높이 가운데가 원점.
 
-    kind: Literal["box", "sphere", "plane"]
+    오른손 나선: 오른손 엄지를 +Y 로 두면 나머지 손가락이 감기는 방향으로 돌며 올라간다.
+    점 = (r cos t, p t / 2π, -r sin t), 왼손은 z 부호가 반대.
+    """
+
+    handedness: Literal["right", "left"] = "right"
+    turns: float = Field(3.0, gt=0, le=50)
+    radius: float = Field(0.5, gt=0, le=1000)
+    pitch: float = Field(0.4, gt=0, le=1000)
+    tube_radius: float = Field(0.05, gt=0, le=1000)
+
+
+class Shape(Strict):
+    """참고용 기본 도형. 나선은 size 대신 helix 설정으로 크기를 정한다."""
+
+    kind: Literal["box", "sphere", "plane", "helix"]
     size: Size3 = [1.0, 1.0, 1.0]
+    helix: Helix | None = None
+
+    @model_validator(mode="after")
+    def _helix_settings(self):
+        """나선이면 설정이 없을 때 기본값을 넣는다."""
+        if self.kind == "helix" and self.helix is None:
+            self.helix = Helix()
+        return self
 
 
 class ColorRange(Strict):

@@ -12,11 +12,22 @@ export interface Material {
   metalness: number;
 }
 
-export type ShapeKind = "box" | "sphere" | "plane";
+export type ShapeKind = "box" | "sphere" | "plane" | "helix";
+export type Handedness = "right" | "left";
+
+/** 나선. 축은 물체의 +Y, 높이 가운데가 원점(서버 scene.Helix 와 같다). */
+export interface Helix {
+  handedness: Handedness;
+  turns: number;
+  radius: number;
+  pitch: number;
+  tube_radius: number;
+}
 
 export interface Shape {
   kind: ShapeKind;
   size: Vec3;
+  helix?: Helix | null;
 }
 
 export const COLOR_MAPS = ["viridis", "plasma", "inferno", "cividis", "coolwarm", "grayscale"] as const;

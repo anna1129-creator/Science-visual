@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import type { Group, Plane } from "three";
-import { DoubleSide, MathUtils } from "three";
-import type { Dataset, Scene, SceneObject, Series } from "@/lib/api/types";
+import { Curve, DoubleSide, MathUtils, TubeGeometry, Vector3 } from "three";
+import type { Dataset, Helix, Scene, SceneObject, Series } from "@/lib/api/types";
+import { helixPoint } from "../chirality/chirality";
 import { inherited } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { childrenOf } from "../state/tree";
@@ -61,31 +62,64 @@ function SceneNode({ object, scene, datasets, series, planes, wireframe, selecte
   );
 }
 
-/** 참고용 기본 도형. 크기는 안쪽 스케일로. */
+/** 나선 곡선(0 ~ 1 → helixPoint). */
+class HelixCurve extends Curve<Vector3> {
+  constructor(private readonly helix: Helix) {
+    super();
+  }
+
+  getPoint(u: number, target = new Vector3()): Vector3 {
+    const [x, y, z] = helixPoint(this.helix, u * 2 * Math.PI * this.helix.turns);
+    return target.set(x, y, z);
+  }
+}
+
+/** 나선 관 모양. 한 바퀴에 64 마디. */
+function useHelixGeometry(helix: Helix | null | undefined): TubeGeometry | null {
+  const { handedness, turns, radius, pitch, tube_radius: tube } = helix ?? {};
+  const geometry = useMemo(() => {
+    if (!handedness || !turns || !radius || !pitch || !tube) return null;
+    const segments = Math.min(4000, Math.max(32, Math.ceil(turns * 64)));
+    return new TubeGeometry(new HelixCurve({ handedness, turns, radius, pitch, tube_radius: tube }), segments, tube, 12, false);
+  }, [handedness, turns, radius, pitch, tube]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  return geometry;
+}
+
+/** 참고용 기본 도형. 크기는 안쪽 스케일로. 나선은 helix 설정 그대로(크기 칸은 쓰지 않음). */
 function ShapeMesh({ object, planes, wireframe, onPick }: { object: SceneObject; planes: Plane[]; wireframe: boolean; onPick: () => void }) {
   const shape = object.shape!;
+  const helix = useHelixGeometry(shape.kind === "helix" ? shape.helix : null);
   const scale: [number, number, number] = shape.kind === "plane" ? [shape.size[0], shape.size[1], 1] : shape.size;
+  const click = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    onPick();
+  };
+  const material = (
+    <meshStandardMaterial
+      color={object.material.base_color}
+      roughness={object.material.roughness}
+      metalness={object.material.metalness}
+      transparent={object.opacity < 1}
+      opacity={object.opacity}
+      wireframe={wireframe || object.wireframe}
+      side={DoubleSide}
+      clippingPlanes={planes}
+    />
+  );
+  if (shape.kind === "helix") {
+    return helix ? (
+      <mesh key="helix" geometry={helix} onClick={click}>
+        {material}
+      </mesh>
+    ) : null;
+  }
   return (
-    <mesh
-      scale={scale}
-      onClick={(e) => {
-        e.stopPropagation();
-        onPick();
-      }}
-    >
+    <mesh key="basic" scale={scale} onClick={click}>
       {shape.kind === "box" ? <boxGeometry args={[1, 1, 1]} /> : null}
       {shape.kind === "sphere" ? <sphereGeometry args={[0.5, 48, 24]} /> : null}
       {shape.kind === "plane" ? <planeGeometry args={[1, 1]} /> : null}
-      <meshStandardMaterial
-        color={object.material.base_color}
-        roughness={object.material.roughness}
-        metalness={object.material.metalness}
-        transparent={object.opacity < 1}
-        opacity={object.opacity}
-        wireframe={wireframe || object.wireframe}
-        side={DoubleSide}
-        clippingPlanes={planes}
-      />
+      {material}
     </mesh>
   );
 }

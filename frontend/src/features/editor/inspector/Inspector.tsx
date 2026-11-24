@@ -2,6 +2,7 @@
 
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Dataset, SceneObject, Series } from "@/lib/api/types";
+import { ChiralitySection } from "../chirality/ChiralitySection";
 import { findObject, updateObject } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { sphereOfBounds } from "../viewport/cameraViews";
@@ -40,6 +41,7 @@ export function Inspector({ datasets, series }: { datasets: Dataset[]; series: S
       {hasData ? <DataSection object={object} dataset={dataset} derivation={derivation} series={seriesOf} patch={patch} /> : null}
       <TransformSection object={object} patch={patch} extent={extent} />
       {object.type === "geometry" ? <GeometrySection object={object} patch={patch} /> : null}
+      <ChiralitySection object={object} />
       {object.type === "light" ? <LightSection object={object} patch={patch} /> : null}
       {object.type === "geometry" || (hasData && kind !== "volume") ? (
         <AppearanceSection object={object} patch={patch} isPoints={kind === "points" || kind === "lines"} />

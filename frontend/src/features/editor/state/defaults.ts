@@ -7,8 +7,13 @@ import type {
   Scene,
   SceneObject,
   Series,
+  Shape,
   ShapeKind,
+  Helix,
 } from "@/lib/api/types";
+
+/** 나선 기본값(서버 scene.Helix 기본값과 같다). */
+export const HELIX_DEFAULTS: Helix = { handedness: "right", turns: 3, radius: 0.5, pitch: 0.4, tube_radius: 0.05 };
 
 /** 장면 물체 아이디(서버 규칙 ^[A-Za-z0-9_-]{1,64}$). */
 export function newId(): string {
@@ -66,7 +71,9 @@ export function binding(datasetId: number, variable: string | null, components: 
 
 /** 기본 도형. */
 export function geometryObject(kind: ShapeKind, name: string): SceneObject {
-  return { ...baseObject("geometry", name), shape: { kind, size: kind === "plane" ? [2, 2, 1] : [1, 1, 1] } };
+  const shape: Shape = { kind, size: kind === "plane" ? [2, 2, 1] : [1, 1, 1] };
+  if (kind === "helix") shape.helix = { ...HELIX_DEFAULTS };
+  return { ...baseObject("geometry", name), shape };
 }
 
 /** 조명. */

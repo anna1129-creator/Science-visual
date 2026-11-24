@@ -254,3 +254,39 @@ def test_remap_requires_series():
 def test_too_many_objects():
     with pytest.raises(ValidationError):
         Scene.model_validate({"objects": [obj(f"o{i}") for i in range(2001)]})
+
+
+def test_helix_gets_default_settings():
+    scene = Scene.model_validate({"objects": [obj("h", "geometry", shape={"kind": "helix"})]})
+    helix = scene.objects[0].shape.helix
+    assert helix.handedness == "right"
+    assert (helix.turns, helix.radius, helix.pitch, helix.tube_radius) == (3.0, 0.5, 0.4, 0.05)
+
+
+def test_helix_left_handed_round_trip():
+    shape = {"kind": "helix", "helix": {"handedness": "left", "turns": 2.5, "radius": 1, "pitch": 0.3, "tube_radius": 0.02}}
+    scene = Scene.model_validate({"objects": [obj("h", "geometry", shape=shape)]})
+    assert scene.model_dump()["objects"][0]["shape"]["helix"]["handedness"] == "left"
+
+
+@pytest.mark.parametrize(
+    "helix",
+    [
+        {"handedness": "up"},
+        {"turns": 0},
+        {"turns": 51},
+        {"radius": -1},
+        {"pitch": 0},
+        {"tube_radius": 0},
+        {"extra": 1},
+    ],
+)
+def test_helix_settings_checked(helix):
+    with pytest.raises(ValidationError):
+        Scene.model_validate({"objects": [obj("h", "geometry", shape={"kind": "helix", "helix": helix})]})
+
+
+def test_helix_settings_kept_when_kind_changes():
+    shape = {"kind": "box", "helix": {"handedness": "left"}}
+    scene = Scene.model_validate({"objects": [obj("h", "geometry", shape=shape)]})
+    assert scene.objects[0].shape.helix.handedness == "left"

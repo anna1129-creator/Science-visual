@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 import { Field, Select, TextInput, Toggle } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import type { SceneObject, Vec3 } from "@/lib/api/types";
+import type { SceneObject, ShapeKind, Vec3 } from "@/lib/api/types";
+import { HelixFields } from "../chirality/HelixFields";
+import { HELIX_DEFAULTS } from "../state/defaults";
 import { NumberField } from "./NumberField";
 
 /** 접히는 묶음. */
@@ -139,21 +141,32 @@ export function GeometrySection({ object, patch }: { object: SceneObject; patch:
   return (
     <Section title={t("inspector.geometry")}>
       <Field label={t("inspector.shape")}>
-        <Select value={shape.kind} onChange={(e) => patch({ shape: { ...shape, kind: e.target.value as typeof shape.kind } })}>
+        <Select
+          value={shape.kind}
+          onChange={(e) => {
+            const kind = e.target.value as ShapeKind;
+            patch({ shape: { ...shape, kind, ...(kind === "helix" && !shape.helix ? { helix: { ...HELIX_DEFAULTS } } : {}) } });
+          }}
+        >
           <option value="box">{t("shape.box")}</option>
           <option value="sphere">{t("shape.sphere")}</option>
           <option value="plane">{t("shape.plane")}</option>
+          <option value="helix">{t("shape.helix")}</option>
         </Select>
       </Field>
-      <Vec3Field
-        label={t("inspector.size")}
-        value={shape.size}
-        min={0.01}
-        max={10}
-        step={0.01}
-        check={(v) => (v <= 0 ? "inspector.invalidNumber" : null)}
-        onCommit={(size) => patch({ shape: { ...shape, size } })}
-      />
+      {shape.kind === "helix" && shape.helix ? (
+        <HelixFields helix={shape.helix} onChange={(helix) => patch({ shape: { ...shape, helix } })} />
+      ) : (
+        <Vec3Field
+          label={t("inspector.size")}
+          value={shape.size}
+          min={0.01}
+          max={10}
+          step={0.01}
+          check={(v) => (v <= 0 ? "inspector.invalidNumber" : null)}
+          onCommit={(size) => patch({ shape: { ...shape, size } })}
+        />
+      )}
     </Section>
   );
 }

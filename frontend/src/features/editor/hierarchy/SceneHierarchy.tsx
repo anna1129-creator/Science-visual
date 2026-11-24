@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/Dialog";
 import { Button, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import type { ObjectType, SceneObject } from "@/lib/api/types";
+import type { ObjectType, SceneObject, ShapeKind } from "@/lib/api/types";
 import { geometryObject, groupObject, lightObject } from "../state/defaults";
 import {
   addObject,
@@ -28,6 +28,7 @@ const ADD_CHOICES: [string, MessageKey][] = [
   ["box", "hierarchy.addBox"],
   ["sphere", "hierarchy.addSphere"],
   ["plane", "hierarchy.addPlane"],
+  ["helix", "hierarchy.addHelix"],
   ["directional", "hierarchy.addDirectional"],
   ["ambient", "hierarchy.addAmbient"],
 ];
@@ -64,7 +65,7 @@ export function SceneHierarchy() {
         ? groupObject(labels.group)
         : choice === "directional" || choice === "ambient"
           ? lightObject(choice, labels[choice])
-          : geometryObject(choice as "box" | "sphere" | "plane", labels[choice]);
+          : geometryObject(choice as ShapeKind, labels[choice]);
     const parent = selected?.type === "group" ? selected.id : null;
     edit((s) => addObject(s, obj, parent));
     select(obj.id);
