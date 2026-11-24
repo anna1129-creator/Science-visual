@@ -3,7 +3,8 @@
 예제: 덮개 구동 공동(lid-driven cavity). 설치된 OpenFOAM 의 공식 예제를 복사해 값만 바꾼다.
 - 한 변 L = 0.1 m 정사각형(예제 격자 그대로), 윗면이 U 로 움직인다. Re = U·L/ν.
 - 시간 간격은 쿠랑 수 0.5 가 되게 정한다: Δt = 0.5·Δx/U, Δx = L/N.
-- 층류 풀이기(icoFoam · incompressibleFluid)라 Re 가 크면(2000 초과) 결과를 믿기 어렵다고 알린다.
+- 층류로 푼다(OpenFOAM 13 예제는 난류 모델이 켜져 있어 simulationType 을 laminar 로 바꾼다). Re 가 크면(2000 초과) 결과를 믿기 어렵다고 알린다.
+- 점성 계수는 단위 없이 숫자만 넣는다(m²/s, 13 의 '값 [단위]' 형식과 예전 형식 모두 읽는다).
 """
 
 import math
@@ -36,22 +37,33 @@ def _run(args: list[str], timeout: float = 60) -> tuple[int, str]:
     return out.returncode, _decode(out.stdout + out.stderr)
 
 
+FIND_BASHRC = "ls -d /opt/openfoam*/etc/bashrc /usr/lib/openfoam/openfoam*/etc/bashrc 2>/dev/null | sort -V | tail -1"
+
+
 def detect() -> dict:
-    """WSL · 배포판 · OpenFOAM 찾기. 없으면 available=False(실행 버튼을 끈다)."""
-    status = {"wsl": False, "distro": None, "openfoam": None, "bashrc": None, "available": False}
+    """WSL 배포판마다 OpenFOAM 을 찾고, 실제로 실행되는지(foamDictionary -help)까지 본다. 되는 첫 배포판을 쓴다.
+
+    CPU 가 패키지의 명령어 세트(예: x86-64-v3)를 지원하지 않으면 설치돼 있어도 실행되지 않으므로 problems 에 적는다.
+    """
+    status = {"wsl": False, "distro": None, "openfoam": None, "bashrc": None, "available": False, "problems": []}
     code, text = _run(["wsl.exe", "-l", "-q"])
     distros = [line.strip().strip("\x00") for line in text.splitlines() if line.strip().strip("\x00")]
     if code != 0 or not distros:
         return status
     status["wsl"] = True
-    distro = next((d for d in distros if d.lower().startswith("ubuntu")), distros[0])
-    status["distro"] = distro
-    code, text = _run(["wsl.exe", "-d", distro, "--", "bash", "-lc", "ls -d /opt/openfoam*/etc/bashrc /usr/lib/openfoam/openfoam*/etc/bashrc 2>/dev/null | sort -V | tail -1"])
-    bashrc = text.strip().splitlines()[-1].strip() if code == 0 and text.strip() else ""
-    if bashrc.endswith("/etc/bashrc"):
-        status["bashrc"] = bashrc
-        status["openfoam"] = bashrc.split("/")[-3]
-        status["available"] = True
+    status["distro"] = distros[0]
+    for distro in distros:
+        code, text = _run(["wsl.exe", "-d", distro, "--exec", "bash", "-c", FIND_BASHRC], timeout=120)
+        bashrc = text.strip().splitlines()[-1].strip() if code == 0 and text.strip() else ""
+        if not bashrc.endswith("/etc/bashrc"):
+            continue
+        code, text = _run(["wsl.exe", "-d", distro, "--exec", "bash", "-c", f"source {shlex.quote(bashrc)} >/dev/null 2>&1; foamDictionary -help >/dev/null"], timeout=120)
+        version = bashrc.split("/")[-3]
+        if code == 0:
+            status.update(distro=distro, bashrc=bashrc, openfoam=version, available=True)
+            return status
+        reason = "cpu_isa" if "ISA level" in text else "not_runnable"
+        status["problems"].append({"distro": distro, "openfoam": version, "reason": reason})
     return status
 
 
@@ -70,15 +82,20 @@ def plan(params: dict) -> dict:
             "writes": steps // write_every + 1, "reynolds": reynolds, "courant": COURANT, "notes": notes}
 
 
+def work_dir(sim_id: int) -> str:
+    """WSL 안 작업 폴더(셸이 $HOME 을 풀도록 큰따옴표 안에 넣는다). 번호만 들어가므로 안전하다."""
+    return f"$HOME/svs_runs/{int(sim_id)}"
+
+
 def script(params: dict, computed: dict, bashrc: str, work: str, result_unix: str) -> str:
     """WSL 안에서 돌릴 bash. 예제 위치 · 점성 파일은 OpenFOAM 판마다 달라 둘 다 본다."""
     q = shlex.quote
-    nu = f"[0 2 -1 0 0 0 0] {params['viscosity']:.10g}"
+    nu = f"{params['viscosity']:.10g}"
     lid = f"uniform ({params['lid_velocity']:.10g} 0 0)"
     lines = [
-        "set -e",
+        "set -e -o pipefail",
         f"source {q(bashrc)}",
-        f"WORK={q(work)}",
+        f'WORK="{work}"',
         'rm -rf "$WORK" && mkdir -p "$WORK" && echo $$ > "$WORK/pid"',
         'if [ -d "$FOAM_TUTORIALS/incompressibleFluid/cavity" ]; then SRC="$FOAM_TUTORIALS/incompressibleFluid/cavity"; SOLVER=foamRun;',
         'elif [ -d "$FOAM_TUTORIALS/incompressible/icoFoam/cavity/cavity" ]; then SRC="$FOAM_TUTORIALS/incompressible/icoFoam/cavity/cavity"; SOLVER=icoFoam;',
@@ -90,6 +107,7 @@ def script(params: dict, computed: dict, bashrc: str, work: str, result_unix: st
         "foamDictionary system/controlDict -entry writeControl -set timeStep",
         f"foamDictionary system/controlDict -entry writeInterval -set {computed['write_every']}",
         f"foamDictionary 0/U -entry boundaryField/movingWall/value -set {q(lid)}",
+        "if [ -f constant/momentumTransport ]; then foamDictionary constant/momentumTransport -entry simulationType -set laminar; fi",
         "for f in constant/physicalProperties constant/transportProperties; do",
         f'  if [ -f "$f" ]; then foamDictionary "$f" -entry nu -set {q(nu)}; fi',
         "done",

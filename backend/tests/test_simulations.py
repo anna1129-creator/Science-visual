@@ -20,11 +20,13 @@ def test_plan_courant_and_reynolds():
 
 
 def test_script_quotes_values_and_handles_both_openfoam_forks():
-    text = openfoam.script(PARAMS, openfoam.plan(PARAMS), "/opt/openfoam13/etc/bashrc", "$HOME/svs_runs/7", "/mnt/c/x/result.zip")
+    text = openfoam.script(PARAMS, openfoam.plan(PARAMS), "/opt/openfoam13/etc/bashrc", openfoam.work_dir(7), "/mnt/c/x/result.zip")
+    assert 'WORK="$HOME/svs_runs/7"' in text and "set -e -o pipefail" in text
     assert "incompressibleFluid/cavity" in text and "icoFoam/cavity/cavity" in text
     assert "s/(20 20 1)/(20 20 1)/" in text
     assert "-entry deltaT -set 0.0025" in text and "-entry writeInterval -set 40" in text
-    assert "'uniform (1 0 0)'" in text and "'[0 2 -1 0 0 0 0] 0.01'" in text
+    assert "'uniform (1 0 0)'" in text and "-entry nu -set 0.01" in text
+    assert "simulationType -set laminar" in text
     assert "SVS_DONE" in text and "/mnt/c/x/result.zip" in text
 
 

@@ -3,7 +3,7 @@
 실제 과학 데이터(CSV · VTK 계열 · 분자 MOL / SDF / PDB)를 검증하고 3D로 보여 주는 웹 플랫폼입니다.
 가장 중요한 원칙은 **과학적 정확성**입니다. 보기 좋게 하려고 값을 바꾸거나, 계산하지 않은 결과를 만들어 보여 주지 않습니다.
 
-지금은 **Phase 5**까지 구현했습니다(OpenFOAM 실제 계산 확인은 WSL 재부팅 뒤 남음).
+지금은 **Phase 5**까지 구현했습니다.
 
 | 단계 | 내용 | 결과 문서 |
 |---|---|---|
@@ -26,7 +26,7 @@
 | 과학 계산 | NumPy · VTK 9.5 · PyVista · RDKit 2026.3 (분자) |
 | 렌더링 | Blender 4.5 LTS(Cycles, 서버에서 따로 실행) · ffmpeg 7.1(imageio-ffmpeg) |
 | 논문 그림 | matplotlib 3.10(화면 없이, 벡터 PDF · SVG) |
-| 계산 연동 | OpenFOAM(WSL 2 Ubuntu 안, 선택) · VTK OpenFOAM 읽기 |
+| 계산 연동 | OpenFOAM 13(WSL 2 Ubuntu 24.04 안, 선택) · VTK OpenFOAM 읽기 |
 | 데이터베이스 | 개발: SQLite / 운영: PostgreSQL(`DATABASE_URL`만 바꾸면 됨) |
 | 오래 걸리는 작업 | 서버 안 작업 실행기(Celery로 바꿀 수 있게 나눔), 긴 단계 안 진행률 · 취소 |
 | 파일 저장 | 로컬 폴더(S3 호환 저장소로 바꿀 수 있게 나눔) |
@@ -69,6 +69,8 @@ cd frontend
 npm install
 npm run dev
 ```
+
+OpenFOAM 계산을 쓰려면 WSL 2 안의 Ubuntu 24.04 에 OpenFOAM 재단 저장소(`http://dl.openfoam.org/ubuntu noble main`)로 `openfoam13`을 설치합니다. 서버가 배포판마다 실제로 실행되는지 보고 되는 것을 고릅니다(AVX2 가 없는 CPU 는 Ubuntu 26.04 용 패키지가 실행되지 않음). 없으면 계산 실행 칸이 꺼지고 결과 읽기는 그대로 됩니다.
 
 렌더링을 쓰려면 Blender 4.5 LTS 압축판을 저장소의 `tools/` 아래에 풀거나(`tools/blender-4.5.x-windows-x64/blender.exe`를 자동으로 찾음) 환경변수 `BLENDER_PATH`로 위치를 알려 줍니다. 없으면 렌더 버튼이 꺼지고 나머지는 그대로 됩니다.
 

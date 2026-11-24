@@ -97,7 +97,7 @@ async def plan_simulation(body: SimulationIn):
 def _steps(state: dict) -> list[Step]:
     def run(state: dict) -> None:
         """WSL 안에서 예제를 복사 · 수정 · 실행하고 결과 zip 을 저장소로 가져온다."""
-        cmd = ["wsl.exe", "-d", state["engine"]["distro"], "--", "bash", "-lc", state["script"]]
+        cmd = ["wsl.exe", "-d", state["engine"]["distro"], "--exec", "bash", state["script_unix"]]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=openfoam.FLAGS)
         lines: queue.Queue = queue.Queue()
 
@@ -125,8 +125,8 @@ def _steps(state: dict) -> list[Step]:
             if time.monotonic() - last_check >= POLL:
                 last_check = time.monotonic()
                 if state["cancelled"]():
-                    subprocess.run(["wsl.exe", "-d", state["engine"]["distro"], "--", "bash", "-lc",
-                                    f'kill -TERM -- -$(ps -o pgid= $(cat {state["work"]}/pid) | tr -d " ") 2>/dev/null || true'],
+                    subprocess.run(["wsl.exe", "-d", state["engine"]["distro"], "--exec", "bash", "-c",
+                                    f'kill -TERM -- -$(ps -o pgid= $(cat "{state["work"]}/pid") | tr -d " ") 2>/dev/null || true'],
                                    capture_output=True, timeout=30, creationflags=openfoam.FLAGS)
                     proc.kill()
                     state["tail"] = tail
@@ -172,13 +172,16 @@ async def start_simulation(
     folder = storage.root / "simulations" / str(sim.id)
     folder.mkdir(parents=True, exist_ok=True)
     result = folder / "result.zip"
-    work = f"$HOME/svs_runs/{sim.id}"
+    work = openfoam.work_dir(sim.id)
+    run_script = folder / "run.sh"
+    text = openfoam.script(params, computed, engine["bashrc"], work, openfoam.windows_to_wsl(str(result.resolve())))
+    run_script.write_bytes(text.encode("utf-8") + b"\n")
     state = {
         "params": params,
         "engine": engine,
         "work": work,
         "result": result,
-        "script": openfoam.script(params, computed, engine["bashrc"], work, openfoam.windows_to_wsl(str(result.resolve()))),
+        "script_unix": openfoam.windows_to_wsl(str(run_script.resolve())),
     }
     runner.start(job.id, steps, state, _hooks(runner, storage, settings, sim.id, project_id))
     return {"simulation": sim, "job": job}
