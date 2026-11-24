@@ -178,6 +178,61 @@ export interface CameraState {
   fov: number;
 }
 
+export interface CameraKey {
+  time: number;
+  position: Vec3;
+  target: Vec3;
+  fov: number;
+}
+
+export interface ObjectKey {
+  time: number;
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+  opacity: number;
+  visible: boolean;
+}
+
+export interface RangeKey {
+  time: number;
+  min: number;
+  max: number;
+}
+
+export interface ObjectTrack {
+  object_id: string;
+  transform: ObjectKey[];
+  color_range: RangeKey[];
+}
+
+/** 시뮬레이션 시간 맞추기: 애니메이션 1초에 데이터 몇 단계(단계 사이는 보간하지 않음). */
+export interface DataTime {
+  enabled: boolean;
+  steps_per_second: number;
+  start_step: number;
+  loop: boolean;
+}
+
+export interface ParticleSetting {
+  object_id: string;
+  per_line: number;
+  time_scale: number;
+  size: number;
+}
+
+export type Interpolation = "linear" | "smooth";
+
+export interface Animation {
+  duration: number;
+  fps: number;
+  interpolation: Interpolation;
+  camera: CameraKey[];
+  tracks: ObjectTrack[];
+  data_time: DataTime;
+  particles: ParticleSetting[];
+}
+
 export interface Scene {
   version: 1;
   objects: SceneObject[];
@@ -185,6 +240,54 @@ export interface Scene {
   section: Section;
   camera: CameraState | null;
   graph: Graph;
+  animation: Animation;
+}
+
+export interface RenderSettings {
+  resolution: "1080p" | "2k" | "4k" | "custom";
+  width: number;
+  height: number;
+  output: "mp4" | "png" | "tiff";
+  still: boolean;
+  time: number;
+  fps: number | null;
+  duration: number | null;
+  samples: number;
+  shading: "lit" | "flat";
+  shadows: "none" | "hard" | "soft";
+  anti_aliasing: "off" | "standard" | "high";
+  denoise: boolean;
+  transparent: boolean;
+}
+
+export interface RenderOutput {
+  kind: "video" | "frames" | "image";
+  filename: string;
+  size: number;
+}
+
+export interface Render {
+  id: number;
+  project_id: number;
+  job_id: number | null;
+  status: "processing" | "ready" | "failed" | "cancelled";
+  settings: RenderSettings;
+  scene_revision: number;
+  report: {
+    frames: number;
+    width: number;
+    height: number;
+    fps: number;
+    pieces: number;
+    triangles: number;
+    pixel_size: number;
+    warnings: { code: string; params: Record<string, unknown> }[];
+    encoding?: string;
+  } | null;
+  outputs: RenderOutput[];
+  error: { code: string; params: Record<string, unknown> } | null;
+  created_at: string;
+  finished_at: string | null;
 }
 
 export interface ProjectSummary {
@@ -442,6 +545,7 @@ export interface Capabilities {
   samples: { name: string; filename: string; formula: string }[];
   analyses: { kind: AnalysisKind; needs: string }[];
   limits: { max_upload_mb: number; max_display_points: number; max_display_triangles: number; max_volume_voxels: number };
+  render?: { blender: string | null; ffmpeg: string | null; available: boolean; engine: string; device: string; outputs: string[] };
 }
 
 export interface VariableStats {

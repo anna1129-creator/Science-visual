@@ -1,0 +1,450 @@
+"""렌더 꾸러미: 저장된 장면 → Blender 가 읽을 package.json + 조각(npz).
+
+- 데이터 값은 표시 파일(npz)에 있는 그대로 쓰고, 색은 Blender 안에서 같은 색 지도 표로 칠한다(값 → 색표).
+- 점은 작은 구, 선은 관, 화살표는 원뿔로 바꾼다. 크기는 첫 프레임 카메라에서 화면 픽셀 크기를 맞춘 값이다.
+- 볼륨 · 경계 상자 · 단면 보기는 아직 Blender 로 그리지 않고 보고서에 적는다.
+"""
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+from app.datasets.issues import DataError
+from app.render import colors, geometry, particles, timeline
+
+PARTICLE_PIXELS = 3.0
+BOND_RADIUS = 0.08
+DEFAULT_SUN = {"direction": [-5.0, -10.0, -7.0], "color": "#ffffff", "intensity": 1.4}
+DEFAULT_AMBIENT = {"sky": "#ffffff", "ground": "#30343a", "intensity": 0.9}
+PRESETS = {"1080p": (1920, 1080), "2k": (2560, 1440), "4k": (3840, 2160)}
+
+
+def resolution(settings: dict) -> tuple[int, int]:
+    """해상도 이름 → 픽셀."""
+    if settings["resolution"] in PRESETS:
+        return PRESETS[settings["resolution"]]
+    return settings["width"], settings["height"]
+
+
+def effective_component(components: int, component):
+    """화면 effectiveComponent 와 같다: 벡터에서 성분을 안 골랐으면 크기."""
+    if components == 1:
+        return None
+    if component is None or (isinstance(component, int) and component >= components):
+        return "magnitude"
+    return component
+
+
+def pick(values: np.ndarray, components: int, component) -> np.ndarray:
+    """색을 칠할 한 줄 값."""
+    values = np.asarray(values, dtype=np.float64).reshape(len(values), -1)
+    comp = effective_component(components, component)
+    if comp is None:
+        return values[:, 0]
+    if comp == "magnitude":
+        return np.sqrt(np.sum(values**2, axis=1))
+    return values[:, int(comp)]
+
+
+def data_range(stats: dict, comp) -> tuple[float, float] | None:
+    """통계의 최소 · 최대."""
+    if comp == "magnitude":
+        mag = stats.get("magnitude") or {}
+        lo, hi = mag.get("min"), mag.get("max")
+    else:
+        c = comp or 0
+        lo, hi = stats["min"][c], stats["max"][c]
+    return None if lo is None or hi is None else (float(lo), float(hi))
+
+
+def color_range(stats: dict, components: int, binding: dict) -> tuple[float, float]:
+    """화면 colorRange 와 같다: 직접 지정이면 그것, 아니면 통계 범위, 없으면 0~1."""
+    rng = binding["range"]
+    if rng["mode"] == "custom" and rng["min"] is not None and rng["max"] is not None:
+        return float(rng["min"]), float(rng["max"])
+    return data_range(stats, effective_component(components, binding["component"])) or (0.0, 1.0)
+
+
+def resolve(binding: dict, meta: dict | None, display: dict, series_stats: dict | None = None, derived: bool = False) -> dict | None:
+    """색을 칠할 변수(화면 resolveVariable 과 같은 규칙). 없으면 None(단색)."""
+    key = binding.get("variable")
+    if not key:
+        return None
+    meta_var = next((v for v in (meta or {}).get("variables", []) if v["key"] == key), None)
+    shown = next((v for v in display.get("variables", []) if v["key"] == key), None)
+    if shown is None:
+        return None
+    if derived:
+        stats = meta_var if meta_var and meta_var["components"] == shown["components"] else shown
+        return {"index": shown["index"], "components": shown["components"], "association": shown["association"], "stats": stats}
+    if meta_var is None:
+        return None
+    stats = (series_stats or {}).get(key) or meta_var
+    return {"index": shown["index"], "components": meta_var["components"], "association": shown["association"], "stats": stats}
+
+
+class Builder:
+    """조각 파일 쓰기 · 개수 세기."""
+
+    def __init__(self, out: Path, triangle_limit: int):
+        self.out = out
+        self.pieces: list[dict] = []
+        self.triangles = 0
+        self.limit = triangle_limit
+        self.warnings: list[dict] = []
+
+    def warn(self, code: str, **params) -> None:
+        """보고서 경고(같은 것은 한 번)."""
+        item = {"code": code, "params": params}
+        if item not in self.warnings:
+            self.warnings.append(item)
+
+    def add(self, object_id: str, step: int | None, mesh: geometry.Mesh, origin, material: dict,
+            vertex_values: np.ndarray | None = None, face_values: np.ndarray | None = None,
+            vertex_colors: np.ndarray | None = None, extra: dict | None = None) -> dict | None:
+        """조각 하나 저장."""
+        verts, faces, _ = mesh
+        if len(faces) == 0:
+            return None
+        self.triangles += len(faces)
+        if self.triangles > self.limit:
+            raise DataError("render_too_large", triangles=self.triangles, limit=self.limit)
+        name = f"piece_{len(self.pieces):04d}.npz"
+        arrays = {"positions": np.asarray(verts, np.float32), "faces": np.asarray(faces, np.int32)}
+        domain = None
+        if vertex_values is not None or face_values is not None:
+            values = np.asarray(vertex_values if vertex_values is not None else face_values, np.float64)
+            nan = ~np.isfinite(values)
+            arrays["values"] = np.where(nan, 0.0, values).astype(np.float32)
+            arrays["nan"] = nan.astype(np.float32)
+            domain = "POINT" if vertex_values is not None else "FACE"
+        if vertex_colors is not None:
+            arrays["colors"] = np.asarray(vertex_colors, np.float32)
+        np.savez(self.out / name, **arrays)
+        piece = {"file": name, "object": object_id, "step": step, "origin": [float(v) for v in origin], "domain": domain, "material": material}
+        if extra:
+            piece.update(extra)
+        self.pieces.append(piece)
+        return piece
+
+
+def _rgb(hex_color: str) -> list[float]:
+    return list(colors.hex_to_rgb(hex_color))
+
+
+def _solid(obj: dict) -> dict:
+    m = obj["material"]
+    return {"kind": "solid", "color": _rgb(m["base_color"]), "roughness": m["roughness"], "metalness": m["metalness"]}
+
+
+def _mapped(obj: dict, binding: dict) -> dict:
+    m = obj["material"]
+    return {
+        "kind": "map",
+        "colormap": binding["color_map"],
+        "lut": [list(c) for c in colors.lut(binding["color_map"])],
+        "nan_color": list(colors.NAN_COLOR),
+        "roughness": m["roughness"],
+        "metalness": m["metalness"],
+    }
+
+
+def _load(path: Path):
+    if not path.is_file():
+        raise DataError("render_display_missing")
+    return np.load(path)
+
+
+def _data_piece(b: Builder, obj: dict, step: int | None, display: dict, data, variable: dict | None, rows: np.ndarray | None,
+                radii: dict, kind: str) -> tuple[float, float] | None:
+    """표시 파일 하나 → 조각. 색 범위를 돌려준다(단색이면 None)."""
+    binding = obj["data"]
+    positions = np.asarray(data["positions"], np.float64)
+    rng = color_range(variable["stats"], variable["components"], binding) if variable else None
+    values = None
+    if variable is not None and f"v{variable['index']}" in data:
+        values = pick(np.asarray(data[f"v{variable['index']}"]), variable["components"], binding["component"])
+    material = _mapped(obj, binding) if values is not None else _solid(obj)
+    origin = display.get("origin") or [0.0, 0.0, 0.0]
+    if kind == "mesh":
+        faces = np.asarray(data["triangles"], np.int64)
+        mesh = (positions, faces, np.arange(len(positions)))
+        if values is not None and variable["association"] == "cell":
+            b.add(obj["id"], step, mesh, origin, material, face_values=values)
+        else:
+            b.add(obj["id"], step, mesh, origin, material, vertex_values=values)
+    elif kind == "points":
+        if rows is not None:
+            positions = positions[rows]
+            values = values[rows] if values is not None else None
+        mesh = geometry.spheres(positions, radii["point"] * binding.get("point_size", 1.0) / 2)
+        b.add(obj["id"], step, mesh, origin, material, vertex_values=values[mesh[2]] if values is not None else None)
+    elif kind == "lines":
+        mesh = geometry.lines(positions, np.asarray(data["segments"]), radii["line"] * binding.get("line_width", 2.0) / 2)
+        b.add(obj["id"], step, mesh, origin, material, vertex_values=values[mesh[2]] if values is not None else None)
+    elif kind == "glyphs":
+        vectors = np.asarray(data["v0"], np.float64)
+        bounds = display.get("bounds")
+        diagonal = math.dist((bounds[0], bounds[2], bounds[4]), (bounds[1], bounds[3], bounds[5])) if bounds else 0
+        base = (diagonal or 1) / 20 * binding.get("glyph_scale", 1.0) if bounds else binding.get("glyph_scale", 1.0)
+        max_mag = ((variable or {}).get("stats", {}).get("magnitude") or {}).get("max") or 1.0
+        mesh = geometry.arrows(positions, vectors, max_mag, base)
+        b.add(obj["id"], step, mesh, origin, material, vertex_values=values[mesh[2]] if values is not None else None)
+    return rng if values is not None else None
+
+
+def _bond_sticks(positions: np.ndarray, bonds: np.ndarray, orders: np.ndarray) -> list[tuple[np.ndarray, np.ndarray, float]]:
+    """화면 bondSticks 와 같은 규칙: 단일 1개, 이중 2개, 삼중 3개, 방향족 굵은 것 + 가는 것."""
+    sticks = []
+    for (a, b_), order in zip(bonds.reshape(-1, 2), orders):
+        start, end = positions[a], positions[b_]
+        count = 3 if order >= 2.5 else 2 if order >= 1.25 else 1
+        if count == 1:
+            sticks.append((start, end, BOND_RADIUS))
+            continue
+        d = end - start
+        d = d / (np.linalg.norm(d) or 1)
+        side = geometry._perpendicular(d)
+        gap = BOND_RADIUS * 2.2
+        shifts = [-gap / 2, gap / 2] if count == 2 else [-gap, 0, gap]
+        for i, s in enumerate(shifts):
+            thin = 1.25 < order < 1.75 and i == 1
+            radius = (0.6 if count == 2 else 0.5) * BOND_RADIUS * (0.6 if thin else 1)
+            sticks.append((start + side * s, end + side * s, radius))
+    return sticks
+
+
+def _molecule(b: Builder, obj: dict, display: dict, data) -> None:
+    """원자 공(원소 색) + 결합 막대(회색)."""
+    positions = np.asarray(data["positions"], np.float64)
+    elements = np.asarray(data["elements"]).astype(int)
+    origin = display.get("origin") or [0.0, 0.0, 0.0]
+    radii = np.array([colors.ball_radius(z) for z in elements])
+    mesh = geometry.spheres(positions, radii, level=2)
+    rgb = np.array([colors.hex_to_rgb(colors.element_color(z)) for z in elements])
+    m = obj["material"]
+    b.add(obj["id"], None, mesh, origin, {"kind": "colors", "roughness": m["roughness"], "metalness": m["metalness"]}, vertex_colors=rgb[mesh[2]])
+    sticks = _bond_sticks(positions, np.asarray(data["bonds"]), np.asarray(data["orders"]))
+    parts = [geometry.tube(np.array([s, e]), r, sides=10) for s, e, r in sticks]
+    bond_mesh = geometry.merge(parts)
+    b.add(obj["id"], None, bond_mesh, origin, {"kind": "solid", "color": _rgb(colors.BOND_COLOR), "roughness": 0.5, "metalness": 0.0})
+
+
+def _shape(b: Builder, obj: dict) -> None:
+    """기본 도형."""
+    shape = obj["shape"]
+    kind = shape["kind"]
+    mesh = (
+        geometry.helix(shape["helix"]) if kind == "helix"
+        else geometry.box(shape["size"]) if kind == "box"
+        else geometry.plane(shape["size"]) if kind == "plane"
+        else geometry.ellipsoid(shape["size"])
+    )
+    b.add(obj["id"], None, mesh, [0.0, 0.0, 0.0], _solid(obj))
+
+
+def _camera_scale(camera: dict, height: int) -> float:
+    """첫 프레임에서 화면 1픽셀이 장면에서 몇 단위인지(카메라 → 목표 거리 기준)."""
+    distance = math.dist(camera["position"], camera["target"]) or 1.0
+    return 2 * distance * math.tan(math.radians(camera["fov"]) / 2) / height
+
+
+def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=None) -> dict:
+    """꾸러미를 쓰고 보고서를 돌려준다."""
+    scene = plan["scene"]
+    anim = scene["animation"]
+    width, height = resolution(settings)
+    fps = settings.get("fps") or anim["fps"]
+    if settings["still"]:
+        times = [float(settings["time"])]
+    else:
+        times = timeline.frame_times(settings.get("duration") or anim["duration"], fps)
+    first_camera = timeline.camera_at(anim, times[0], scene.get("camera"))
+    if first_camera is None:
+        raise DataError("render_needs_camera")
+    pixel = _camera_scale(first_camera, height)
+    radii = {"point": pixel, "line": pixel}
+    b = Builder(out, triangle_limit)
+    objects = {o["id"]: o for o in scene["objects"]}
+    steps: dict[str, int] = {}
+    ranges: dict[str, dict[int, tuple[float, float]]] = {}
+
+    for index, obj in enumerate(scene["objects"]):
+        if progress:
+            progress(index / max(1, len(scene["objects"])))
+        kind = obj["type"]
+        if kind == "geometry":
+            _shape(b, obj)
+        elif kind == "dataset":
+            binding = obj["data"]
+            if binding.get("series_id"):
+                series = plan["series"].get(binding["series_id"])
+                if not series:
+                    b.warn("render_object_skipped", name=obj["name"])
+                    continue
+                steps[obj["id"]] = len(series["dataset_ids"])
+                for k, dataset_id in enumerate(series["dataset_ids"]):
+                    info = plan["datasets"].get(dataset_id)
+                    if not info or not info.get("display"):
+                        b.warn("render_object_skipped", name=obj["name"])
+                        continue
+                    _dataset_display(b, obj, k, info, series["stats"], radii, ranges)
+                continue
+            info = plan["datasets"].get(binding["dataset_id"])
+            if not info or not info.get("display"):
+                b.warn("render_object_skipped", name=obj["name"])
+                continue
+            time_steps = info["display"].get("time_steps")
+            if time_steps:
+                steps[obj["id"]] = len(time_steps["values"])
+                with _load(Path(info["path"])) as data:
+                    for k in range(len(time_steps["values"])):
+                        rows = np.nonzero(np.asarray(data["steps"]) == k)[0]
+                        variable = resolve(binding, info["meta"], info["display"])
+                        rng = _data_piece(b, obj, k, info["display"], data, variable, rows, radii, "points")
+                        if rng:
+                            ranges.setdefault(obj["id"], {})[k] = rng
+            else:
+                _dataset_display(b, obj, None, info, None, radii, ranges)
+        elif kind == "analysis":
+            info = plan["derivations"].get(obj["id"])
+            if not info:
+                b.warn("render_analysis_not_ready", name=obj["name"])
+                continue
+            display = info["display"]
+            if display["kind"] == "volume":
+                b.warn("render_volume_skipped", name=obj["name"])
+                continue
+            if display["kind"] == "empty":
+                continue
+            variable = resolve(obj["data"], info.get("meta"), display, derived=True)
+            with _load(Path(info["path"])) as data:
+                rng = _data_piece(b, obj, None, display, data, variable, None, radii, display["kind"])
+            if rng:
+                ranges.setdefault(obj["id"], {})[0] = rng
+
+    particle_files = _particles(b, plan, anim, times, pixel)
+    if scene["section"]["enabled"]:
+        b.warn("render_section_ignored")
+
+    frames = [_frame(scene, anim, t, objects, steps, ranges) for t in times]
+    package = {
+        "version": 1,
+        "settings": {**settings, "width": width, "height": height, "fps": fps, "frames": len(times)},
+        "up": [0.0, 1.0, 0.0] if scene["view"]["up_axis"] == "y" else [0.0, 0.0, 1.0],
+        "background": _rgb(scene["view"]["background"]),
+        "lights": _lights(scene, objects),
+        "objects": [{"id": o["id"], "parent": o["parent_id"], "type": o["type"]} for o in scene["objects"]],
+        "pieces": b.pieces,
+        "particles": particle_files,
+        "frames": frames,
+    }
+    (out / "package.json").write_text(json.dumps(package), encoding="utf-8")
+    if progress:
+        progress(1.0)
+    return {
+        "frames": len(times),
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "pieces": len(b.pieces),
+        "triangles": b.triangles,
+        "pixel_size": pixel,
+        "warnings": b.warnings,
+    }
+
+
+def _dataset_display(b: Builder, obj: dict, step: int | None, info: dict, series_stats: dict | None, radii: dict, ranges: dict) -> None:
+    """데이터셋 표시 하나(분자 · 메시 · 점)."""
+    display = info["display"]
+    if display["kind"] == "molecule":
+        with _load(Path(info["path"])) as data:
+            _molecule(b, obj, display, data)
+        return
+    if display["kind"] not in ("mesh", "points"):
+        b.warn("render_bbox_skipped", name=obj["name"])
+        return
+    variable = resolve(obj["data"], info["meta"], display, series_stats)
+    with _load(Path(info["path"])) as data:
+        rng = _data_piece(b, obj, step, display, data, variable, None, radii, display["kind"])
+    if rng:
+        ranges.setdefault(obj["id"], {})[step or 0] = rng
+
+
+def _particles(b: Builder, plan: dict, anim: dict, times: list[float], pixel: float) -> list[dict]:
+    """입자: 프레임마다 위치를 미리 계산해 둔다(Blender 는 꼭짓점만 옮긴다)."""
+    out = []
+    for setting in anim.get("particles", []):
+        info = plan["derivations"].get(setting["object_id"])
+        if not info or info["display"]["kind"] != "lines":
+            b.warn("render_particles_skipped", object_id=setting["object_id"])
+            continue
+        tau_var = next((v for v in info["display"]["variables"] if v["name"] == "IntegrationTime"), None)
+        if tau_var is None:
+            b.warn("render_particles_skipped", object_id=setting["object_id"])
+            continue
+        with _load(Path(info["path"])) as data:
+            points = np.asarray(data["positions"], np.float64)
+            tau = np.asarray(data[f"v{tau_var['index']}"], np.float64)[:, 0]
+            segments = np.asarray(data["segments"])
+            frames = np.stack([particles.positions_at(points, tau, segments, setting["per_line"], t * setting["time_scale"]) for t in times])
+        if frames.shape[1] == 0:
+            continue
+        template, faces = geometry.icosphere(1)
+        name = f"particles_{len(out):02d}.npz"
+        np.savez(b.out / name, frames=frames.astype(np.float32), template=(template * PARTICLE_PIXELS * setting["size"] * pixel).astype(np.float32), faces=faces.astype(np.int32))
+        out.append({"file": name, "object": setting["object_id"], "origin": info["display"].get("origin") or [0.0, 0.0, 0.0], "count": int(frames.shape[1]), "color": [1.0, 1.0, 1.0]})
+    return out
+
+
+def _effective_visible(states: dict, objects: dict, object_id: str) -> bool:
+    """자기와 위 그룹이 모두 보여야 보인다."""
+    current = objects.get(object_id)
+    while current is not None:
+        if not states[current["id"]]["visible"]:
+            return False
+        current = objects.get(current["parent_id"]) if current["parent_id"] else None
+    return True
+
+
+def _frame(scene: dict, anim: dict, t: float, objects: dict, steps: dict, ranges: dict) -> dict:
+    """시각 t 의 카메라 · 물체 상태."""
+    mode = anim.get("interpolation", "smooth")
+    tracks = {tr["object_id"]: tr for tr in anim.get("tracks", [])}
+    states = {}
+    for obj in scene["objects"]:
+        state = timeline.object_at(tracks.get(obj["id"]), obj, t, mode)
+        if obj.get("data"):
+            count = steps.get(obj["id"], 1)
+            step = timeline.data_step(anim["data_time"], t, count, obj["data"].get("time_index", 0))
+            state["step"] = step
+            keyed = timeline.range_at(tracks.get(obj["id"]), t, mode)
+            state["range"] = list(keyed) if keyed else list(ranges.get(obj["id"], {}).get(step, ranges.get(obj["id"], {}).get(0, (0.0, 1.0))))
+        states[obj["id"]] = state
+    for obj_id in states:
+        states[obj_id]["visible"] = _effective_visible(states, objects, obj_id)
+    return {"time": t, "camera": timeline.camera_at(anim, t, scene.get("camera")), "objects": states}
+
+
+def _lights(scene: dict, objects: dict) -> dict:
+    """장면 조명(없으면 화면 기본 조명과 같은 방향 · 세기)."""
+    lights = [o for o in scene["objects"] if o["type"] == "light" and o.get("visible", True)]
+    if not lights:
+        return {"ambient": {"color": _rgb(DEFAULT_AMBIENT["sky"]), "ground": _rgb(DEFAULT_AMBIENT["ground"]), "intensity": DEFAULT_AMBIENT["intensity"]},
+                "suns": [{"direction": DEFAULT_SUN["direction"], "color": _rgb(DEFAULT_SUN["color"]), "intensity": DEFAULT_SUN["intensity"]}], "default": True}
+    ambient = [o for o in lights if o["light"]["kind"] == "ambient"]
+    suns = []
+    for o in lights:
+        if o["light"]["kind"] != "directional":
+            continue
+        position = np.asarray(o["transform"]["position"], np.float64)
+        direction = -position if np.linalg.norm(position) > 0 else np.array([0.0, -1.0, 0.0])
+        suns.append({"direction": direction.tolist(), "color": _rgb(o["light"]["color"]), "intensity": o["light"]["intensity"]})
+    amb = ambient[0]["light"] if ambient else None
+    return {
+        "ambient": {"color": _rgb(amb["color"]), "ground": _rgb(amb["color"]), "intensity": amb["intensity"]} if amb else None,
+        "suns": suns,
+        "default": False,
+    }

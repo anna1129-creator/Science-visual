@@ -1,0 +1,149 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Button, Field, Notice, Select, TextInput, Toggle } from "@/components/ui";
+import { useI18n } from "@/i18n/I18nProvider";
+import { renders } from "@/lib/api/endpoints";
+import type { RenderSettings } from "@/lib/api/types";
+import { formatNumber } from "@/lib/format";
+import { useEditor } from "../state/store";
+import { frameCount } from "./evaluate";
+
+const SIZES: Record<Exclude<RenderSettings["resolution"], "custom">, [number, number]> = { "1080p": [1920, 1080], "2k": [2560, 1440], "4k": [3840, 2160] };
+
+/** 렌더 설정 → 서버 렌더(Blender). 저장된 장면을 쓰므로 먼저 저장한다. */
+export function RenderDialog({ projectId, time, flush, onClose }: { projectId: number; time: number; flush: () => Promise<boolean>; onClose: () => void }) {
+  const { t, tError } = useI18n();
+  const anim = useEditor((s) => s.scene.animation);
+  const [settings, setSettings] = useState<RenderSettings>({
+    resolution: "1080p",
+    width: 1920,
+    height: 1080,
+    output: "mp4",
+    still: false,
+    time,
+    fps: null,
+    duration: null,
+    samples: 64,
+    shading: "lit",
+    shadows: "soft",
+    anti_aliasing: "standard",
+    denoise: false,
+    transparent: false,
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [started, setStarted] = useState<number | null>(null);
+  const set = (patch: Partial<RenderSettings>) => setSettings((s) => ({ ...s, ...patch }));
+  const [w, h] = settings.resolution === "custom" ? [settings.width, settings.height] : SIZES[settings.resolution];
+  const frames = settings.still ? 1 : frameCount(anim);
+  const oddForMp4 = settings.output === "mp4" && (w % 2 !== 0 || h % 2 !== 0);
+
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (!(await flush())) {
+        setError(useEditor.getState().saveError);
+        return;
+      }
+      const job = await renders.start(projectId, settings);
+      setStarted(job.render.id);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div className="flex max-h-full w-full max-w-lg flex-col gap-2 overflow-auto rounded border border-line bg-panel p-4 text-[12px]" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-[14px] font-semibold">{t("render.title")}</h2>
+        <p className="text-[11px] text-muted">{t("render.serverNote")}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label={t("render.resolution")}>
+            <Select value={settings.resolution} onChange={(e) => set({ resolution: e.target.value as RenderSettings["resolution"] })}>
+              <option value="1080p">1080p (1920 × 1080)</option>
+              <option value="2k">2K (2560 × 1440)</option>
+              <option value="4k">4K (3840 × 2160)</option>
+              <option value="custom">{t("render.custom")}</option>
+            </Select>
+          </Field>
+          <Field label={t("render.output")}>
+            <Select value={settings.still ? `still-${settings.output}` : settings.output} onChange={(e) => {
+              const v = e.target.value;
+              if (v.startsWith("still-")) set({ still: true, output: v.slice(6) as RenderSettings["output"] });
+              else set({ still: false, output: v as RenderSettings["output"], transparent: v === "mp4" ? false : settings.transparent });
+            }}>
+              <option value="mp4">{t("render.out.mp4")}</option>
+              <option value="png">{t("render.out.png")}</option>
+              <option value="tiff">{t("render.out.tiff")}</option>
+              <option value="still-png">{t("render.out.stillPng")}</option>
+              <option value="still-tiff">{t("render.out.stillTiff")}</option>
+            </Select>
+          </Field>
+          {settings.resolution === "custom" ? (
+            <>
+              <Field label={t("render.width")}>
+                <TextInput type="number" min={16} max={7680} value={settings.width} onChange={(e) => set({ width: Math.round(Number(e.target.value)) })} />
+              </Field>
+              <Field label={t("render.height")}>
+                <TextInput type="number" min={16} max={4320} value={settings.height} onChange={(e) => set({ height: Math.round(Number(e.target.value)) })} />
+              </Field>
+            </>
+          ) : null}
+          <Field label={t("render.samples")} hint={t("render.samplesHint")}>
+            <TextInput type="number" min={1} max={4096} value={settings.samples} onChange={(e) => set({ samples: Math.max(1, Math.round(Number(e.target.value))) })} />
+          </Field>
+          <Field label={t("render.shading")}>
+            <Select value={settings.shading} onChange={(e) => set({ shading: e.target.value as RenderSettings["shading"] })}>
+              <option value="lit">{t("render.shade.lit")}</option>
+              <option value="flat">{t("render.shade.flat")}</option>
+            </Select>
+          </Field>
+          <Field label={t("render.shadows")}>
+            <Select value={settings.shadows} disabled={settings.shading === "flat"} onChange={(e) => set({ shadows: e.target.value as RenderSettings["shadows"] })}>
+              <option value="soft">{t("render.shadow.soft")}</option>
+              <option value="hard">{t("render.shadow.hard")}</option>
+              <option value="none">{t("render.shadow.none")}</option>
+            </Select>
+          </Field>
+          <Field label={t("render.antiAliasing")}>
+            <Select value={settings.anti_aliasing} onChange={(e) => set({ anti_aliasing: e.target.value as RenderSettings["anti_aliasing"] })}>
+              <option value="standard">{t("render.aa.standard")}</option>
+              <option value="high">{t("render.aa.high")}</option>
+              <option value="off">{t("render.aa.off")}</option>
+            </Select>
+          </Field>
+        </div>
+        <Toggle label={t("render.denoise")} checked={settings.denoise} onChange={(denoise) => set({ denoise })} />
+        <Toggle label={t("render.transparent")} checked={settings.transparent} disabled={settings.output === "mp4"} onChange={(transparent) => set({ transparent })} />
+        <p className="text-[11px] text-muted">
+          {settings.still
+            ? t("render.stillAt", { time: formatNumber(time, 4) })
+            : t("render.frames", { frames, fps: anim.fps, duration: formatNumber(anim.duration, 4) })}
+        </p>
+        <p className="text-[11px] text-muted">{t("render.colorNote")}</p>
+        {settings.denoise ? <Notice tone="warning">{t("render.denoiseNote")}</Notice> : null}
+        {oddForMp4 ? <Notice tone="warning">{t("render.evenSize")}</Notice> : null}
+        {error ? <Notice tone="error">{tError(error)}</Notice> : null}
+        {started ? (
+          <Notice tone="info">
+            {t("render.started", { id: started })}{" "}
+            <Link className="text-accent underline" href="/render">
+              {t("render.openQueue")}
+            </Link>
+          </Notice>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t("common.close")}</Button>
+          <Button variant="primary" disabled={busy || oddForMp4 || Boolean(started)} onClick={() => void start()}>
+            {t("render.start")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 import type {
   AnalysisParams,
+  Animation,
   DataBinding,
   Dataset,
   LightProps,
@@ -30,7 +31,26 @@ export function emptyScene(): Scene {
     section: { enabled: false, axis: "x", position: 0, flip: false },
     camera: null,
     graph: { nodes: [], edges: [] },
+    animation: emptyAnimation(),
   };
+}
+
+/** 빈 타임라인(서버 기본값과 같다). */
+export function emptyAnimation(): Animation {
+  return {
+    duration: 10,
+    fps: 30,
+    interpolation: "smooth",
+    camera: [],
+    tracks: [],
+    data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
+    particles: [],
+  };
+}
+
+/** 예전에 저장한 장면(타임라인 · 그래프 없음)에 기본값 채우기. */
+export function normalizeScene(scene: Scene): Scene {
+  return { ...scene, graph: scene.graph ?? { nodes: [], edges: [] }, animation: scene.animation ?? emptyAnimation() };
 }
 
 /** 종류별 기본 물체. */

@@ -1,0 +1,73 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.jobs.schemas import JobOut
+from app.types import Strict
+
+MAX_PIXELS = 7680 * 4320
+
+
+class RenderSettings(Strict):
+    """렌더 설정. 해상도 이름(1080p · 2k · 4k)이면 width · height 는 쓰지 않는다."""
+
+    resolution: Literal["1080p", "2k", "4k", "custom"] = "1080p"
+    width: int = Field(1920, ge=16, le=7680)
+    height: int = Field(1080, ge=16, le=4320)
+    output: Literal["mp4", "png", "tiff"] = "mp4"
+    still: bool = False
+    time: float = Field(0.0, ge=0, le=3600)
+    fps: int | None = Field(None, ge=1, le=120)
+    duration: float | None = Field(None, gt=0, le=3600)
+    samples: int = Field(64, ge=1, le=4096)
+    shading: Literal["lit", "flat"] = "lit"
+    shadows: Literal["none", "hard", "soft"] = "soft"
+    anti_aliasing: Literal["off", "standard", "high"] = "standard"
+    denoise: bool = False
+    transparent: bool = False
+
+    @model_validator(mode="after")
+    def _check(self):
+        """MP4 는 여러 프레임 · 짝수 크기(H.264 4:2:0), 투명 배경은 PNG · TIFF 만."""
+        if self.output == "mp4" and self.still:
+            raise ValueError("mp4 needs an animation, not a still")
+        if self.resolution == "custom":
+            if self.width * self.height > MAX_PIXELS:
+                raise ValueError("too many pixels")
+            if self.output == "mp4" and (self.width % 2 or self.height % 2):
+                raise ValueError("mp4 needs even width and height")
+        if self.transparent and self.output == "mp4":
+            raise ValueError("mp4 cannot be transparent")
+        return self
+
+
+class RenderIn(BaseModel):
+    """렌더 요청."""
+
+    settings: RenderSettings = RenderSettings()
+
+
+class RenderOut(BaseModel):
+    """렌더 한 건."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    job_id: int | None
+    status: str
+    settings: dict
+    scene_revision: int
+    report: dict | None
+    outputs: list
+    error: dict | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class RenderJob(BaseModel):
+    """렌더와 그 작업."""
+
+    render: RenderOut
+    job: JobOut

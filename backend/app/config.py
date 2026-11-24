@@ -11,6 +11,15 @@ def _int(name: str, default: int) -> int:
     return int(os.getenv(name, str(default)))
 
 
+def find_blender() -> str | None:
+    """BLENDER_PATH, 없으면 저장소 tools/ 아래 압축을 푼 Blender. 못 찾으면 None(렌더는 '설치 안 됨')."""
+    configured = os.getenv("BLENDER_PATH")
+    if configured:
+        return configured if Path(configured).is_file() else None
+    found = sorted((BACKEND_DIR.parent / "tools").glob("blender-*/blender.exe")) + sorted((BACKEND_DIR.parent / "tools").glob("blender-*/blender"))
+    return str(found[-1]) if found else None
+
+
 @dataclass(frozen=True)
 class Settings:
     """서버 설정 한 묶음."""
@@ -23,6 +32,9 @@ class Settings:
     max_jobs: int = 2
     max_volume_voxels: int = 8_388_608
     cors_origins: tuple[str, ...] = DEFAULT_ORIGINS
+    blender_path: str | None = None
+    max_render_frames: int = 18_000
+    max_render_triangles: int = 20_000_000
 
     @property
     def max_upload_bytes(self) -> int:
@@ -47,4 +59,7 @@ class Settings:
             max_jobs=_int("MAX_JOBS", 2),
             max_volume_voxels=_int("MAX_VOLUME_VOXELS", 8_388_608),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+            blender_path=find_blender(),
+            max_render_frames=_int("MAX_RENDER_FRAMES", 18_000),
+            max_render_triangles=_int("MAX_RENDER_TRIANGLES", 20_000_000),
         )

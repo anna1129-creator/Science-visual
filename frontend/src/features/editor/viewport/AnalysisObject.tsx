@@ -7,6 +7,8 @@ import type { Dataset, SceneObject } from "@/lib/api/types";
 import { resolveVariable } from "./colorRange";
 import { DisplayObject } from "./DisplayObject";
 import { derivationSource } from "./geometryCache";
+import { ParticlesOverlay } from "../animation/ParticlesOverlay";
+import { useEditor } from "../state/store";
 import { useViewport } from "./viewportStore";
 
 const POLL_MS = 1000;
@@ -66,10 +68,16 @@ interface Props {
 export function AnalysisObject({ object, dataset, wireframe, planes, onPick }: Props) {
   useDerivation(object);
   const derivation = useViewport((s) => s.analyses[object.id]?.derivation ?? null);
+  const timeline = useEditor((s) => s.timeline);
+  const particles = useEditor((s) => s.scene.animation.particles.find((p) => p.object_id === object.id) ?? null);
   const display = derivation?.display ?? null;
   const source = derivation ? derivationSource(derivation) : null;
   return (
-    <DisplayObject
+    <>
+      {timeline.preview && particles && derivation && source && display?.kind === "lines" ? (
+        <ParticlesOverlay derivation={derivation} source={source} setting={particles} time={timeline.time} />
+      ) : null}
+      <DisplayObject
       object={object}
       source={source}
       origin={display?.origin ?? [0, 0, 0]}
@@ -77,8 +85,9 @@ export function AnalysisObject({ object, dataset, wireframe, planes, onPick }: P
       volume={display?.volume ?? null}
       variable={resolveVariable(object.data, dataset, derivation)}
       wireframe={wireframe}
-      planes={planes}
-      onPick={onPick}
-    />
+        planes={planes}
+        onPick={onPick}
+      />
+    </>
   );
 }

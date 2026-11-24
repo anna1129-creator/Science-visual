@@ -25,15 +25,15 @@ async def test_capabilities_only_marks_real_formats(client):
 
 
 @pytest.mark.asyncio
-async def test_capabilities_features_up_to_phase3(client):
+async def test_capabilities_features_up_to_phase4(client):
     features = (await client.get("/capabilities")).json()["features"]
     done = sorted(name for name, f in features.items() if f["implemented"])
     assert done == [
-        "command_assistant", "dashboard", "data_visualization_studio", "molecule_chirality", "node_editor", "presets",
-        "project_library", "scalar_field", "scientific_simulation_lab", "streamlines", "time_series", "undo_redo",
-        "vector_field", "volume_rendering",
+        "animation_studio", "command_assistant", "dashboard", "data_visualization_studio", "molecule_chirality", "node_editor",
+        "presets", "project_library", "render_queue", "scalar_field", "scientific_simulation_lab", "streamlines", "time_series",
+        "undo_redo", "vector_field", "volume_rendering",
     ]
-    assert all(f["phase"] in (1, 2, 3, None) for f in features.values() if f["implemented"])
+    assert all(f["phase"] in (1, 2, 3, 4, None) for f in features.values() if f["implemented"])
     assert features["ai_assistant"]["implemented"] is False
 
 
@@ -88,3 +88,11 @@ async def test_unknown_routes_404(client):
     assert (await client.get("/projects/999")).json()["detail"] == {"code": "project_not_found", "params": {}}
     assert (await client.get("/datasets/999")).status_code == 404
     assert (await client.get("/jobs/999")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_capabilities_render_tools(client):
+    render = (await client.get("/capabilities")).json()["render"]
+    assert render["engine"] == "cycles" and render["outputs"] == ["mp4", "png", "tiff"]
+    assert render["available"] is False
+    assert render["ffmpeg"].startswith("ffmpeg version")

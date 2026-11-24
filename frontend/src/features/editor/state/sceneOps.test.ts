@@ -51,6 +51,15 @@ describe("ids and defaults", () => {
       section: { enabled: false, axis: "x", position: 0, flip: false },
       camera: null,
       graph: { nodes: [], edges: [] },
+      animation: {
+        duration: 10,
+        fps: 30,
+        interpolation: "smooth",
+        camera: [],
+        tracks: [],
+        data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
+        particles: [],
+      },
     });
   });
 

@@ -3,13 +3,14 @@
 실제 과학 데이터(CSV · VTK 계열 · 분자 MOL / SDF / PDB)를 검증하고 3D로 보여 주는 웹 플랫폼입니다.
 가장 중요한 원칙은 **과학적 정확성**입니다. 보기 좋게 하려고 값을 바꾸거나, 계산하지 않은 결과를 만들어 보여 주지 않습니다.
 
-지금은 **Phase 3**까지 구현했습니다.
+지금은 **Phase 4**까지 구현했습니다.
 
 | 단계 | 내용 | 결과 문서 |
 |---|---|---|
 | Phase 1 | 대시보드 · 프로젝트 관리 · CSV / VTK 업로드 · 데이터 검증 · 기본 3D 뷰포트 · 물체 선택과 편집 | [docs/PHASE1.md](docs/PHASE1.md) |
 | Phase 2 | 스칼라 필드(범위 거르기 · 등값면 · 단면 계산) · 벡터 화살표 · 유선 · 볼륨 렌더링 · 시간에 따른 시각화(CSV 시각 · VTK 시계열) | [docs/PHASE2.md](docs/PHASE2.md) |
 | Phase 3 | 노드 편집기(처리 단계: Threshold · 계산기 · 리샘플 · 셀 → 점) · 명령 어시스턴트(규칙 기반, 외부 전송 없음) · 이상값 확인 · 프리셋 · 실행 취소 / 다시 실행 · 편집 기록 · 전후 비교 | [docs/PHASE3.md](docs/PHASE3.md) |
+| Phase 4 | 타임라인(카메라 · 물체 · 색 범위 키, 데이터 시각 맞추기, 유선 위 입자, 미리 보기) · Blender 서버 렌더(1080p · 2K · 4K · 직접, MP4 · PNG · TIFF) · 렌더 대기열 | [docs/PHASE4.md](docs/PHASE4.md) |
 
 각 문서에 테스트 결과, 구현한 기능, 아직 없는 기능, 알려진 제한을 정리했습니다.
 
@@ -22,8 +23,9 @@
 | 화면 | Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · Three.js · React Three Fiber · Drei · zustand |
 | 서버 | Python 3.11 · FastAPI · SQLAlchemy(async) |
 | 과학 계산 | NumPy · VTK 9.5 · PyVista · RDKit 2026.3 (분자) |
+| 렌더링 | Blender 4.5 LTS(Cycles, 서버에서 따로 실행) · ffmpeg 7.1(imageio-ffmpeg) |
 | 데이터베이스 | 개발: SQLite / 운영: PostgreSQL(`DATABASE_URL`만 바꾸면 됨) |
-| 오래 걸리는 작업 | 서버 안 작업 실행기(Celery로 바꿀 수 있게 나눔) |
+| 오래 걸리는 작업 | 서버 안 작업 실행기(Celery로 바꿀 수 있게 나눔), 긴 단계 안 진행률 · 취소 |
 | 파일 저장 | 로컬 폴더(S3 호환 저장소로 바꿀 수 있게 나눔) |
 
 ```
@@ -34,6 +36,7 @@ backend/app/
   assistant/  명령 어시스턴트(규칙 기반): 문장 → 검사한 실행 계획. 바깥 전송 없음
   presets/    내 프리셋(표시 · 스타일 · 노드 묶음)
   molecules/  분자 파일(MOL · SDF · PDB) 읽기 · R/S · 카이랄 판정 · 거울상 이성질체 파일(RDKit)
+  render/     타임라인 계산 · 렌더 꾸러미(도형 · 색표) · Blender 스크립트 · 렌더 작업(꾸러미 → Blender → ffmpeg)
   series/     여러 VTK 파일을 시각 순서로 묶기 · 모든 시각을 통틀은 변수 범위
   jobs/       작업 실행기 · 진행률 · 취소
   storage/    원본(읽기 전용, sha256 이름) · 파생 파일
@@ -60,6 +63,8 @@ cd frontend
 npm install
 npm run dev
 ```
+
+렌더링을 쓰려면 Blender 4.5 LTS 압축판을 저장소의 `tools/` 아래에 풀거나(`tools/blender-4.5.x-windows-x64/blender.exe`를 자동으로 찾음) 환경변수 `BLENDER_PATH`로 위치를 알려 줍니다. 없으면 렌더 버튼이 꺼지고 나머지는 그대로 됩니다.
 
 브라우저에서 http://localhost:3000 을 엽니다. 서버 주소를 바꾸려면 `frontend/.env.local`에 `NEXT_PUBLIC_API_URL`을 적습니다.
 서버 설정(데이터베이스 · 저장 폴더 · 업로드 한도 · 표시 한도)은 [backend/.env.example](backend/.env.example)에 있는 환경변수로 바꿉니다.
@@ -89,6 +94,7 @@ cd frontend; npm test; npx tsc --noEmit; npm run build
 | 지원하지 않는 기능을 구현된 것처럼 표시하지 않음 | 서버 `/capabilities`가 실제로 되는 형식 · 기능만 `implemented`로 알려 줍니다. 아직 없는 메뉴는 눌리지 않고 Phase 번호를 붙입니다. |
 | 더미 데이터와 실제 데이터 구분 | 견본 데이터는 수식과 함께 "견본" 표시를 붙입니다. |
 | AI가 계산한 것처럼 꾸미지 않음 | 어시스턴트는 규칙 기반이고 그렇게 표시합니다. 실행 계획만 만들고, 사용자가 확인해 적용하면 계산은 VTK 계산 엔진이 합니다. 없는 기능(와도 등)은 안내만 합니다. |
+| 애니메이션에서 데이터를 꾸미지 않음 | 데이터 시각은 보간하지 않고 지난 실제 단계를 유지하며 실제 t 를 보여 줍니다. 보간은 카메라 · 물체 배치 · 색 범위(보기 설정)에만 씁니다. 렌더는 색 지도 색을 톤 매핑 없이 냅니다. |
 | 값을 바꾸는 처리는 기록 | 계산기 식 · 리샘플 보간 · 셀 → 점 평균 · 데이터 밖 점(NaN) 개수를 결과 "방법"에 남깁니다. |
 
 ## 만들면서 찾은 문제

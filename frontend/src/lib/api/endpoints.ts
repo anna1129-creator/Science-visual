@@ -16,6 +16,8 @@ import type {
   Job,
   Mapping,
   MoleculeDisplay,
+  Render,
+  RenderSettings,
   Preview,
   Project,
   ProjectSummary,
@@ -109,5 +111,14 @@ export const series = {
 
 export const jobs = {
   list: (projectId: number) => request<Job[]>(`/jobs?project_id=${projectId}&limit=50`),
+  get: (id: number) => request<Job>(`/jobs/${id}`),
   cancel: (id: number) => request<Job>(`/jobs/${id}/cancel`, { method: "POST" }),
+};
+
+export const renders = {
+  start: (projectId: number, settings: RenderSettings) => sendJson<{ render: Render; job: Job }>(`/projects/${projectId}/renders`, "POST", { settings }),
+  list: (projectId?: number) => request<Render[]>(projectId ? `/renders?project_id=${projectId}` : "/renders"),
+  get: (id: number) => request<Render>(`/renders/${id}`),
+  remove: (id: number) => request<void>(`/renders/${id}`, { method: "DELETE" }),
+  fileUrl: (id: number, name: string) => url(`/renders/${id}/files/${encodeURIComponent(name)}`),
 };

@@ -182,6 +182,120 @@ class Camera(Strict):
     fov: float = Field(50, ge=10, le=120)
 
 
+MAX_KEYS = 1000
+MAX_DURATION = 3600.0
+Seconds = Annotated[float, Field(ge=0, le=MAX_DURATION, allow_inf_nan=False)]
+
+
+def _unique_times(keys: list, what: str) -> None:
+    """한 트랙 안에서 같은 시각의 키는 하나."""
+    times = [k.time for k in keys]
+    if len(times) != len(set(times)):
+        raise ValueError(f"duplicate key times in {what}")
+
+
+class CameraKey(Strict):
+    """카메라 키프레임(보기 설정, 데이터 아님)."""
+
+    time: Seconds
+    position: Vec3
+    target: Vec3
+    fov: float = Field(50, ge=10, le=120)
+
+
+class ObjectKey(Strict):
+    """물체 표시 키프레임: 위치 · 회전 · 크기 · 불투명도 · 보임."""
+
+    time: Seconds
+    position: Vec3
+    rotation: Vec3
+    scale: Vec3
+    opacity: float = Field(1.0, ge=0, le=1)
+    visible: bool = True
+
+    @model_validator(mode="after")
+    def _scale_not_zero(self):
+        """크기 0 거부."""
+        if any(abs(s) < 1e-9 for s in self.scale):
+            raise ValueError("scale must not be zero")
+        return self
+
+
+class RangeKey(Strict):
+    """색 범위 키프레임(화면 범위만 바뀌고 데이터 값은 그대로)."""
+
+    time: Seconds
+    min: Finite
+    max: Finite
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        """min < max."""
+        if self.min >= self.max:
+            raise ValueError("range key needs min < max")
+        return self
+
+
+class ObjectTrack(Strict):
+    """물체 하나의 키프레임들."""
+
+    object_id: str = Field(pattern=ID_PATTERN)
+    transform: list[ObjectKey] = Field(default_factory=list, max_length=MAX_KEYS)
+    color_range: list[RangeKey] = Field(default_factory=list, max_length=MAX_KEYS)
+
+    @model_validator(mode="after")
+    def _times(self):
+        """트랙마다 시각 중복 금지."""
+        _unique_times(self.transform, "transform")
+        _unique_times(self.color_range, "color_range")
+        return self
+
+
+class DataTime(Strict):
+    """시뮬레이션 시간 맞추기: 애니메이션 1초에 데이터 몇 단계. 단계 사이는 보간하지 않고 앞 단계를 유지한다."""
+
+    enabled: bool = False
+    steps_per_second: float = Field(1.0, gt=0, le=1000)
+    start_step: int = Field(0, ge=0)
+    loop: bool = False
+
+
+class Particles(Strict):
+    """유선 위 입자: 적분 시간(IntegrationTime)을 따라 움직인다."""
+
+    object_id: str = Field(pattern=ID_PATTERN)
+    per_line: int = Field(5, ge=1, le=50)
+    time_scale: float = Field(1.0, gt=0, le=1e6)
+    size: float = Field(1.0, gt=0, le=100)
+
+
+class Animation(Strict):
+    """타임라인. 보간은 보기 설정(카메라 · 물체 · 색 범위)에만 쓰고 데이터 시각에는 쓰지 않는다."""
+
+    duration: float = Field(10.0, gt=0, le=MAX_DURATION)
+    fps: int = Field(30, ge=1, le=120)
+    interpolation: Literal["linear", "smooth"] = "smooth"
+    camera: list[CameraKey] = Field(default_factory=list, max_length=MAX_KEYS)
+    tracks: list[ObjectTrack] = Field(default_factory=list, max_length=MAX_OBJECTS)
+    data_time: DataTime = DataTime()
+    particles: list[Particles] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _within(self):
+        """키는 0 ~ 길이 안, 시각 중복 금지, 물체마다 트랙 하나."""
+        _unique_times(self.camera, "camera")
+        keys = [*self.camera, *(k for t in self.tracks for k in (*t.transform, *t.color_range))]
+        if any(k.time > self.duration for k in keys):
+            raise ValueError("key time beyond duration")
+        ids = [t.object_id for t in self.tracks]
+        if len(ids) != len(set(ids)):
+            raise ValueError("one track per object")
+        particle_ids = [p.object_id for p in self.particles]
+        if len(particle_ids) != len(set(particle_ids)):
+            raise ValueError("one particle setting per object")
+        return self
+
+
 class Scene(Strict):
     """프로젝트 장면 전체."""
 
@@ -191,6 +305,7 @@ class Scene(Strict):
     section: Section = Section()
     camera: Camera | None = None
     graph: Graph = Graph()
+    animation: Animation = Animation()
 
     @model_validator(mode="after")
     def _check_tree(self):
@@ -216,6 +331,15 @@ class Scene(Strict):
                     raise ValueError(f"cycle at {obj.id}")
                 seen.add(current.parent_id)
                 current = by_id[current.parent_id]
+        for track in self.animation.tracks:
+            if track.object_id not in by_id:
+                raise ValueError(f"animation track for missing object {track.object_id}")
+            if track.color_range and by_id[track.object_id].data is None:
+                raise ValueError(f"color range keys need a data object ({track.object_id})")
+        for particles in self.animation.particles:
+            target = by_id.get(particles.object_id)
+            if target is None or target.analysis is None or target.analysis.params.kind != "streamlines":
+                raise ValueError(f"particles need a streamlines object ({particles.object_id})")
         return self
 
     def dataset_ids(self) -> set[int]:

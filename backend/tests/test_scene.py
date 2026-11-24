@@ -290,3 +290,48 @@ def test_helix_settings_kept_when_kind_changes():
     shape = {"kind": "box", "helix": {"handedness": "left"}}
     scene = Scene.model_validate({"objects": [obj("h", "geometry", shape=shape)]})
     assert scene.objects[0].shape.helix.handedness == "left"
+
+
+def _animated(animation: dict, objects: list | None = None) -> dict:
+    """애니메이션이 있는 장면."""
+    return {"objects": objects if objects is not None else [obj("b", "geometry")], "animation": animation}
+
+
+def test_animation_defaults():
+    anim = Scene.model_validate({}).animation
+    assert (anim.duration, anim.fps, anim.interpolation) == (10.0, 30, "smooth")
+    assert anim.data_time.enabled is False and anim.camera == [] and anim.tracks == []
+
+
+def test_animation_keys_valid():
+    key = {"time": 1, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1], "opacity": 0.5}
+    scene = Scene.model_validate(_animated({
+        "duration": 5,
+        "camera": [{"time": 0, "position": [0, 0, 5], "target": [0, 0, 0]}],
+        "tracks": [{"object_id": "b", "transform": [key]}],
+        "data_time": {"enabled": True, "steps_per_second": 2},
+    }))
+    assert scene.animation.tracks[0].transform[0].opacity == 0.5
+
+
+@pytest.mark.parametrize(
+    "animation",
+    [
+        {"duration": 0},
+        {"fps": 0},
+        {"fps": 121},
+        {"duration": 2, "camera": [{"time": 3, "position": [0, 0, 1], "target": [0, 0, 0]}]},
+        {"camera": [{"time": 1, "position": [0, 0, 1], "target": [0, 0, 0]}, {"time": 1, "position": [0, 0, 2], "target": [0, 0, 0]}]},
+        {"tracks": [{"object_id": "nope"}]},
+        {"tracks": [{"object_id": "b"}, {"object_id": "b"}]},
+        {"tracks": [{"object_id": "b", "transform": [{"time": 0, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [0, 1, 1]}]}]},
+        {"tracks": [{"object_id": "b", "color_range": [{"time": 0, "min": 0, "max": 1}]}]},
+        {"tracks": [{"object_id": "b", "color_range": [{"time": 0, "min": 1, "max": 1}]}]},
+        {"data_time": {"steps_per_second": 0}},
+        {"particles": [{"object_id": "b"}]},
+        {"interpolation": "cubic"},
+    ],
+)
+def test_animation_rejects(animation):
+    with pytest.raises(ValidationError):
+        Scene.model_validate(_animated(animation))

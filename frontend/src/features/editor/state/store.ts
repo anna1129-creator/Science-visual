@@ -1,11 +1,19 @@
 import { create } from "zustand";
 import type { Project, Scene } from "@/lib/api/types";
-import { emptyScene } from "./defaults";
+import { pruneAnimation } from "../animation/evaluate";
+import { emptyScene, normalizeScene } from "./defaults";
 import { nextHistory, type HistoryEntry } from "./history";
 
 export type GizmoMode = "translate" | "rotate" | "scale";
 export type SaveState = "idle" | "saving" | "error" | "conflict";
 export type ViewCommand = { kind: "fit" } | { kind: "preset"; preset: string };
+
+/** 타임라인 재생 상태(저장하지 않음). preview 가 켜져 있으면 뷰포트가 그 시각의 장면을 보여 준다. */
+export interface TimelineState {
+  time: number;
+  playing: boolean;
+  preview: boolean;
+}
 
 interface EditorState {
   projectId: number | null;
@@ -24,6 +32,8 @@ interface EditorState {
   past: HistoryEntry[];
   future: HistoryEntry[];
   preview: { scene: Scene; label: string } | null;
+  timeline: TimelineState;
+  setTimeline: (patch: Partial<TimelineState>) => void;
   load: (project: Project) => void;
   undo: () => void;
   redo: () => void;
@@ -59,11 +69,14 @@ export const useEditor = create<EditorState>((set) => ({
   past: [],
   future: [],
   preview: null,
+  timeline: { time: 0, playing: false, preview: false },
+  setTimeline: (patch) => set((state) => ({ timeline: { ...state.timeline, ...patch } })),
   load: (project) =>
     set({
       projectId: project.id,
       projectName: project.name,
-      scene: project.scene,
+      scene: normalizeScene(project.scene),
+      timeline: { time: 0, playing: false, preview: false },
       revision: project.scene_revision,
       changes: 0,
       savedChanges: 0,
@@ -78,8 +91,9 @@ export const useEditor = create<EditorState>((set) => ({
     }),
   edit: (change) =>
     set((state) => {
-      const scene = change(state.scene);
-      if (scene === state.scene) return {};
+      const changed = change(state.scene);
+      if (changed === state.scene) return {};
+      const scene = pruneAnimation(changed);
       const alive = new Set(scene.objects.map((o) => o.id));
       const past = nextHistory(state.past, state.scene, scene, Date.now());
       return {

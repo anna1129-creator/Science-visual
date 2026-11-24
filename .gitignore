@@ -25,3 +25,6 @@ frontend/.env.local
 .idea/
 Thumbs.db
 .DS_Store
+
+# 설치형 도구(Blender 등). 저장소에 넣지 않는다
+tools/

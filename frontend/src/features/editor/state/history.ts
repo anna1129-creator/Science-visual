@@ -4,7 +4,7 @@ export type ChangeCategory = "computation" | "visual" | "structure" | "view" | "
 
 export interface Change {
   kind: "added" | "removed" | "changed";
-  target: "object" | "view" | "section" | "camera" | "graph";
+  target: "object" | "view" | "section" | "camera" | "graph" | "animation";
   objectId: string | null;
   name: string | null;
   path: string | null;
@@ -33,7 +33,7 @@ const ORDER: ChangeCategory[] = ["computation", "structure", "visual", "view", "
 export function categorize(target: Change["target"], path: string | null): ChangeCategory {
   if (target === "graph") return "computation";
   if (target === "camera") return "camera";
-  if (target === "view" || target === "section") return "view";
+  if (target === "view" || target === "section" || target === "animation") return "view";
   if (path === null) return "structure";
   const head = path.split(".")[0];
   if (head === "analysis") return "computation";
@@ -92,7 +92,7 @@ export function diffScenes(before: Scene, after: Scene): Change[] {
       changes.push({ kind: "changed", target: "object", objectId: o.id, name: o.name, path: c.path, category: categorize("object", c.path), before: c.before, after: c.after });
     }
   }
-  for (const target of ["view", "section", "camera", "graph"] as const) {
+  for (const target of ["view", "section", "camera", "graph", "animation"] as const) {
     const layoutOnly = target === "graph" && same(withoutLayout(before.graph), withoutLayout(after.graph));
     for (const c of changedPaths(before[target], after[target])) {
       const category = layoutOnly ? "view" : categorize(target, c.path);

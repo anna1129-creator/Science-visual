@@ -5,6 +5,8 @@ import { Button, Notice, Panel } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { projects, system } from "@/lib/api/endpoints";
 import type { Capabilities, Dataset, Vec3 } from "@/lib/api/types";
+import { TimelinePanel } from "./animation/TimelinePanel";
+import { useShownScene } from "./animation/useShownScene";
 import { AssistantPanel } from "./assistant/AssistantPanel";
 import { DataPanel } from "./data/DataPanel";
 import { GraphEditor } from "./graph/GraphEditor";
@@ -59,7 +61,13 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [left, setLeft] = useState<"scene" | "data">("scene");
   const [right, setRight] = useState<"inspector" | "assistant" | "presets" | "versions">("inspector");
-  const [bottom, setBottom] = useState<"jobs" | "nodes" | "history">("jobs");
+  const [bottom, setBottom] = useState<"jobs" | "nodes" | "history" | "timeline">("jobs");
+  const timeline = useEditor((s) => s.timeline);
+  const setTimeline = useEditor((s) => s.setTimeline);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("panel") === "timeline") setBottom("timeline");
+  }, []);
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
   const canUndo = useEditor((s) => s.past.length > 0);
@@ -97,6 +105,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
     [edit],
   );
   const data = useProjectData(loadedId === projectId ? projectId : null, autoAdd);
+  const shown = useShownScene(data.datasets, data.series);
 
   const open = useCallback(async () => {
     setLoadError(null);
@@ -131,7 +140,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   return (
     <div
       className={`grid h-full min-h-[640px] grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_340px] ${
-        bottom === "nodes"
+        bottom === "nodes" || bottom === "timeline"
           ? "grid-rows-[auto_minmax(320px,1fr)_auto_auto_420px] lg:grid-rows-[auto_minmax(0,1fr)_minmax(300px,45%)]"
           : "grid-rows-[auto_minmax(360px,1fr)_auto_auto_200px] lg:grid-rows-[auto_minmax(0,1fr)_200px]"
       }`}
@@ -173,8 +182,14 @@ export function EditorPage({ projectId }: { projectId: number }) {
         <ViewportToolbar />
         <div className="relative min-h-0 flex-1">
           <Viewport datasets={data.datasets} series={data.series} />
-          <ColorBar scene={scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
-          <ViewportStatus scene={scene} datasets={data.datasets} />
+          <ColorBar scene={shown.scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
+          <ViewportStatus scene={shown.scene} datasets={data.datasets} />
+          {shown.animated ? (
+            <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded border border-accent bg-panel/95 px-3 py-1 text-[12px]">
+              <span className="num text-accent">{t("timeline.previewing", { time: timeline.time.toFixed(3) })}</span>
+              <Button onClick={() => setTimeline({ preview: false, playing: false })}>{t("timeline.stopPreview")}</Button>
+            </div>
+          ) : null}
           {preview ? (
             <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded border border-warn bg-panel/95 px-3 py-1 text-[12px]">
               <span className="text-warn">{t("history.previewing", { label: preview.label })}</span>
@@ -215,6 +230,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
               ["jobs", t("editor.jobs")],
               ["nodes", t("editor.nodes")],
               ["history", t("editor.history")],
+              ["timeline", t("editor.timeline")],
             ]}
           />
         }
@@ -227,6 +243,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
         ) : null}
         {bottom === "nodes" ? <GraphEditor datasets={data.datasets} /> : null}
         {bottom === "history" ? <HistoryPanel /> : null}
+        {bottom === "timeline" ? <TimelinePanel projectId={projectId} datasets={data.datasets} series={data.series} capabilities={capabilities} flush={save} /> : null}
       </Panel>
     </div>
   );

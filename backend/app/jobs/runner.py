@@ -23,6 +23,10 @@ class JobError(Exception):
         self.params = params
 
 
+class JobCancelled(Exception):
+    """단계 안에서 취소 요청을 보고 멈췄다(긴 단계용)."""
+
+
 @dataclass(frozen=True)
 class Step:
     """작업의 한 단계. run 은 스레드에서 돈다."""
@@ -101,16 +105,43 @@ class JobRunner:
                         await self._patch(job_id, "cancelled", status="cancelled", finished_at=utcnow())
                         return
                     await self._patch(job_id, f"step {step.key} started", step=step.key)
-                    await asyncio.to_thread(step.run, state)
+                    self._attach(job_id, state, index, len(steps))
+                    try:
+                        await asyncio.to_thread(step.run, state)
+                    finally:
+                        state.pop("progress", None)
+                        state.pop("cancelled", None)
                     await self._patch(job_id, f"step {step.key} finished", progress=(index + 1) / len(steps))
                 await hooks.on_success(state)
                 await self._patch(job_id, "succeeded", status="succeeded", step=None, finished_at=utcnow())
+        except JobCancelled:
+            await hooks.on_cancel(state)
+            await self._patch(job_id, "cancelled during step", status="cancelled", finished_at=utcnow())
         except JobError as exc:
             await self._fail(job_id, state, hooks, {"code": exc.code, "params": exc.params}, f"failed {exc.code}")
         except Exception as exc:
             logger.exception("job %s crashed", job_id)
             error = {"code": "internal_error", "params": {"type": type(exc).__name__}}
             await self._fail(job_id, state, hooks, error, f"internal error {type(exc).__name__}: {str(exc)[:MESSAGE_LIMIT]}")
+
+    def _attach(self, job_id: int, state: dict, index: int, total: int) -> None:
+        """긴 단계가 스레드 안에서 진행률을 올리고 취소를 볼 수 있게 함수 두 개를 넣는다.
+
+        state["progress"](0~1, 글) 은 이 단계 안의 진행 정도, state["cancelled"]() 는 취소 요청 여부.
+        """
+        loop = asyncio.get_running_loop()
+
+        def progress(fraction: float, line: str | None = None) -> None:
+            """단계 안 진행률."""
+            value = (index + min(max(fraction, 0.0), 1.0)) / total
+            asyncio.run_coroutine_threadsafe(self._patch(job_id, line, progress=value), loop).result(timeout=30)
+
+        def cancelled() -> bool:
+            """취소 요청이 왔는지."""
+            return asyncio.run_coroutine_threadsafe(self._cancel_requested(job_id), loop).result(timeout=30)
+
+        state["progress"] = progress
+        state["cancelled"] = cancelled
 
     async def _fail(self, job_id: int, state: dict, hooks: Hooks, error: dict, line: str) -> None:
         """실패 기록. 기록 중 오류가 나도 작업은 실패로 닫는다."""

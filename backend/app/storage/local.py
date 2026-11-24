@@ -153,6 +153,16 @@ class LocalStorage:
         """계산 결과 파일."""
         return self.derived_dir(dataset_id) / f"analysis_{int(derivation_id)}.npz"
 
+    def render_dir(self, render_id: int) -> Path:
+        """렌더 결과 폴더(꾸러미 · 프레임 · 영상)."""
+        path = self.root / "renders" / str(int(render_id))
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def delete_render(self, render_id: int) -> None:
+        """렌더 결과 지우기."""
+        shutil.rmtree(self.root / "renders" / str(int(render_id)), ignore_errors=True)
+
     def temp_path(self, suffix: str = "") -> Path:
         """쓰고 지울 임시 경로."""
         return self.root / "tmp" / (uuid.uuid4().hex + suffix)

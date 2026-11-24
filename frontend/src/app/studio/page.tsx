@@ -18,7 +18,7 @@ export default function Page() {
     } catch {
       last = null;
     }
-    if (last && /^\d+$/.test(last)) router.replace(`/projects/${last}`);
+    if (last && /^\d+$/.test(last)) router.replace(`/projects/${last}${window.location.search}`);
     else setNone(true);
   }, [router]);
 

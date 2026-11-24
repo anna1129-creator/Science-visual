@@ -1,0 +1,106 @@
+"""타임라인 계산: 시각 t 에서 카메라 · 물체 · 색 범위 · 데이터 단계.
+
+화면(TypeScript features/editor/animation/evaluate.ts)과 같은 규칙이다. 두 쪽 테스트가 같은 값을 확인한다.
+- 카메라 · 물체 · 색 범위는 키 사이를 보간한다(보기 설정이므로).
+- 보임(visible)은 앞 키 값을 유지한다.
+- 데이터 단계는 보간하지 않는다. 그 시각까지 지난 실제 단계를 보여 준다.
+"""
+
+import math
+
+EPS = 1e-9
+
+
+def frame_times(duration: float, fps: int) -> list[float]:
+    """프레임마다 시각. 0 부터 1/fps 간격, 길이를 넘지 않는다."""
+    count = max(1, round(duration * fps))
+    return [i / fps for i in range(count)]
+
+
+def ease(u: float, mode: str) -> float:
+    """보간 비율. smooth 는 smoothstep(양 끝에서 천천히)."""
+    u = min(1.0, max(0.0, u))
+    return u * u * (3 - 2 * u) if mode == "smooth" else u
+
+
+def bracket(keys: list[dict], t: float) -> tuple[dict, dict, float] | None:
+    """t 를 감싸는 두 키와 비율(0~1). 처음 앞 · 끝 뒤는 끝 키를 그대로."""
+    if not keys:
+        return None
+    ordered = sorted(keys, key=lambda k: k["time"])
+    if t <= ordered[0]["time"]:
+        return ordered[0], ordered[0], 0.0
+    if t >= ordered[-1]["time"]:
+        return ordered[-1], ordered[-1], 0.0
+    for a, b in zip(ordered, ordered[1:]):
+        if a["time"] <= t < b["time"]:
+            return a, b, (t - a["time"]) / (b["time"] - a["time"])
+    return ordered[-1], ordered[-1], 0.0
+
+
+def lerp(a: float, b: float, u: float) -> float:
+    """직선 보간."""
+    return a + (b - a) * u
+
+
+def lerp3(a: list[float], b: list[float], u: float) -> list[float]:
+    """세 값 보간."""
+    return [lerp(x, y, u) for x, y in zip(a, b)]
+
+
+def camera_at(animation: dict, t: float, fallback: dict | None) -> dict | None:
+    """카메라. 키가 없으면 저장된 카메라."""
+    found = bracket(animation.get("camera", []), t)
+    if found is None:
+        return fallback
+    a, b, u = found
+    u = ease(u, animation.get("interpolation", "smooth"))
+    return {"position": lerp3(a["position"], b["position"], u), "target": lerp3(a["target"], b["target"], u), "fov": lerp(a["fov"], b["fov"], u)}
+
+
+def object_at(track: dict | None, obj: dict, t: float, mode: str) -> dict:
+    """물체 표시 상태: 위치 · 회전 · 크기 · 불투명도 · 보임."""
+    base = {
+        "position": list(obj["transform"]["position"]),
+        "rotation": list(obj["transform"]["rotation"]),
+        "scale": list(obj["transform"]["scale"]),
+        "opacity": obj.get("opacity", 1.0),
+        "visible": obj.get("visible", True),
+    }
+    found = bracket(track.get("transform", []) if track else [], t)
+    if found is None:
+        return base
+    a, b, u = found
+    u = ease(u, mode)
+    return {
+        "position": lerp3(a["position"], b["position"], u),
+        "rotation": lerp3(a["rotation"], b["rotation"], u),
+        "scale": lerp3(a["scale"], b["scale"], u),
+        "opacity": lerp(a["opacity"], b["opacity"], u),
+        "visible": a["visible"],
+    }
+
+
+def range_at(track: dict | None, t: float, mode: str) -> tuple[float, float] | None:
+    """색 범위 키가 있으면 그 시각의 범위."""
+    found = bracket(track.get("color_range", []) if track else [], t)
+    if found is None:
+        return None
+    a, b, u = found
+    u = ease(u, mode)
+    return lerp(a["min"], b["min"], u), lerp(a["max"], b["max"], u)
+
+
+def data_step(data_time: dict, t: float, count: int, own: int) -> int:
+    """그 시각에 보여 줄 실제 데이터 단계. 꺼져 있으면 물체에 저장된 단계."""
+    if count <= 1:
+        return 0
+    if not data_time.get("enabled"):
+        return min(max(own, 0), count - 1)
+    start = min(data_time.get("start_step", 0), count - 1)
+    index = start + math.floor(t * data_time["steps_per_second"] + EPS)
+    if index <= count - 1:
+        return index
+    if data_time.get("loop"):
+        return start + (index - start) % (count - start)
+    return count - 1

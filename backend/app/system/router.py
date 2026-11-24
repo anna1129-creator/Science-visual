@@ -9,6 +9,7 @@ from app.config import Settings
 from app.datasets.formats import FORMATS
 from app.datasets.samples import SAMPLES
 from app.deps import get_settings
+from app.render.router import tool_versions
 
 router = APIRouter(tags=["system"])
 
@@ -19,9 +20,9 @@ FEATURES = {
     "scientific_simulation_lab": {"implemented": True, "phase": 2},
     "molecular_visualization_studio": {"implemented": False, "phase": None},
     "medical_biological_visualization": {"implemented": False, "phase": None},
-    "animation_studio": {"implemented": False, "phase": 4},
+    "animation_studio": {"implemented": True, "phase": 4},
     "publication_figure_studio": {"implemented": False, "phase": 5},
-    "render_queue": {"implemented": False, "phase": 4},
+    "render_queue": {"implemented": True, "phase": 4},
     "node_editor": {"implemented": True, "phase": 3},
     "command_assistant": {"implemented": True, "phase": 3},
     "ai_assistant": {"implemented": False, "phase": None},
@@ -73,6 +74,7 @@ async def capabilities(settings: Settings = Depends(get_settings)):
         "analyses": ANALYSES,
         "processing": PROCESSING,
         "assistant": {"planner": "rules", "external_requests": False},
+        "render": {**(await tool_versions(settings)), "engine": "cycles", "device": "cpu", "outputs": ["mp4", "png", "tiff"]},
         "limits": {
             "max_upload_mb": settings.max_upload_mb,
             "max_display_points": settings.max_display_points,

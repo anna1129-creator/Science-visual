@@ -38,7 +38,7 @@ export function JobPanel({ jobs, datasets, refresh }: { jobs: Job[]; datasets: D
           return (
             <li key={job.id} className="flex flex-col gap-1 px-3 py-1.5 text-[12px]">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{job.kind === "validate" ? t("jobs.kind.validate") : job.kind === "analysis" ? t("jobs.kind.analysis") : job.kind}</span>
+                <span className="font-medium">{job.kind === "validate" ? t("jobs.kind.validate") : job.kind === "analysis" ? t("jobs.kind.analysis") : job.kind === "render" ? t("jobs.kind.render") : job.kind}</span>
                 <span className="min-w-0 flex-1 truncate text-muted">{job.dataset_id ? (names.get(job.dataset_id) ?? `#${job.dataset_id}`) : ""}</span>
                 <Badge tone={TONE[job.status]}>{t(`jobs.status.${job.status}` as MessageKey)}</Badge>
                 {job.cancel_requested && !finished ? <Badge tone="warn">{t("jobs.cancelRequested")}</Badge> : null}

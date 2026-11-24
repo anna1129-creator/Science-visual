@@ -11,6 +11,8 @@ import { useEditor } from "../state/store";
 import { sameBounds, visibleBounds } from "./bounds";
 import { fitDistance, gridCell, sectionPlane, sphereOfBounds, upVector, viewDirection, type ViewPreset } from "./cameraViews";
 import { SceneContent } from "./SceneContent";
+import { AnimationCamera } from "../animation/AnimationCamera";
+import { useShownScene } from "../animation/useShownScene";
 import { useViewport } from "./viewportStore";
 
 const DEFAULT_CAMERA: Vec3 = [4, 3, 5];
@@ -165,9 +167,8 @@ function CaptureRegistrar() {
 
 /** 3D 뷰포트. */
 export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Series[] }) {
-  const live = useEditor((s) => s.scene);
   const preview = useEditor((s) => s.preview);
-  const scene = preview?.scene ?? live;
+  const { scene, animated } = useShownScene(datasets, series);
   const select = useEditor((s) => s.select);
   const bounds = useViewport((s) => s.bounds);
   const { view, section } = scene;
@@ -210,7 +211,8 @@ export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Se
       <OrbitControls key={view.up_axis} makeDefault enableDamping={false} />
       <CameraController />
       <BoundsTracker />
-      {preview ? null : <Gizmo />}
+      {preview || animated ? null : <Gizmo />}
+      {animated ? <AnimationCamera camera={scene.camera} /> : null}
       <CaptureRegistrar />
       {view.axes ? (
         <GizmoHelper alignment="bottom-right" margin={[64, 64]}>

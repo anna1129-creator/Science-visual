@@ -1,0 +1,170 @@
+import asyncio
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.analysis.models import Derivation
+from app.analysis.params import params_hash
+from app.config import Settings
+from app.datasets.models import Dataset
+from app.deps import get_runner, get_session, get_settings, get_storage
+from app.errors import api_error
+from app.jobs.runner import JobRunner
+from app.projects.models import Project
+from app.projects.scene import Scene
+from app.render import pipeline
+from app.render.models import Render
+from app.render.package import resolution
+from app.render.schemas import RenderIn, RenderJob, RenderOut
+from app.series.models import Series
+from app.series.service import common_stats
+from app.storage.local import LocalStorage
+
+router = APIRouter(tags=["renders"])
+
+
+async def build_plan(session: AsyncSession, storage: LocalStorage, project: Project) -> dict:
+    """저장된 장면과 그 장면이 쓰는 표시 파일 · 계산 결과 위치(렌더 스레드는 DB 를 만지지 않는다)."""
+    scene = Scene.model_validate(project.scene)
+    rows = list(await session.scalars(select(Dataset).where(Dataset.project_id == project.id)))
+    by_id = {d.id: d for d in rows}
+    datasets = {
+        d.id: {"display": d.display, "meta": d.meta, "path": str(storage.display_path(d.id))}
+        for d in rows
+        if d.status == "ready" and d.display
+    }
+    series = {}
+    for binding in scene.series_bindings():
+        s = await session.get(Series, binding.series_id)
+        if s is None:
+            continue
+        members = [by_id[i] for i in s.dataset_ids if i in by_id]
+        series[s.id] = {"dataset_ids": list(s.dataset_ids), "stats": common_stats(members)}
+    derivations = {}
+    for obj in scene.objects:
+        if obj.analysis is None:
+            continue
+        dataset = by_id.get(obj.analysis.dataset_id)
+        if dataset is None:
+            continue
+        found = await session.scalar(
+            select(Derivation).where(
+                Derivation.dataset_id == dataset.id,
+                Derivation.params_hash == params_hash(obj.analysis.params),
+                Derivation.source_sha256 == dataset.sha256,
+                Derivation.status == "ready",
+            )
+        )
+        if found is not None and found.display:
+            derivations[obj.id] = {"display": found.display, "meta": dataset.meta, "path": str(storage.analysis_path(dataset.id, found.id))}
+    return {"scene": scene.model_dump(), "datasets": datasets, "series": series, "derivations": derivations}
+
+
+async def _project(session: AsyncSession, project_id: int) -> Project:
+    project = await session.get(Project, project_id)
+    if project is None:
+        raise api_error(404, "project_not_found")
+    return project
+
+
+async def _render(session: AsyncSession, render_id: int) -> Render:
+    render = await session.get(Render, render_id)
+    if render is None:
+        raise api_error(404, "render_not_found")
+    return render
+
+
+@router.post("/projects/{project_id}/renders", status_code=202, response_model=RenderJob)
+async def start_render(
+    project_id: int,
+    body: RenderIn,
+    session: AsyncSession = Depends(get_session),
+    storage: LocalStorage = Depends(get_storage),
+    runner: JobRunner = Depends(get_runner),
+    settings: Settings = Depends(get_settings),
+):
+    """저장된 장면을 Blender 로 렌더(서버 최종 렌더). 화면 미리 보기와 따로다."""
+    if not settings.blender_path:
+        raise api_error(503, "render_unavailable")
+    project = await _project(session, project_id)
+    options = body.settings.model_dump()
+    anim = (project.scene or {}).get("animation") or {}
+    fps = options["fps"] or anim.get("fps", 30)
+    frames = 1 if options["still"] else max(1, round((options["duration"] or anim.get("duration", 10.0)) * fps))
+    if frames > settings.max_render_frames:
+        raise api_error(422, "render_too_many_frames", frames=frames, limit=settings.max_render_frames)
+    plan = await build_plan(session, storage, project)
+    render = Render(project_id=project.id, settings=options, scene_revision=project.scene_revision, outputs=[])
+    session.add(render)
+    await session.flush()
+    job = await runner.create(session, "render", pipeline.STEPS, project_id=project.id)
+    render.job_id = job.id
+    await session.commit()
+    width, height = resolution(options)
+    state = {
+        "render_id": render.id,
+        "plan": plan,
+        "settings": options,
+        "dir": storage.render_dir(render.id),
+        "blender": settings.blender_path,
+        "triangle_limit": settings.max_render_triangles,
+        "size": (width, height),
+    }
+    runner.start(job.id, pipeline.STEPS, state, pipeline.hooks_for(runner.db, render.id))
+    return {"render": render, "job": job}
+
+
+@router.get("/renders", response_model=list[RenderOut])
+async def list_renders(project_id: int | None = Query(None), session: AsyncSession = Depends(get_session)):
+    """렌더 목록(최근 것부터). project_id 로 거를 수 있다."""
+    query = select(Render).order_by(Render.id.desc())
+    if project_id is not None:
+        query = query.where(Render.project_id == project_id)
+    return list(await session.scalars(query))
+
+
+@router.get("/renders/{render_id}", response_model=RenderOut)
+async def get_render(render_id: int, session: AsyncSession = Depends(get_session)):
+    """렌더 하나."""
+    return await _render(session, render_id)
+
+
+@router.get("/renders/{render_id}/files/{name}")
+async def render_file(
+    render_id: int, name: str, session: AsyncSession = Depends(get_session), storage: LocalStorage = Depends(get_storage)
+):
+    """결과 파일 내려받기. 목록에 있는 이름만(경로 이동 막기)."""
+    render = await _render(session, render_id)
+    allowed = {o["filename"] for o in render.outputs or []}
+    if name not in allowed:
+        raise api_error(404, "render_file_not_found")
+    path = storage.render_dir(render.id) / name
+    if not path.is_file():
+        raise api_error(410, "render_file_missing")
+    return FileResponse(path, filename=f"render_{render.id}_{name}")
+
+
+@router.delete("/renders/{render_id}", status_code=204)
+async def delete_render(render_id: int, session: AsyncSession = Depends(get_session), storage: LocalStorage = Depends(get_storage)):
+    """렌더 지우기(진행 중이면 먼저 취소)."""
+    render = await _render(session, render_id)
+    if render.status == "processing":
+        raise api_error(409, "render_running")
+    await session.delete(render)
+    await session.commit()
+    await asyncio.to_thread(storage.delete_render, render_id)
+
+
+_versions: dict[str | None, dict] = {}
+
+
+async def tool_versions(settings: Settings) -> dict:
+    """Blender · ffmpeg 버전(경로마다 처음 한 번만 실행해서 기억)."""
+    key = settings.blender_path
+    if key not in _versions:
+        blender = await asyncio.to_thread(pipeline.blender_version, key)
+        ffmpeg = await asyncio.to_thread(pipeline.ffmpeg_version)
+        _versions[key] = {"blender": blender, "ffmpeg": ffmpeg, "available": bool(key and blender and ffmpeg)}
+    return _versions[key]

@@ -15,9 +15,9 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "dataviz", label: "nav.dataviz", href: "/studio", phase: 1 },
   { key: "molecular", label: "nav.molecular", href: null, phase: null },
   { key: "medical", label: "nav.medical", href: null, phase: null },
-  { key: "animation", label: "nav.animation", href: null, phase: 4 },
+  { key: "animation", label: "nav.animation", href: "/studio?panel=timeline", phase: 4 },
   { key: "figure", label: "nav.figure", href: null, phase: 5 },
-  { key: "render", label: "nav.render", href: null, phase: 4 },
+  { key: "render", label: "nav.render", href: "/render", phase: 4 },
   { key: "settings", label: "nav.settings", href: "/settings", phase: 1 },
 ];
 
@@ -27,5 +27,6 @@ export function activeKey(pathname: string): string {
   if (pathname.startsWith("/projects/") || pathname.startsWith("/studio")) return "dataviz";
   if (pathname.startsWith("/projects")) return "projects";
   if (pathname.startsWith("/settings")) return "settings";
+  if (pathname.startsWith("/render")) return "render";
   return "";
 }
