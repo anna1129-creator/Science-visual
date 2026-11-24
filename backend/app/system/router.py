@@ -21,9 +21,11 @@ FEATURES = {
     "animation_studio": {"implemented": False, "phase": 4},
     "publication_figure_studio": {"implemented": False, "phase": 5},
     "render_queue": {"implemented": False, "phase": 4},
-    "node_editor": {"implemented": False, "phase": 3},
-    "ai_assistant": {"implemented": False, "phase": 3},
-    "undo_redo": {"implemented": False, "phase": 3},
+    "node_editor": {"implemented": True, "phase": 3},
+    "command_assistant": {"implemented": True, "phase": 3},
+    "ai_assistant": {"implemented": False, "phase": None},
+    "presets": {"implemented": True, "phase": 3},
+    "undo_redo": {"implemented": True, "phase": 3},
     "scalar_field": {"implemented": True, "phase": 2},
     "vector_field": {"implemented": True, "phase": 2},
     "streamlines": {"implemented": True, "phase": 2},
@@ -39,7 +41,9 @@ ANALYSES = [
     {"kind": "streamlines", "needs": "vtk_point_vector"},
     {"kind": "glyphs", "needs": "vtk_vector"},
     {"kind": "volume", "needs": "vti"},
+    {"kind": "surface", "needs": "vtk"},
 ]
+PROCESSING = ["threshold", "calculator", "resample", "cell_to_point"]
 
 
 @router.get("/health")
@@ -65,6 +69,8 @@ async def capabilities(settings: Settings = Depends(get_settings)):
         "features": FEATURES,
         "samples": [{"name": name, **info} for name, info in SAMPLES.items()],
         "analyses": ANALYSES,
+        "processing": PROCESSING,
+        "assistant": {"planner": "rules", "external_requests": False},
         "limits": {
             "max_upload_mb": settings.max_upload_mb,
             "max_display_points": settings.max_display_points,

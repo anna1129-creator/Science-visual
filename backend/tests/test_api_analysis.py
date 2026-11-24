@@ -1,3 +1,5 @@
+import asyncio
+
 import numpy as np
 import pytest
 import pytest_asyncio
@@ -53,6 +55,17 @@ async def test_same_request_reuses_result(client, app, data):
     assert res.status_code == 200
     assert res.json()["job"] is None
     assert res.json()["derivation"]["id"] == first["id"]
+
+
+@pytest.mark.asyncio
+async def test_same_request_at_once_computes_once(client, app, data):
+    params = {"kind": "contour", "variable": "point:f", "values": [0.5]}
+    url = f"/datasets/{data['dataset']['id']}/analyses"
+    responses = await asyncio.gather(*(client.post(url, json={"params": params}) for _ in range(3)))
+    assert sorted(r.status_code for r in responses) == [200, 200, 202]
+    assert len({r.json()["derivation"]["id"] for r in responses}) == 1
+    assert sum(r.json()["job"] is not None for r in responses) == 1
+    await app.state.runner.drain()
 
 
 @pytest.mark.asyncio

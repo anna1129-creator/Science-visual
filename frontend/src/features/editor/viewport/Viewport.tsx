@@ -165,7 +165,9 @@ function CaptureRegistrar() {
 
 /** 3D 뷰포트. */
 export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Series[] }) {
-  const scene = useEditor((s) => s.scene);
+  const live = useEditor((s) => s.scene);
+  const preview = useEditor((s) => s.preview);
+  const scene = preview?.scene ?? live;
   const select = useEditor((s) => s.select);
   const bounds = useViewport((s) => s.bounds);
   const { view, section } = scene;
@@ -208,7 +210,7 @@ export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Se
       <OrbitControls key={view.up_axis} makeDefault enableDamping={false} />
       <CameraController />
       <BoundsTracker />
-      <Gizmo />
+      {preview ? null : <Gizmo />}
       <CaptureRegistrar />
       {view.axes ? (
         <GizmoHelper alignment="bottom-right" margin={[64, 64]}>

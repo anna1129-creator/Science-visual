@@ -12,7 +12,13 @@ from app.jobs.runner import Hooks, JobRunner, Step
 from app.storage.local import LocalStorage
 
 STEP_KEYS = ("load", "compute", "prepare")
-DATASET_FILTERS = {"threshold": filters.threshold, "contour": filters.contour, "slice": filters.slice_plane, "streamlines": filters.streamlines}
+DATASET_FILTERS = {
+    "threshold": filters.threshold,
+    "contour": filters.contour,
+    "slice": filters.slice_plane,
+    "streamlines": filters.streamlines,
+    "surface": filters.surface,
+}
 
 
 def step_load(state: dict) -> None:
@@ -23,15 +29,16 @@ def step_load(state: dict) -> None:
 
 
 def step_compute(state: dict) -> None:
-    """VTK 계산."""
+    """처리 단계를 차례로 적용한 뒤 VTK 계산. 단계마다 방법을 기록한다."""
     params = state["params"]
-    mesh = state.pop("mesh")
+    mesh, steps = filters.apply_pipeline(state.pop("mesh"), params.pipeline)
     if params.kind == "glyphs":
-        state["result"], state["method"] = filters.glyph_points(mesh, params)
+        state["result"], method = filters.glyph_points(mesh, params)
     elif params.kind == "volume":
-        state["result"], state["method"] = filters.volume_grid(mesh, params, state["limits"]["voxels"])
+        state["result"], method = filters.volume_grid(mesh, params, state["limits"]["voxels"])
     else:
-        state["result"], state["method"] = DATASET_FILTERS[params.kind](mesh, params)
+        state["result"], method = DATASET_FILTERS[params.kind](mesh, params)
+    state["method"] = {**method, "pipeline": steps} if steps else method
 
 
 def step_prepare(state: dict) -> None:

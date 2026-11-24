@@ -1,5 +1,5 @@
 import numpy as np
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,41 +23,46 @@ router = APIRouter(tags=["analyses"])
 async def request_analysis(
     dataset_id: int,
     body: AnalysisIn,
+    request: Request,
     response: Response,
     session: AsyncSession = Depends(get_session),
     storage: LocalStorage = Depends(get_storage),
     runner: JobRunner = Depends(get_runner),
     settings: Settings = Depends(get_settings),
 ):
-    """계산 요청. 같은 원본 · 같은 설정이면 이미 있는 결과를 돌려준다(200)."""
-    dataset = await session.get(Dataset, dataset_id)
-    if dataset is None:
-        raise api_error(404, "dataset_not_found")
-    params = body.params
-    check_params(dataset, params)
-    key = params_hash(params)
-    existing = await session.scalar(
-        select(Derivation).where(
-            Derivation.dataset_id == dataset.id,
-            Derivation.params_hash == key,
-            Derivation.source_sha256 == dataset.sha256,
+    """계산 요청. 같은 원본 · 같은 설정이면 이미 있는 결과를 돌려준다(200).
+
+    같은 요청이 동시에 와도 한 번만 계산하도록, 찾기부터 저장까지 잠금 안에서 한다.
+    """
+    async with request.app.state.analysis_lock:
+        dataset = await session.get(Dataset, dataset_id)
+        if dataset is None:
+            raise api_error(404, "dataset_not_found")
+        params = body.params
+        check_params(dataset, params)
+        key = params_hash(params)
+        existing = await session.scalar(
+            select(Derivation).where(
+                Derivation.dataset_id == dataset.id,
+                Derivation.params_hash == key,
+                Derivation.source_sha256 == dataset.sha256,
+            )
         )
-    )
-    if existing is not None and existing.status in ("ready", "processing"):
-        response.status_code = 200
-        return {"derivation": existing, "job": None}
-    derivation = existing or Derivation(
-        project_id=dataset.project_id,
-        dataset_id=dataset.id,
-        kind=params.kind,
-        params=params.model_dump(),
-        params_hash=key,
-        source_sha256=dataset.sha256,
-        issues=[],
-    )
-    session.add(derivation)
-    await session.flush()
-    job = await start_derivation(session, runner, storage, settings, dataset, derivation, params)
+        if existing is not None and existing.status in ("ready", "processing"):
+            response.status_code = 200
+            return {"derivation": existing, "job": None}
+        derivation = existing or Derivation(
+            project_id=dataset.project_id,
+            dataset_id=dataset.id,
+            kind=params.kind,
+            params=params.model_dump(),
+            params_hash=key,
+            source_sha256=dataset.sha256,
+            issues=[],
+        )
+        session.add(derivation)
+        await session.flush()
+        job = await start_derivation(session, runner, storage, settings, dataset, derivation, params)
     return {"derivation": derivation, "job": job}
 
 

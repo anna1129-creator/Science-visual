@@ -25,20 +25,22 @@ async def test_capabilities_only_marks_real_formats(client):
 
 
 @pytest.mark.asyncio
-async def test_capabilities_features_phase1_and_2(client):
+async def test_capabilities_features_up_to_phase3(client):
     features = (await client.get("/capabilities")).json()["features"]
     done = sorted(name for name, f in features.items() if f["implemented"])
     assert done == [
-        "dashboard", "data_visualization_studio", "project_library", "scalar_field", "scientific_simulation_lab",
-        "streamlines", "time_series", "vector_field", "volume_rendering",
+        "command_assistant", "dashboard", "data_visualization_studio", "node_editor", "presets", "project_library",
+        "scalar_field", "scientific_simulation_lab", "streamlines", "time_series", "undo_redo", "vector_field",
+        "volume_rendering",
     ]
-    assert all(f["phase"] in (1, 2) for f in features.values() if f["implemented"])
+    assert all(f["phase"] in (1, 2, 3) for f in features.values() if f["implemented"])
+    assert features["ai_assistant"]["implemented"] is False
 
 
 @pytest.mark.asyncio
 async def test_capabilities_analyses(client):
     kinds = [a["kind"] for a in (await client.get("/capabilities")).json()["analyses"]]
-    assert kinds == ["threshold", "contour", "slice", "streamlines", "glyphs", "volume"]
+    assert kinds == ["threshold", "contour", "slice", "streamlines", "glyphs", "volume", "surface"]
 
 
 @pytest.mark.asyncio

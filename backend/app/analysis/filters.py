@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pyvista as pv
+import vtk
 
 from app.datasets.issues import DataError
 
@@ -11,6 +12,108 @@ INTEGRATORS = {"rk2": 2, "rk4": 4, "rk45": 45}
 MAX_STEPS = 2000
 INITIAL_STEP = 0.5
 TERMINAL_SPEED = 1e-12
+
+
+def _identifier_arrays(mesh: pv.DataSet, association: str) -> dict[str, np.ndarray]:
+    """식에서 쓸 수 있는 이름(파이썬 이름 모양)의 숫자 배열."""
+    data = mesh.point_data if association == "point" else mesh.cell_data
+    arrays: dict[str, np.ndarray] = {}
+    for name in data.keys():
+        values = np.asarray(data[name])
+        if name.isidentifier() and values.dtype.kind in "biuf":
+            values = values.astype(np.float64)
+            arrays[name] = values if values.ndim == 1 else values.reshape(values.shape[0], -1)
+    return arrays
+
+
+def calculator(mesh: pv.DataSet, step) -> tuple[pv.DataSet, dict]:
+    """식으로 새 변수 계산. 점 값이면 x · y · z 좌표도 쓸 수 있다."""
+    from app.analysis.expressions import check, evaluate
+
+    arrays = _identifier_arrays(mesh, step.association)
+    if step.association == "point":
+        points = np.asarray(mesh.points, dtype=np.float64)
+        for i, axis in enumerate(("x", "y", "z")):
+            arrays.setdefault(axis, points[:, i])
+    scalars = {k for k, v in arrays.items() if v.ndim == 1}
+    vectors = {k for k, v in arrays.items() if v.ndim == 2 and v.shape[1] == 3}
+    check(step.expression, scalars, vectors, coordinates=step.association == "point")
+    count = mesh.n_points if step.association == "point" else mesh.n_cells
+    values = evaluate(step.expression, arrays, count)
+    result = mesh.copy(deep=False)
+    (result.point_data if step.association == "point" else result.cell_data)[step.name] = values
+    method = {
+        "step": "calculator",
+        "output": f"{step.association}:{step.name}",
+        "expression": step.expression,
+        "values": "computed with numpy float64; division by zero gives inf or NaN, not hidden",
+        "nonfinite": int((~np.isfinite(values)).sum()),
+    }
+    return result, method
+
+
+def resample(mesh: pv.DataSet, step) -> tuple[pv.DataSet, dict]:
+    """정규 격자로 다시 표본. 데이터 밖의 격자점은 NaN."""
+    sampler = vtk.vtkResampleToImage()
+    sampler.SetInputDataObject(mesh)
+    sampler.SetSamplingDimensions(*step.dimensions)
+    sampler.UseInputBoundsOn()
+    sampler.Update()
+    image = pv.wrap(sampler.GetOutput())
+    mask_name = "vtkValidPointMask"
+    valid = np.asarray(image.point_data[mask_name]).astype(bool) if mask_name in image.point_data.keys() else None
+    outside = 0
+    for name in list(image.point_data.keys()):
+        if name == mask_name or name.startswith("vtk"):
+            continue
+        values = np.asarray(image.point_data[name]).astype(np.float64)
+        if valid is not None:
+            values[~valid] = np.nan
+        image.point_data[name] = values
+    if valid is not None:
+        outside = int((~valid).sum())
+        del image.point_data[mask_name]
+    method = {
+        "step": "resample",
+        "filter": "vtkResampleToImage",
+        "dimensions": list(step.dimensions),
+        "values": "point values linearly interpolated inside cells; cell values taken from the containing cell",
+        "outside_points": outside,
+        "outside_values": "NaN",
+    }
+    return image, method
+
+
+def cell_to_point(mesh: pv.DataSet, step) -> tuple[pv.DataSet, dict]:
+    """셀 값을 이웃 셀 평균으로 점에 옮긴다."""
+    result = mesh.cell_data_to_point_data(pass_cell_data=True)
+    method = {"step": "cell_to_point", "filter": "vtkCellDataToPointData", "values": "averaged over the cells around each point"}
+    return result, method
+
+
+def threshold_step(mesh: pv.DataSet, step) -> tuple[pv.DataSet, dict]:
+    """처리 단계 Threshold."""
+    result, method = threshold(mesh, step)
+    return result, {"step": "threshold", **method}
+
+
+STEPS = {"threshold": threshold_step, "calculator": calculator, "resample": resample, "cell_to_point": cell_to_point}
+
+
+def apply_pipeline(mesh: pv.DataSet, pipeline) -> tuple[pv.DataSet, list[dict]]:
+    """처리 단계를 차례로. 단계마다 방법을 기록한다."""
+    methods = []
+    for step in pipeline:
+        mesh, method = STEPS[step.op](mesh, step)
+        methods.append(method)
+        if mesh.n_points == 0:
+            raise DataError("pipeline_empty", step=step.op, index=len(methods))
+    return mesh, methods
+
+
+def surface(mesh: pv.DataSet, params) -> tuple[pv.DataSet, dict]:
+    """처리 결과를 그대로 보인다."""
+    return mesh, {"filter": "none", "values": "processed data shown as is"}
 
 
 def split_key(key: str) -> tuple[str, str]:

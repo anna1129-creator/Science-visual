@@ -47,23 +47,34 @@ export type SeedSpec =
   | { kind: "sphere"; center: Vec3; radius: number; count: number }
   | { kind: "line"; start: Vec3; end: Vec3; count: number };
 
-export type AnalysisParams =
-  | { kind: "threshold"; variable: string; component: Component; lower: number; upper: number }
-  | { kind: "contour"; variable: string; component: Component; values: number[] }
-  | { kind: "slice"; origin: Vec3; normal: Vec3 }
-  | {
-      kind: "streamlines";
-      vector: string;
-      seed: SeedSpec;
-      direction: "forward" | "backward" | "both";
-      integrator: "rk2" | "rk4" | "rk45";
-      max_length: number | null;
-    }
-  | { kind: "glyphs"; vector: string; max_count: number }
-  | { kind: "volume"; variable: string; component: Component };
+export type ProcessingStep =
+  | { op: "threshold"; variable: string; component: Component; lower: number; upper: number }
+  | { op: "calculator"; name: string; association: "point" | "cell"; expression: string }
+  | { op: "resample"; dimensions: Vec3 }
+  | { op: "cell_to_point" };
+
+type Piped = { pipeline?: ProcessingStep[] };
+
+export type AnalysisParams = Piped &
+  (
+    | { kind: "threshold"; variable: string; component: Component; lower: number; upper: number }
+    | { kind: "contour"; variable: string; component: Component; values: number[] }
+    | { kind: "slice"; origin: Vec3; normal: Vec3 }
+    | {
+        kind: "streamlines";
+        vector: string;
+        seed: SeedSpec;
+        direction: "forward" | "backward" | "both";
+        integrator: "rk2" | "rk4" | "rk45";
+        max_length: number | null;
+      }
+    | { kind: "glyphs"; vector: string; max_count: number }
+    | { kind: "volume"; variable: string; component: Component }
+    | { kind: "surface" }
+  );
 
 export type AnalysisKind = AnalysisParams["kind"];
-export const ANALYSIS_KINDS: AnalysisKind[] = ["threshold", "contour", "slice", "streamlines", "glyphs", "volume"];
+export const ANALYSIS_KINDS: AnalysisKind[] = ["threshold", "contour", "slice", "streamlines", "glyphs", "volume", "surface"];
 
 export interface Analysis {
   dataset_id: number;
@@ -93,6 +104,45 @@ export interface SceneObject {
   data: DataBinding | null;
   light: LightProps | null;
   analysis: Analysis | null;
+  source_node?: string | null;
+}
+
+export type GraphNodeType =
+  | "dataset"
+  | "parameter"
+  | "threshold"
+  | "calculator"
+  | "resample"
+  | "cell_to_point"
+  | "surface"
+  | "volume"
+  | "streamlines"
+  | "glyphs"
+  | "contour"
+  | "slice"
+  | "scene_output"
+  | "group";
+
+export interface GraphNode {
+  id: string;
+  type: GraphNodeType;
+  name: string;
+  position: [number, number];
+  parent_id: string | null;
+  params: Record<string, unknown>;
+}
+
+export interface GraphEdge {
+  id: string;
+  source: string;
+  source_handle: string;
+  target: string;
+  target_handle: string;
+}
+
+export interface Graph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
 }
 
 export type Axis = "x" | "y" | "z";
@@ -123,6 +173,7 @@ export interface Scene {
   view: SceneView;
   section: Section;
   camera: CameraState | null;
+  graph: Graph;
 }
 
 export interface ProjectSummary {
@@ -402,3 +453,60 @@ export interface Health {
 }
 
 export const TERMINAL_JOB: JobStatus[] = ["succeeded", "failed", "cancelled"];
+
+export type PresetKind = "display" | "style" | "graph";
+
+export interface DisplayPresetData {
+  color_map: ColorMapName;
+  point_size: number;
+  line_width: number;
+  glyph_scale: number;
+  opacity: number;
+  wireframe: boolean;
+  material: Material;
+}
+
+export interface Preset {
+  id: number;
+  kind: PresetKind;
+  name: string;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export type AssistantAction =
+  | { type: "add_dataset"; dataset_id: number; variable: string | null; component: Component; color_map: ColorMapName | null }
+  | { type: "set_display"; object_id: string; variable: string | null; component: Component; color_map: ColorMapName | null }
+  | { type: "add_analysis"; dataset_id: number; params: AnalysisParams; variable: string | null; component: Component; color_map: ColorMapName | null }
+  | { type: "set_view"; background: string | null; grid: boolean | null; axes: boolean | null }
+  | { type: "camera"; preset: "front" | "side" | "top" | "perspective" | "iso" | "fit" }
+  | { type: "style"; name: "paper" | "presentation" | "cinematic" }
+  | { type: "outliers"; dataset_id: number; variable: string; component: "magnitude" | number };
+
+export interface AssistantPlan {
+  planner: "rules";
+  text: string;
+  actions: AssistantAction[];
+  notes: { code: string; params: Record<string, unknown> }[];
+}
+
+export interface OutlierReport {
+  dataset_id: number;
+  variable: string;
+  values: string;
+  count: number;
+  finite: number;
+  nan: number;
+  inf: number;
+  method: string;
+  min?: number;
+  max?: number;
+  q1: number | null;
+  median?: number;
+  q3: number | null;
+  lower: number | null;
+  upper: number | null;
+  below: number;
+  above: number;
+  z_count: number;
+}

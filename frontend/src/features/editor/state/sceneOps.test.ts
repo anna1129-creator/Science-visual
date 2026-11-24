@@ -50,6 +50,7 @@ describe("ids and defaults", () => {
       view: { grid: true, axes: true, up_axis: "y", background: "#0d1117" },
       section: { enabled: false, axis: "x", position: 0, flip: false },
       camera: null,
+      graph: { nodes: [], edges: [] },
     });
   });
 

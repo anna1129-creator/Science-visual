@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from app.analysis.params import AnalysisParams
+from app.projects.graph import Graph
 from app.types import Finite, Size3, Strict, Vec3
 
 MAX_OBJECTS = 2000
@@ -114,6 +115,7 @@ class SceneObject(Strict):
     data: DataBinding | None = None
     light: Light | None = None
     analysis: Analysis | None = None
+    source_node: str | None = Field(None, pattern=ID_PATTERN)
 
     @model_validator(mode="after")
     def _parts_match_type(self):
@@ -166,6 +168,7 @@ class Scene(Strict):
     view: View = View()
     section: Section = Section()
     camera: Camera | None = None
+    graph: Graph = Graph()
 
     @model_validator(mode="after")
     def _check_tree(self):

@@ -79,6 +79,8 @@ export function defaultParams(kind: AnalysisKind, dataset: Dataset): AnalysisPar
       return { kind, vector: vectors(dataset, false)[0].key, max_count: 2000 };
     case "volume":
       return { kind, variable: scalars(dataset, false)[0].key, component: null };
+    case "surface":
+      return { kind };
   }
 }
 

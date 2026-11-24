@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Project, Scene } from "@/lib/api/types";
 import { emptyScene } from "./defaults";
+import { nextHistory, type HistoryEntry } from "./history";
 
 export type GizmoMode = "translate" | "rotate" | "scale";
 export type SaveState = "idle" | "saving" | "error" | "conflict";
@@ -20,7 +21,14 @@ interface EditorState {
   gizmo: GizmoMode;
   wireframeAll: boolean;
   command: (ViewCommand & { nonce: number }) | null;
+  past: HistoryEntry[];
+  future: HistoryEntry[];
+  preview: { scene: Scene; label: string } | null;
   load: (project: Project) => void;
+  undo: () => void;
+  redo: () => void;
+  goBack: (steps: number) => void;
+  setPreview: (preview: { scene: Scene; label: string } | null) => void;
   edit: (change: (scene: Scene) => Scene) => void;
   select: (id: string | null) => void;
   toggleChecked: (id: string) => void;
@@ -48,6 +56,9 @@ export const useEditor = create<EditorState>((set) => ({
   gizmo: "translate",
   wireframeAll: false,
   command: null,
+  past: [],
+  future: [],
+  preview: null,
   load: (project) =>
     set({
       projectId: project.id,
@@ -60,6 +71,9 @@ export const useEditor = create<EditorState>((set) => ({
       saveError: null,
       selectedId: null,
       checked: [],
+      past: [],
+      future: [],
+      preview: null,
       command: project.scene.camera ? null : { kind: "fit", nonce: Date.now() },
     }),
   edit: (change) =>
@@ -67,13 +81,44 @@ export const useEditor = create<EditorState>((set) => ({
       const scene = change(state.scene);
       if (scene === state.scene) return {};
       const alive = new Set(scene.objects.map((o) => o.id));
+      const past = nextHistory(state.past, state.scene, scene, Date.now());
       return {
         scene,
+        past,
+        future: past === state.past ? state.future : [],
         changes: state.changes + 1,
         selectedId: state.selectedId && alive.has(state.selectedId) ? state.selectedId : null,
         checked: state.checked.filter((id) => alive.has(id)),
       };
     }),
+  undo: () =>
+    set((state) => {
+      const entry = state.past[state.past.length - 1];
+      if (!entry) return {};
+      return {
+        scene: entry.scene,
+        past: state.past.slice(0, -1),
+        future: [...state.future, { ...entry, scene: state.scene }],
+        changes: state.changes + 1,
+        preview: null,
+      };
+    }),
+  redo: () =>
+    set((state) => {
+      const entry = state.future[state.future.length - 1];
+      if (!entry) return {};
+      return {
+        scene: entry.scene,
+        future: state.future.slice(0, -1),
+        past: [...state.past, { ...entry, scene: state.scene }],
+        changes: state.changes + 1,
+        preview: null,
+      };
+    }),
+  goBack: (steps) => {
+    for (let i = 0; i < steps; i += 1) useEditor.getState().undo();
+  },
+  setPreview: (preview) => set({ preview }),
   select: (id) => set({ selectedId: id }),
   toggleChecked: (id) =>
     set((state) => ({ checked: state.checked.includes(id) ? state.checked.filter((c) => c !== id) : [...state.checked, id] })),

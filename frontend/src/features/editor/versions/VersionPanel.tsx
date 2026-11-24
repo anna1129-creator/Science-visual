@@ -9,6 +9,8 @@ import { projects } from "@/lib/api/endpoints";
 import type { VersionSummary } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
+import { ChangeList } from "../history/ChangeList";
+import { diffScenes, type Change } from "../state/history";
 import { useEditor } from "../state/store";
 
 /** 버전 기록: 저장 · 되돌리기(되돌리기 전 장면은 백업으로 남음). */
@@ -19,6 +21,19 @@ export function VersionPanel({ projectId, flush }: { projectId: number; flush: (
   const [label, setLabel] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [restoring, setRestoring] = useState<VersionSummary | null>(null);
+  const [compare, setCompare] = useState<{ id: number; changes: Change[] } | null>(null);
+  const setPreview = useEditor((s) => s.setPreview);
+
+  const open = async (version: VersionSummary, mode: "compare" | "preview") => {
+    setError(null);
+    try {
+      const full = await projects.version(projectId, version.id);
+      if (mode === "preview") setPreview({ scene: full.scene, label: `v${version.number}` });
+      else setCompare({ id: version.id, changes: diffScenes(full.scene, useEditor.getState().scene) });
+    } catch (e) {
+      setError(e);
+    }
+  };
 
   const save = async () => {
     setError(null);
@@ -65,7 +80,7 @@ export function VersionPanel({ projectId, flush }: { projectId: number; flush: (
       {list.data && list.data.length === 0 ? <p className="text-[12px] text-muted">{t("versions.empty")}</p> : null}
       <ul className="divide-y divide-line">
         {(list.data ?? []).map((v) => (
-          <li key={v.id} className="flex items-center gap-2 py-1.5 text-[12px]">
+          <li key={v.id} className="flex flex-wrap items-center gap-2 py-1.5 text-[12px]">
             <span className="num w-8 text-muted">v{v.number}</span>
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate">
@@ -75,7 +90,18 @@ export function VersionPanel({ projectId, flush }: { projectId: number; flush: (
                 {formatDate(v.created_at, locale)} · {t("versions.objects", { count: v.object_count })}
               </span>
             </div>
-            <Button onClick={() => setRestoring(v)}>{t("versions.restore")}</Button>
+            <div className="flex flex-col gap-1">
+              <Button onClick={() => setRestoring(v)}>{t("versions.restore")}</Button>
+              <Button onClick={() => void open(v, "preview")}>{t("history.preview")}</Button>
+              <Button active={compare?.id === v.id} onClick={() => (compare?.id === v.id ? setCompare(null) : void open(v, "compare"))}>
+                {t("history.compare")}
+              </Button>
+            </div>
+            {compare?.id === v.id ? (
+              <div className="basis-full">
+                <ChangeList changes={compare.changes} />
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

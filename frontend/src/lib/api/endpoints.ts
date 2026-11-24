@@ -1,6 +1,10 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
   AnalysisParams,
+  AssistantPlan,
+  OutlierReport,
+  Preset,
+  PresetKind,
   Capabilities,
   Component,
   Dataset,
@@ -37,6 +41,7 @@ export const projects = {
       base_revision: baseRevision,
     }),
   versions: (id: number) => request<VersionSummary[]>(`/projects/${id}/versions`),
+  version: (id: number, versionId: number) => request<VersionSummary & { scene: Scene }>(`/projects/${id}/versions/${versionId}`),
   saveVersion: (id: number, label: string) => sendJson<VersionSummary>(`/projects/${id}/versions`, "POST", { label }),
   restore: (id: number, versionId: number) =>
     request<Project>(`/projects/${id}/versions/${versionId}/restore`, { method: "POST" }),
@@ -60,6 +65,19 @@ export const datasets = {
   triangles: (id: number) => binary(`/datasets/${id}/display/triangles`),
   values: (id: number, index: number, component: Component, timeIndex = 0) =>
     binary(`/datasets/${id}/display/values/${index}?component=${componentParam(component)}&time_index=${timeIndex}`),
+  outliers: (id: number, variable: string, component: "magnitude" | number) =>
+    request<OutlierReport>(`/datasets/${id}/outliers?variable=${encodeURIComponent(variable)}&component=${component}`),
+};
+
+export const assistant = {
+  plan: (projectId: number, text: string, scene: Scene, selectedObjectId: string | null) =>
+    sendJson<AssistantPlan>(`/projects/${projectId}/assistant`, "POST", { text, scene, selected_object_id: selectedObjectId }),
+};
+
+export const presets = {
+  list: (kind?: PresetKind) => request<Preset[]>(`/presets${kind ? `?kind=${kind}` : ""}`),
+  save: (kind: PresetKind, name: string, data: unknown) => sendJson<Preset>("/presets", "POST", { kind, name, data }),
+  remove: (id: number) => request<void>(`/presets/${id}`, { method: "DELETE" }),
 };
 
 /** 성분 → 요청 값. */

@@ -1,11 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Notice, Panel } from "@/components/ui";
+import { Button, Notice, Panel } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { projects, system } from "@/lib/api/endpoints";
 import type { Capabilities, Dataset } from "@/lib/api/types";
+import { AssistantPanel } from "./assistant/AssistantPanel";
 import { DataPanel } from "./data/DataPanel";
+import { GraphEditor } from "./graph/GraphEditor";
+import { HistoryPanel } from "./history/HistoryPanel";
+import { PresetsPanel } from "./presets/PresetsPanel";
 import { SceneHierarchy } from "./hierarchy/SceneHierarchy";
 import { Inspector } from "./inspector/Inspector";
 import { JobPanel } from "./jobs/JobPanel";
@@ -54,7 +58,32 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [left, setLeft] = useState<"scene" | "data">("scene");
-  const [right, setRight] = useState<"inspector" | "versions">("inspector");
+  const [right, setRight] = useState<"inspector" | "assistant" | "presets" | "versions">("inspector");
+  const [bottom, setBottom] = useState<"jobs" | "nodes" | "history">("jobs");
+  const undo = useEditor((s) => s.undo);
+  const redo = useEditor((s) => s.redo);
+  const canUndo = useEditor((s) => s.past.length > 0);
+  const canRedo = useEditor((s) => s.future.length > 0);
+  const preview = useEditor((s) => s.preview);
+  const setPreview = useEditor((s) => s.setPreview);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
 
   const autoAdd = useCallback(
     (dataset: Dataset) => {
@@ -98,9 +127,21 @@ export function EditorPage({ projectId }: { projectId: number }) {
   if (loadedId !== projectId) return <p className="p-4 text-muted">{t("common.loading")}</p>;
 
   return (
-    <div className="grid h-full min-h-[640px] grid-cols-1 grid-rows-[auto_minmax(360px,1fr)_auto_auto_180px] lg:grid-cols-[260px_minmax(0,1fr)_320px] lg:grid-rows-[auto_minmax(0,1fr)_180px]">
-      <div className="flex h-9 items-center gap-3 border-b border-line bg-panel px-3 lg:col-span-3">
+    <div
+      className={`grid h-full min-h-[640px] grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_340px] ${
+        bottom === "nodes"
+          ? "grid-rows-[auto_minmax(320px,1fr)_auto_auto_420px] lg:grid-rows-[auto_minmax(0,1fr)_minmax(300px,45%)]"
+          : "grid-rows-[auto_minmax(360px,1fr)_auto_auto_200px] lg:grid-rows-[auto_minmax(0,1fr)_200px]"
+      }`}
+    >
+      <div className="flex h-9 items-center gap-2 border-b border-line bg-panel px-3 lg:col-span-3">
         <h1 className="truncate text-[13px] font-semibold">{projectName}</h1>
+        <Button variant="ghost" disabled={!canUndo} onClick={undo} title={`${t("history.undo")} (Ctrl+Z)`} aria-label={t("history.undo")}>
+          ↶
+        </Button>
+        <Button variant="ghost" disabled={!canRedo} onClick={redo} title={`${t("history.redo")} (Ctrl+Shift+Z)`} aria-label={t("history.redo")}>
+          ↷
+        </Button>
         <div className="ml-auto">
           <SaveStatus save={save} reload={() => void open()} />
         </div>
@@ -132,6 +173,12 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <Viewport datasets={data.datasets} series={data.series} />
           <ColorBar scene={scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={scene} datasets={data.datasets} />
+          {preview ? (
+            <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded border border-warn bg-panel/95 px-3 py-1 text-[12px]">
+              <span className="text-warn">{t("history.previewing", { label: preview.label })}</span>
+              <Button onClick={() => setPreview(null)}>{t("history.backToNow")}</Button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -143,17 +190,41 @@ export function EditorPage({ projectId }: { projectId: number }) {
             onChange={setRight}
             items={[
               ["inspector", t("editor.inspector")],
+              ["assistant", t("editor.assistant")],
+              ["presets", t("editor.presets")],
               ["versions", t("editor.versions")],
             ]}
           />
         }
       >
-        {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} /> : <VersionPanel projectId={projectId} flush={save} />}
+        {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} /> : null}
+        {right === "assistant" ? <AssistantPanel projectId={projectId} datasets={data.datasets} /> : null}
+        {right === "presets" ? <PresetsPanel datasets={data.datasets} /> : null}
+        {right === "versions" ? <VersionPanel projectId={projectId} flush={save} /> : null}
       </Panel>
 
-      <Panel className="order-5 border-t lg:order-none lg:col-span-3" title={t("editor.jobs")}>
-        {data.error ? <p className="px-3 py-1 text-[12px] text-err">{tError(data.error)}</p> : null}
-        <JobPanel jobs={data.jobs} datasets={data.datasets} refresh={data.refresh} />
+      <Panel
+        className="order-5 border-t lg:order-none lg:col-span-3"
+        title={
+          <Tabs
+            value={bottom}
+            onChange={setBottom}
+            items={[
+              ["jobs", t("editor.jobs")],
+              ["nodes", t("editor.nodes")],
+              ["history", t("editor.history")],
+            ]}
+          />
+        }
+      >
+        {bottom === "jobs" ? (
+          <>
+            {data.error ? <p className="px-3 py-1 text-[12px] text-err">{tError(data.error)}</p> : null}
+            <JobPanel jobs={data.jobs} datasets={data.datasets} refresh={data.refresh} />
+          </>
+        ) : null}
+        {bottom === "nodes" ? <GraphEditor datasets={data.datasets} /> : null}
+        {bottom === "history" ? <HistoryPanel /> : null}
       </Panel>
     </div>
   );

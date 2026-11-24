@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.datasets import csv_reader, samples
+from app.datasets import values as values_module
+from app.datasets.issues import DataError
 from app.datasets.events import add_event, events_of, release_original, remove_datasets
 from app.datasets.formats import IMPLEMENTED, extension
 from app.datasets.models import Dataset
@@ -286,6 +288,29 @@ async def set_mapping(
     dataset.mapping = chosen
     job = await start_validation(session, runner, storage, settings, dataset)
     return {"dataset": dataset, "job": job}
+
+
+@router.get("/datasets/{dataset_id}/outliers")
+async def outliers(
+    dataset_id: int,
+    variable: str = Query(..., pattern=r"^(point|cell):.+$", max_length=300),
+    component: str = Query("magnitude", pattern=r"^(magnitude|[0-8])$"),
+    session: AsyncSession = Depends(get_session),
+    storage: LocalStorage = Depends(get_storage),
+):
+    """이상값 확인: 원본 전체 값으로 사분위 범위 · z 점수 기준 개수를 계산한다."""
+    dataset = await _dataset(session, dataset_id)
+    if dataset.status != "ready" or not dataset.meta:
+        raise api_error(409, "dataset_not_ready", status=dataset.status)
+    if variable not in {v["key"] for v in dataset.meta.get("variables", [])}:
+        raise api_error(422, "unknown_variable", keys=[variable])
+    chosen = component if component == "magnitude" else int(component)
+    try:
+        values = await asyncio.to_thread(values_module.original_values, storage.original_path(dataset.sha256), dataset, variable)
+        report = values_module.outlier_report(values, chosen)
+    except DataError as exc:
+        raise api_error(422, exc.code, **exc.params) from None
+    return {"dataset_id": dataset.id, "variable": variable, **report}
 
 
 def _display_file(storage: LocalStorage, dataset: Dataset):
