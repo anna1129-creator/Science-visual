@@ -7,6 +7,7 @@ FORMATS = (
     {"ext": "vtu", "label": "VTU", "category": "simulation", "implemented": True},
     {"ext": "vtp", "label": "VTP", "category": "simulation", "implemented": True},
     {"ext": "vti", "label": "VTI", "category": "simulation", "implemented": True},
+    {"ext": "zip", "label": "OpenFOAM case (zip)", "category": "simulation", "implemented": True},
     {"ext": "xdmf", "label": "XDMF", "category": "simulation", "implemented": False},
     {"ext": "h5", "label": "HDF5", "category": "simulation", "implemented": False},
     {"ext": "stl", "label": "STL", "category": "model", "implemented": False},

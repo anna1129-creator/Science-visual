@@ -302,6 +302,9 @@ def main():
 
     cam_data = bpy.data.cameras.new("svs_camera")
     cam_data.sensor_fit = "VERTICAL"
+    ortho = settings.get("projection") == "orthographic"
+    if ortho:
+        cam_data.type = "ORTHO"
     camera = bpy.data.objects.new("svs_camera", cam_data)
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -312,6 +315,8 @@ def main():
         camera.matrix_world = look_at(cam["position"], cam["target"], pkg["up"])
         cam_data.angle_y = math.radians(cam["fov"])
         distance = (Vector(cam["position"]) - Vector(cam["target"])).length or 1.0
+        if ortho:
+            cam_data.ortho_scale = 2 * distance * math.tan(math.radians(cam["fov"]) / 2)
         cam_data.clip_start = max(distance / 1000, 1e-6)
         cam_data.clip_end = distance * 1000
         states = frame["objects"]

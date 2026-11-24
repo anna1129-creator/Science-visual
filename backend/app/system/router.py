@@ -10,6 +10,7 @@ from app.datasets.formats import FORMATS
 from app.datasets.samples import SAMPLES
 from app.deps import get_settings
 from app.render.router import tool_versions
+from app.simulations.router import engine_status
 
 router = APIRouter(tags=["system"])
 
@@ -21,7 +22,7 @@ FEATURES = {
     "molecular_visualization_studio": {"implemented": False, "phase": None},
     "medical_biological_visualization": {"implemented": False, "phase": None},
     "animation_studio": {"implemented": True, "phase": 4},
-    "publication_figure_studio": {"implemented": False, "phase": 5},
+    "publication_figure_studio": {"implemented": True, "phase": 5},
     "render_queue": {"implemented": True, "phase": 4},
     "node_editor": {"implemented": True, "phase": 3},
     "command_assistant": {"implemented": True, "phase": 3},
@@ -75,6 +76,7 @@ async def capabilities(settings: Settings = Depends(get_settings)):
         "processing": PROCESSING,
         "assistant": {"planner": "rules", "external_requests": False},
         "render": {**(await tool_versions(settings)), "engine": "cycles", "device": "cpu", "outputs": ["mp4", "png", "tiff"]},
+        "simulation": {**(await engine_status()), "cases": ["cavity"]},
         "limits": {
             "max_upload_mb": settings.max_upload_mb,
             "max_display_points": settings.max_display_points,

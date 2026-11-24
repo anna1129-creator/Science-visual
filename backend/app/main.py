@@ -13,6 +13,7 @@ from app.assistant.router import router as assistant_router
 from app.datasets.models import Dataset
 from app.datasets.router import router as datasets_router
 from app.db import Database
+from app.figures.router import router as figures_router
 from app.jobs.models import Job  # noqa: F401
 from app.jobs.router import router as jobs_router
 from app.jobs.runner import JobRunner, fail_unfinished
@@ -21,6 +22,8 @@ from app.projects.router import router as projects_router
 from app.render.models import Render
 from app.render.router import router as render_router
 from app.series.router import router as series_router
+from app.simulations.models import Simulation
+from app.simulations.router import router as simulations_router
 from app.storage.local import LocalStorage
 from app.system.router import router as system_router
 
@@ -45,6 +48,9 @@ async def recover(db: Database) -> None:
         )
         await session.execute(
             update(Render).where(Render.status == "processing").values(status="failed", error={"code": "server_restarted", "params": {}})
+        )
+        await session.execute(
+            update(Simulation).where(Simulation.status == "processing").values(status="failed", error={"code": "server_restarted", "params": {}})
         )
         await session.commit()
 
@@ -79,7 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
-        render_router,
+        render_router, figures_router, simulations_router,
     ):
         app.include_router(router)
     return app

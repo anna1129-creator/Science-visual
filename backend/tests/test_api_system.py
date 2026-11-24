@@ -20,20 +20,20 @@ async def test_health(client):
 async def test_capabilities_only_marks_real_formats(client):
     body = (await client.get("/capabilities")).json()
     implemented = sorted(f["ext"] for f in body["formats"] if f["implemented"])
-    assert implemented == ["csv", "mol", "pdb", "sdf", "vti", "vtk", "vtp", "vtu"]
+    assert implemented == ["csv", "mol", "pdb", "sdf", "vti", "vtk", "vtp", "vtu", "zip"]
     assert {f["ext"] for f in body["formats"]} >= {"json", "stl", "pdb", "nii", "dcm", "png", "h5"}
 
 
 @pytest.mark.asyncio
-async def test_capabilities_features_up_to_phase4(client):
+async def test_capabilities_features_up_to_phase5(client):
     features = (await client.get("/capabilities")).json()["features"]
     done = sorted(name for name, f in features.items() if f["implemented"])
     assert done == [
         "animation_studio", "command_assistant", "dashboard", "data_visualization_studio", "molecule_chirality", "node_editor",
-        "presets", "project_library", "render_queue", "scalar_field", "scientific_simulation_lab", "streamlines", "time_series",
-        "undo_redo", "vector_field", "volume_rendering",
+        "presets", "project_library", "publication_figure_studio", "render_queue", "scalar_field", "scientific_simulation_lab",
+        "streamlines", "time_series", "undo_redo", "vector_field", "volume_rendering",
     ]
-    assert all(f["phase"] in (1, 2, 3, 4, None) for f in features.values() if f["implemented"])
+    assert all(f["phase"] in (1, 2, 3, 4, 5, None) for f in features.values() if f["implemented"])
     assert features["ai_assistant"]["implemented"] is False
 
 
@@ -96,3 +96,10 @@ async def test_capabilities_render_tools(client):
     assert render["engine"] == "cycles" and render["outputs"] == ["mp4", "png", "tiff"]
     assert render["available"] is False
     assert render["ffmpeg"].startswith("ffmpeg version")
+
+
+@pytest.mark.asyncio
+async def test_capabilities_simulation_engine(client):
+    sim = (await client.get("/capabilities")).json()["simulation"]
+    assert set(sim) >= {"wsl", "distro", "openfoam", "available", "cases"}
+    assert sim["cases"] == ["cavity"]

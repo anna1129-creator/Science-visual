@@ -12,6 +12,7 @@ import { availableKinds, defaultParams } from "../analysis/analysisDefaults";
 import { analysisObject, datasetObject } from "../state/defaults";
 import { addObject, usesDataset } from "../state/sceneOps";
 import { useEditor } from "../state/store";
+import { OpenFoamPanel } from "../simulation/OpenFoamPanel";
 import { DatasetDetails } from "./DatasetDetails";
 import { SeriesPanel } from "./SeriesPanel";
 
@@ -185,6 +186,7 @@ export function DataPanel({ projectId, datasets, series, capabilities, refresh, 
           }}
         />
       ) : null}
+      <OpenFoamPanel projectId={projectId} datasets={datasets} refresh={refresh} addWhenReady={addWhenReady} />
       {details !== null ? <DatasetDetails datasetId={details} onClose={() => setDetails(null)} onChanged={refresh} /> : null}
       {deleting ? (
         <ConfirmDialog

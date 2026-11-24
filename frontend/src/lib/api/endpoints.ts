@@ -16,6 +16,14 @@ import type {
   Job,
   Mapping,
   MoleculeDisplay,
+  FigureAsset,
+  FigureInfo,
+  FigurePreview,
+  FigureSpec,
+  CavityParams,
+  Simulation,
+  SimulationEngine,
+  SimulationPlan,
   Render,
   RenderSettings,
   Preview,
@@ -70,6 +78,7 @@ export const datasets = {
     binary(`/datasets/${id}/display/values/${index}?component=${componentParam(component)}&time_index=${timeIndex}`),
   molecule: (id: number) => request<MoleculeDisplay>(`/datasets/${id}/display/molecule`),
   mirror: (id: number) => sendJson<DatasetJob>(`/datasets/${id}/mirror`, "POST", {}),
+  foamSplit: (id: number) => sendJson<DatasetJob[]>(`/datasets/${id}/foam-split`, "POST", {}),
   outliers: (id: number, variable: string, component: "magnitude" | number) =>
     request<OutlierReport>(`/datasets/${id}/outliers?variable=${encodeURIComponent(variable)}&component=${component}`),
 };
@@ -121,4 +130,25 @@ export const renders = {
   get: (id: number) => request<Render>(`/renders/${id}`),
   remove: (id: number) => request<void>(`/renders/${id}`, { method: "DELETE" }),
   fileUrl: (id: number, name: string) => url(`/renders/${id}/files/${encodeURIComponent(name)}`),
+};
+
+export const figures = {
+  all: () => request<FigureInfo[]>("/figures"),
+  list: (projectId: number) => request<FigureInfo[]>(`/projects/${projectId}/figures`),
+  create: (projectId: number, name: string) => sendJson<FigureInfo>(`/projects/${projectId}/figures`, "POST", { name }),
+  get: (id: number) => request<FigureInfo>(`/figures/${id}`),
+  save: (id: number, name: string, spec: FigureSpec) => sendJson<FigureInfo>(`/figures/${id}`, "PUT", { name, spec }),
+  remove: (id: number) => request<void>(`/figures/${id}`, { method: "DELETE" }),
+  preview: (id: number) => sendJson<FigurePreview>(`/figures/${id}/preview`, "POST", {}),
+  exportUrl: (id: number, format: "png" | "tiff" | "svg" | "pdf") => url(`/figures/${id}/export?format=${format}`),
+  assets: (projectId: number) => request<FigureAsset[]>(`/projects/${projectId}/figure-assets`),
+  upload: (projectId: number, file: File) => upload<FigureAsset>(`/projects/${projectId}/figure-assets`, file),
+};
+
+export const simulations = {
+  engine: (refresh = false) => request<SimulationEngine>(`/simulations/engine${refresh ? "?refresh=true" : ""}`),
+  plan: (params: CavityParams) => sendJson<SimulationPlan>("/simulations/plan", "POST", { kind: "cavity", params }),
+  start: (projectId: number, params: CavityParams) => sendJson<{ simulation: Simulation; job: Job }>(`/projects/${projectId}/simulations`, "POST", { kind: "cavity", params }),
+  list: (projectId: number) => request<Simulation[]>(`/simulations?project_id=${projectId}`),
+  get: (id: number) => request<Simulation>(`/simulations/${id}`),
 };

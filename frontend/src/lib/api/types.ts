@@ -258,12 +258,24 @@ export interface RenderSettings {
   anti_aliasing: "off" | "standard" | "high";
   denoise: boolean;
   transparent: boolean;
+  projection: "perspective" | "orthographic";
 }
 
 export interface RenderOutput {
   kind: "video" | "frames" | "image";
   filename: string;
   size: number;
+}
+
+export interface RenderColorbar {
+  object_id: string;
+  object: string;
+  variable: string;
+  component: number | "magnitude" | null;
+  unit: string | null;
+  colormap: ColorMapName;
+  range: [number, number];
+  range_mode: "auto" | "custom";
 }
 
 export interface Render {
@@ -283,6 +295,9 @@ export interface Render {
     pixel_size: number;
     warnings: { code: string; params: Record<string, unknown> }[];
     encoding?: string;
+    projection?: "perspective" | "orthographic";
+    length_unit?: string | null;
+    colorbars?: RenderColorbar[];
   } | null;
   outputs: RenderOutput[];
   error: { code: string; params: Record<string, unknown> } | null;
@@ -420,6 +435,7 @@ export interface MoleculeDisplay {
 export interface DatasetMeta {
   kind: "table" | "mesh" | "molecule";
   molecule?: MoleculeMeta;
+  foam?: { times: number[]; shown_time: number | null; patches: string[]; case: string };
   n_points: number;
   n_cells?: number;
   bounds: number[] | null;
@@ -546,6 +562,7 @@ export interface Capabilities {
   analyses: { kind: AnalysisKind; needs: string }[];
   limits: { max_upload_mb: number; max_display_points: number; max_display_triangles: number; max_volume_voxels: number };
   render?: { blender: string | null; ffmpeg: string | null; available: boolean; engine: string; device: string; outputs: string[] };
+  simulation?: SimulationEngine & { cases: string[] };
 }
 
 export interface VariableStats {
@@ -667,4 +684,117 @@ export interface OutlierReport {
   below: number;
   above: number;
   z_count: number;
+}
+
+export interface Annotation {
+  kind: "text" | "label" | "arrow" | "measure";
+  x: number;
+  y: number;
+  x2: number | null;
+  y2: number | null;
+  text: string;
+  color: string;
+}
+
+export interface FigurePanel {
+  id: string;
+  label: string;
+  title: string;
+  source: { kind: "empty" | "render" | "image"; render_id: number | null; asset_id: number | null; pixel_size: number | null; unit: string | null };
+  colorbar: { show: boolean; object_id: string | null; label: string | null; orientation: "vertical" | "horizontal" };
+  scale_bar: { show: boolean; length: number; unit: string; position: "lower right" | "lower left" | "upper right" | "upper left"; color: string };
+  annotations: Annotation[];
+  x_label: string;
+  y_label: string;
+}
+
+export interface LegendItem {
+  label: string;
+  color: string;
+  kind: "patch" | "line" | "marker";
+}
+
+export interface FigureSpec {
+  width_mm: number;
+  height_mm: number;
+  dpi: number;
+  rows: number;
+  cols: number;
+  font_pt: number;
+  background: string;
+  text_color: string;
+  panels: FigurePanel[];
+  legend: LegendItem[];
+  legend_position: "bottom" | "right" | "none";
+}
+
+export interface FigureInfo {
+  id: number;
+  project_id: number;
+  name: string;
+  spec: FigureSpec;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FigureAsset {
+  id: number;
+  project_id: number;
+  filename: string;
+  size: number;
+  width: number;
+  height: number;
+  created_at: string;
+}
+
+export interface FigurePreview {
+  image: string;
+  width: number;
+  height: number;
+  panels: { id: string; box: [number, number, number, number] }[];
+  warnings: { code: string; params: Record<string, unknown> }[];
+}
+
+export interface SimulationEngine {
+  wsl: boolean;
+  distro: string | null;
+  openfoam: string | null;
+  bashrc: string | null;
+  available: boolean;
+}
+
+export interface CavityParams {
+  lid_velocity: number;
+  viscosity: number;
+  cells: number;
+  end_time: number;
+  write_interval: number;
+}
+
+export interface SimulationPlan {
+  length: number;
+  dx: number;
+  delta_t: number;
+  steps: number;
+  write_every: number;
+  writes: number;
+  reynolds: number;
+  courant: number;
+  notes: { code: string; params: Record<string, unknown> }[];
+}
+
+export interface Simulation {
+  id: number;
+  project_id: number;
+  job_id: number | null;
+  kind: string;
+  params: CavityParams;
+  plan: SimulationPlan;
+  engine: SimulationEngine;
+  status: "processing" | "ready" | "failed" | "cancelled";
+  dataset_id: number | null;
+  log: string[];
+  error: { code: string; params: Record<string, unknown> } | null;
+  created_at: string;
+  finished_at: string | null;
 }

@@ -31,6 +31,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
     anti_aliasing: "standard",
     denoise: false,
     transparent: false,
+    projection: "perspective",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -110,6 +111,12 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
               <option value="none">{t("render.shadow.none")}</option>
             </Select>
           </Field>
+          <Field label={t("render.projection")}>
+            <Select value={settings.projection} onChange={(e) => set({ projection: e.target.value as RenderSettings["projection"] })}>
+              <option value="perspective">{t("render.proj.perspective")}</option>
+              <option value="orthographic">{t("render.proj.orthographic")}</option>
+            </Select>
+          </Field>
           <Field label={t("render.antiAliasing")}>
             <Select value={settings.anti_aliasing} onChange={(e) => set({ anti_aliasing: e.target.value as RenderSettings["anti_aliasing"] })}>
               <option value="standard">{t("render.aa.standard")}</option>
@@ -126,6 +133,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             : t("render.frames", { frames, fps: anim.fps, duration: formatNumber(anim.duration, 4) })}
         </p>
         <p className="text-[11px] text-muted">{t("render.colorNote")}</p>
+        {settings.projection === "orthographic" ? <p className="text-[11px] text-muted">{t("render.orthoNote")}</p> : null}
         {settings.denoise ? <Notice tone="warning">{t("render.denoiseNote")}</Notice> : null}
         {oddForMp4 ? <Notice tone="warning">{t("render.evenSize")}</Notice> : null}
         {error ? <Notice tone="error">{tError(error)}</Notice> : null}

@@ -3,7 +3,7 @@
 실제 과학 데이터(CSV · VTK 계열 · 분자 MOL / SDF / PDB)를 검증하고 3D로 보여 주는 웹 플랫폼입니다.
 가장 중요한 원칙은 **과학적 정확성**입니다. 보기 좋게 하려고 값을 바꾸거나, 계산하지 않은 결과를 만들어 보여 주지 않습니다.
 
-지금은 **Phase 4**까지 구현했습니다.
+지금은 **Phase 5**까지 구현했습니다(OpenFOAM 실제 계산 확인은 WSL 재부팅 뒤 남음).
 
 | 단계 | 내용 | 결과 문서 |
 |---|---|---|
@@ -11,6 +11,7 @@
 | Phase 2 | 스칼라 필드(범위 거르기 · 등값면 · 단면 계산) · 벡터 화살표 · 유선 · 볼륨 렌더링 · 시간에 따른 시각화(CSV 시각 · VTK 시계열) | [docs/PHASE2.md](docs/PHASE2.md) |
 | Phase 3 | 노드 편집기(처리 단계: Threshold · 계산기 · 리샘플 · 셀 → 점) · 명령 어시스턴트(규칙 기반, 외부 전송 없음) · 이상값 확인 · 프리셋 · 실행 취소 / 다시 실행 · 편집 기록 · 전후 비교 | [docs/PHASE3.md](docs/PHASE3.md) |
 | Phase 4 | 타임라인(카메라 · 물체 · 색 범위 키, 데이터 시각 맞추기, 유선 위 입자, 미리 보기) · Blender 서버 렌더(1080p · 2K · 4K · 직접, MP4 · PNG · TIFF) · 렌더 대기열 | [docs/PHASE4.md](docs/PHASE4.md) |
+| Phase 5 | 논문 그림 스튜디오(패널 · 색 막대 · 축척 막대 · 표시 · 범례, PNG · TIFF · SVG · PDF) · 정사영 렌더 · OpenFOAM 결과 읽기 · 시계열 · 계산 실행 구조(WSL) | [docs/PHASE5.md](docs/PHASE5.md) |
 
 각 문서에 테스트 결과, 구현한 기능, 아직 없는 기능, 알려진 제한을 정리했습니다.
 
@@ -24,6 +25,8 @@
 | 서버 | Python 3.11 · FastAPI · SQLAlchemy(async) |
 | 과학 계산 | NumPy · VTK 9.5 · PyVista · RDKit 2026.3 (분자) |
 | 렌더링 | Blender 4.5 LTS(Cycles, 서버에서 따로 실행) · ffmpeg 7.1(imageio-ffmpeg) |
+| 논문 그림 | matplotlib 3.10(화면 없이, 벡터 PDF · SVG) |
+| 계산 연동 | OpenFOAM(WSL 2 Ubuntu 안, 선택) · VTK OpenFOAM 읽기 |
 | 데이터베이스 | 개발: SQLite / 운영: PostgreSQL(`DATABASE_URL`만 바꾸면 됨) |
 | 오래 걸리는 작업 | 서버 안 작업 실행기(Celery로 바꿀 수 있게 나눔), 긴 단계 안 진행률 · 취소 |
 | 파일 저장 | 로컬 폴더(S3 호환 저장소로 바꿀 수 있게 나눔) |
@@ -37,6 +40,9 @@ backend/app/
   presets/    내 프리셋(표시 · 스타일 · 노드 묶음)
   molecules/  분자 파일(MOL · SDF · PDB) 읽기 · R/S · 카이랄 판정 · 거울상 이성질체 파일(RDKit)
   render/     타임라인 계산 · 렌더 꾸러미(도형 · 색표) · Blender 스크립트 · 렌더 작업(꾸러미 → Blender → ffmpeg)
+  figures/    논문 그림(matplotlib): 패널 · 색 막대 · 축척 막대 · 표시 · 내보내기
+  openfoam/   OpenFOAM 케이스 zip 읽기(안전하게 풀기 · 단위 · 시각)
+  simulations/ OpenFOAM 계산 실행(WSL, 덮개 구동 공동)
   series/     여러 VTK 파일을 시각 순서로 묶기 · 모든 시각을 통틀은 변수 범위
   jobs/       작업 실행기 · 진행률 · 취소
   storage/    원본(읽기 전용, sha256 이름) · 파생 파일

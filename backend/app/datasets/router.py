@@ -436,3 +436,71 @@ async def mirror_molecule(
             },
         ),
     )
+
+
+MAX_FOAM_SPLIT = 500
+
+
+@router.post("/datasets/{dataset_id}/foam-split", status_code=202, response_model=list[DatasetJob])
+async def split_foam(
+    dataset_id: int,
+    session: AsyncSession = Depends(get_session),
+    storage: LocalStorage = Depends(get_storage),
+    runner: JobRunner = Depends(get_runner),
+    settings: Settings = Depends(get_settings),
+):
+    """OpenFOAM 케이스를 시각마다 VTU 파일로 나눠 새 데이터로 올리고(셀 값 그대로, TimeValue 포함) 시계열로 묶는다."""
+    from app.openfoam import reader as foam
+
+    dataset = await _dataset(session, dataset_id)
+    if dataset.format != "zip":
+        raise api_error(422, "foam_split_needs_case", format=dataset.format)
+    if dataset.status != "ready":
+        raise api_error(409, "dataset_not_ready", status=dataset.status)
+    times = ((dataset.meta or {}).get("foam") or {}).get("times") or []
+    if not times:
+        raise api_error(422, "foam_no_times")
+    if len(times) > MAX_FOAM_SPLIT:
+        raise api_error(422, "foam_too_many_times", count=len(times), limit=MAX_FOAM_SPLIT)
+    project = await _project(session, dataset.project_id)
+    folder = storage.derived_dir(dataset.id) / "foam_case"
+
+    def build() -> list[tuple[float, bytes]]:
+        case = foam.find_case(folder)
+        r = foam.open_reader(case)
+        out = []
+        for t in times:
+            mesh = foam.read_time(r, t)
+            mesh.field_data["TimeValue"] = np.array([t], dtype=np.float64)
+            tmp = storage.temp_path(".vtu")
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                mesh.save(str(tmp), binary=True)
+                out.append((t, tmp.read_bytes()))
+            finally:
+                tmp.unlink(missing_ok=True)
+        return out
+
+    try:
+        parts = await asyncio.to_thread(build)
+    except DataError as exc:
+        raise api_error(422, exc.code, **exc.params) from None
+    from app.series.models import Series
+
+    stem = PurePath(dataset.filename).stem
+    results = []
+    for t, content in parts:
+        sha256, size = storage.save_bytes(content)
+        filename = clean_filename(f"{stem}_t{t:g}.vtu")
+        results.append(
+            await _register(
+                session, runner, storage, settings, project, filename, sha256, size,
+                ("foam_time_extracted", {"source": dataset.filename, "source_sha256": dataset.sha256, "time": t}),
+            )
+        )
+    session.add(Series(
+        project_id=project.id, name=stem[:120], dataset_ids=[r["dataset"].id for r in results],
+        times=[t for t, _ in parts], time_source="field",
+    ))
+    await session.commit()
+    return results

@@ -26,6 +26,7 @@ class RenderSettings(Strict):
     anti_aliasing: Literal["off", "standard", "high"] = "standard"
     denoise: bool = False
     transparent: bool = False
+    projection: Literal["perspective", "orthographic"] = "perspective"
 
     @model_validator(mode="after")
     def _check(self):

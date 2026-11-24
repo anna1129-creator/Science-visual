@@ -67,6 +67,26 @@ def color_range(stats: dict, components: int, binding: dict) -> tuple[float, flo
     return data_range(stats, effective_component(components, binding["component"])) or (0.0, 1.0)
 
 
+def _legend(obj: dict, variable: dict | None, meta: dict | None, rng) -> dict | None:
+    """색 막대에 쓸 정보: 변수 이름 · 성분 · 단위 · 색 지도 · 범위(값 그대로)."""
+    if not variable or not rng:
+        return None
+    binding = obj["data"]
+    key = binding["variable"]
+    meta_var = next((v for v in (meta or {}).get("variables", []) if v["key"] == key), None)
+    comp = effective_component(variable["components"], binding["component"])
+    return {
+        "object_id": obj["id"],
+        "object": obj["name"],
+        "variable": key.partition(":")[2] or key,
+        "component": comp,
+        "unit": (meta_var or {}).get("unit"),
+        "colormap": binding["color_map"],
+        "range": [float(rng[0]), float(rng[1])],
+        "range_mode": binding["range"]["mode"],
+    }
+
+
 def resolve(binding: dict, meta: dict | None, display: dict, series_stats: dict | None = None, derived: bool = False) -> dict | None:
     """색을 칠할 변수(화면 resolveVariable 과 같은 규칙). 없으면 None(단색)."""
     key = binding.get("variable")
@@ -94,6 +114,13 @@ class Builder:
         self.triangles = 0
         self.limit = triangle_limit
         self.warnings: list[dict] = []
+        self.legends: dict[str, dict] = {}
+
+    def legend(self, obj: dict, variable: dict | None, meta: dict | None, rng) -> None:
+        """물체마다 색 막대 정보 하나(첫 단계 기준)."""
+        found = _legend(obj, variable, meta, rng)
+        if found and obj["id"] not in self.legends:
+            self.legends[obj["id"]] = found
 
     def warn(self, code: str, **params) -> None:
         """보고서 경고(같은 것은 한 번)."""
@@ -306,6 +333,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
                         rng = _data_piece(b, obj, k, info["display"], data, variable, rows, radii, "points")
                         if rng:
                             ranges.setdefault(obj["id"], {})[k] = rng
+                            b.legend(obj, variable, info["meta"], rng)
             else:
                 _dataset_display(b, obj, None, info, None, radii, ranges)
         elif kind == "analysis":
@@ -324,6 +352,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
                 rng = _data_piece(b, obj, None, display, data, variable, None, radii, display["kind"])
             if rng:
                 ranges.setdefault(obj["id"], {})[0] = rng
+                b.legend(obj, variable, info.get("meta"), rng)
 
     particle_files = _particles(b, plan, anim, times, pixel)
     if scene["section"]["enabled"]:
@@ -352,6 +381,10 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "pieces": len(b.pieces),
         "triangles": b.triangles,
         "pixel_size": pixel,
+        "projection": settings.get("projection", "perspective"),
+        "camera": first_camera,
+        "colorbars": list(b.legends.values()),
+        "length_unit": _length_unit(plan, scene),
         "warnings": b.warnings,
     }
 
@@ -371,6 +404,7 @@ def _dataset_display(b: Builder, obj: dict, step: int | None, info: dict, series
         rng = _data_piece(b, obj, step, display, data, variable, None, radii, display["kind"])
     if rng:
         ranges.setdefault(obj["id"], {})[step or 0] = rng
+        b.legend(obj, variable, info["meta"], rng)
 
 
 def _particles(b: Builder, plan: dict, anim: dict, times: list[float], pixel: float) -> list[dict]:
@@ -448,3 +482,16 @@ def _lights(scene: dict, objects: dict) -> dict:
         "suns": suns,
         "default": False,
     }
+
+
+def _length_unit(plan: dict, scene: dict) -> str | None:
+    """장면의 데이터 좌표 단위가 하나로 같으면 그 단위(축척 막대에 씀), 아니면 None."""
+    units = set()
+    for obj in scene["objects"]:
+        binding = obj.get("data")
+        if not binding:
+            continue
+        info = plan["datasets"].get(binding["dataset_id"])
+        coords = ((info or {}).get("meta") or {}).get("coordinates") or {}
+        units.add(coords.get("length_unit"))
+    return units.pop() if len(units) == 1 else None
