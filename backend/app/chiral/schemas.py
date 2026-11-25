@@ -11,7 +11,7 @@ from pydantic import Field
 from app.types import Strict
 
 Hand = Literal["right", "left"]
-Metal = Literal["Au", "Ag"]
+Metal = Literal["Au", "Ag", "Pd", "Pt"]
 NM = {"unit": "nm"}
 DEG = {"unit": "deg"}
 

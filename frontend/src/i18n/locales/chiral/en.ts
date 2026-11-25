@@ -127,6 +127,8 @@ export const chiralEn = {
   "chiral.choice.handedness.left": "Left-handed",
   "chiral.choice.material.Au": "Gold (Au)",
   "chiral.choice.material.Ag": "Silver (Ag)",
+  "chiral.choice.material.Pd": "Palladium (Pd)",
+  "chiral.choice.material.Pt": "Platinum (Pt)",
   "chiral.choice.probe.tip": "AFM tip",
   "chiral.choice.probe.electrode": "Top electrode",
   "chiral.choice.probe.none": "None",

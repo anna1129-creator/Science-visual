@@ -128,6 +128,8 @@ export const chiralJa: Record<keyof typeof chiralEn, string> = {
   "chiral.choice.handedness.left": "左巻き",
   "chiral.choice.material.Au": "金 (Au)",
   "chiral.choice.material.Ag": "銀 (Ag)",
+  "chiral.choice.material.Pd": "パラジウム (Pd)",
+  "chiral.choice.material.Pt": "白金 (Pt)",
   "chiral.choice.probe.tip": "AFM 探針",
   "chiral.choice.probe.electrode": "上部電極",
   "chiral.choice.probe.none": "なし",

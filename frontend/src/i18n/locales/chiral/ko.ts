@@ -128,6 +128,8 @@ export const chiralKo: Record<keyof typeof chiralEn, string> = {
   "chiral.choice.handedness.left": "왼손",
   "chiral.choice.material.Au": "금 (Au)",
   "chiral.choice.material.Ag": "은 (Ag)",
+  "chiral.choice.material.Pd": "팔라듐 (Pd)",
+  "chiral.choice.material.Pt": "백금 (Pt)",
   "chiral.choice.probe.tip": "AFM 탐침",
   "chiral.choice.probe.electrode": "위 전극",
   "chiral.choice.probe.none": "없음",

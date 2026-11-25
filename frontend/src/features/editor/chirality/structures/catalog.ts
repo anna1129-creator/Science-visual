@@ -99,6 +99,8 @@ export function applyPreset(preset: ChiralPreset): { chiral: ChiralStructure; so
 const METAL_LOOK: Record<string, Material> = {
   Au: { base_color: "#d6a53e", roughness: 0.28, metalness: 1 },
   Ag: { base_color: "#c9ced6", roughness: 0.25, metalness: 1 },
+  Pd: { base_color: "#bfbab1", roughness: 0.3, metalness: 1 },
+  Pt: { base_color: "#cfd0d2", roughness: 0.3, metalness: 1 },
 };
 const PLAIN_LOOK: Record<string, Material> = {
   ciss_device: { base_color: "#d6a53e", roughness: 0.3, metalness: 1 },

@@ -128,6 +128,8 @@ export const chiralZh: Record<keyof typeof chiralEn, string> = {
   "chiral.choice.handedness.left": "左旋",
   "chiral.choice.material.Au": "金 (Au)",
   "chiral.choice.material.Ag": "银 (Ag)",
+  "chiral.choice.material.Pd": "钯 (Pd)",
+  "chiral.choice.material.Pt": "铂 (Pt)",
   "chiral.choice.probe.tip": "AFM 探针",
   "chiral.choice.probe.electrode": "上电极",
   "chiral.choice.probe.none": "无",
