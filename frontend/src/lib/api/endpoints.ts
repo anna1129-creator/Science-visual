@@ -1,5 +1,6 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  GpuReport,
   AnalysisParams,
   AssistantPlan,
   OutlierReport,
@@ -136,6 +137,7 @@ export const renders = {
   list: (projectId?: number) => request<Render[]>(projectId ? `/renders?project_id=${projectId}` : "/renders"),
   get: (id: number) => request<Render>(`/renders/${id}`),
   remove: (id: number) => request<void>(`/renders/${id}`, { method: "DELETE" }),
+  gpus: () => request<GpuReport>("/render/gpus"),
   fileUrl: (id: number, name: string) => url(`/renders/${id}/files/${encodeURIComponent(name)}`),
 };
 

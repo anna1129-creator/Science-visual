@@ -12,11 +12,13 @@ import { useViewport } from "../viewport/viewportStore";
 import { dataStep, frameCount, snapTime } from "./evaluate";
 import {
   addCameraKey,
+  addGrowKey,
   addObjectKey,
   addRangeKey,
   lastKeyTime,
   objectKey,
   removeCameraKey,
+  removeGrowKey,
   removeObjectKey,
   removeRangeKey,
   setParticles,
@@ -61,6 +63,7 @@ export function TimelinePanel({ projectId, datasets, series, capabilities, flush
   const colors = useViewport((s) => s.colors);
   const [loop, setLoop] = useState(false);
   const [rendering, setRendering] = useState(false);
+  const [growRadius, setGrowRadius] = useState(20);
   const anim = scene.animation;
   const selected = findObject(scene, selectedId) ?? null;
   const frames = frameCount(anim);
@@ -219,6 +222,15 @@ export function TimelinePanel({ projectId, datasets, series, capabilities, flush
               <Button onClick={() => setAnim((a) => addObjectKey(a, selected.id, objectKey(selected, time)))}>{t("timeline.addObjectKey")}</Button>
               <p className="text-[11px] text-muted">{t("timeline.objectHelp")}</p>
             </div>
+            {selected.type === "geometry" ? (
+              <div className="flex flex-col gap-1">
+                <div className="font-medium">{t("timeline.growKeys")}</div>
+                <KeyChips times={(track?.grow ?? []).map((k) => k.time)} current={time} onJump={jump} onRemove={(at) => setAnim((a) => removeGrowKey(a, selected.id, at))} />
+                <NumberField label={t("timeline.growRadius")} value={growRadius} min={0} max={100000} step={1} check={(v) => (v < 0 ? "inspector.invalidNumber" : null)} onCommit={setGrowRadius} />
+                <Button onClick={() => setAnim((a) => addGrowKey(a, selected.id, { time, radius: growRadius }))}>{t("timeline.addGrowKey", { radius: formatNumber(growRadius, 4) })}</Button>
+                <p className="text-[11px] text-muted">{t("timeline.growHelp")}</p>
+              </div>
+            ) : null}
             {selected.data ? (
               <div className="flex flex-col gap-1">
                 <div className="font-medium">{t("timeline.rangeKeys")}</div>

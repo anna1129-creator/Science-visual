@@ -1,4 +1,4 @@
-import type { Animation, CameraKey, ObjectKey, ObjectTrack, ParticleSetting, RangeKey, Scene, SceneObject, Series, Dataset } from "@/lib/api/types";
+import type { Animation, CameraKey, Dataset, GrowKey, ObjectKey, ObjectTrack, ParticleSetting, RangeKey, Scene, SceneObject, Series } from "@/lib/api/types";
 import { snapTime } from "./evaluate";
 
 /** 같은 시각(프레임 반 칸 안)의 키를 바꾸거나 새로 넣고 시각 순으로. */
@@ -13,7 +13,7 @@ function track(anim: Animation, objectId: string): ObjectTrack {
 
 function withTrack(anim: Animation, next: ObjectTrack): Animation {
   const others = anim.tracks.filter((t) => t.object_id !== next.object_id);
-  const empty = next.transform.length === 0 && next.color_range.length === 0;
+  const empty = next.transform.length === 0 && next.color_range.length === 0 && !next.grow?.length;
   return { ...anim, tracks: empty ? others : [...others, next] };
 }
 
@@ -50,6 +50,16 @@ export function removeRangeKey(anim: Animation, objectId: string, time: number):
   return withTrack(anim, { ...current, color_range: current.color_range.filter((k) => k.time !== time) });
 }
 
+export function addGrowKey(anim: Animation, objectId: string, key: GrowKey): Animation {
+  const current = track(anim, objectId);
+  return withTrack(anim, { ...current, grow: upsert(current.grow ?? [], { ...key, time: snapTime(key.time, anim.fps) }, anim.fps) });
+}
+
+export function removeGrowKey(anim: Animation, objectId: string, time: number): Animation {
+  const current = track(anim, objectId);
+  return withTrack(anim, { ...current, grow: (current.grow ?? []).filter((k) => k.time !== time) });
+}
+
 export function setParticles(anim: Animation, objectId: string, setting: ParticleSetting | null): Animation {
   const others = anim.particles.filter((p) => p.object_id !== objectId);
   return { ...anim, particles: setting ? [...others, setting] : others };
@@ -57,7 +67,7 @@ export function setParticles(anim: Animation, objectId: string, setting: Particl
 
 /** 가장 늦은 키 시각(길이를 그보다 짧게 할 수 없다). */
 export function lastKeyTime(anim: Animation): number {
-  const times = [...anim.camera.map((k) => k.time), ...anim.tracks.flatMap((t) => [...t.transform, ...t.color_range].map((k) => k.time))];
+  const times = [...anim.camera.map((k) => k.time), ...anim.tracks.flatMap((t) => [...t.transform, ...t.color_range, ...(t.grow ?? [])].map((k) => k.time))];
   return times.length ? Math.max(...times) : 0;
 }
 

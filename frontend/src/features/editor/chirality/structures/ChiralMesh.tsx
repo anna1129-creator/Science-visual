@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import type { Plane } from "three";
 import { BufferAttribute, BufferGeometry, DoubleSide } from "three";
 import type { SceneObject } from "@/lib/api/types";
+import { useGrowClip } from "../../animation/growClip";
 import { useViewport } from "../../viewport/viewportStore";
 import { decodeFloat32, decodeUint32, useChiralBuild } from "./build";
 import { metalEnvironment } from "./metalEnvironment";
@@ -37,6 +38,8 @@ export function ChiralMesh({ object, planes, wireframe, onPick }: { object: Scen
     onPick();
   };
   const m = object.material;
+  const { key: clipKey, ...clip } = useGrowClip(object.preview_grow);
+  if (object.preview_grow !== undefined && object.preview_grow !== null && object.preview_grow <= 0) return null;
   return (
     <>
       {parts.map(({ part, geometry }, i) => {
@@ -45,6 +48,8 @@ export function ChiralMesh({ object, planes, wireframe, onPick }: { object: Scen
         return (
           <mesh key={`${part.role}-${i}`} geometry={geometry} onClick={click} renderOrder={main ? 0 : 1}>
             <meshStandardMaterial
+              key={clipKey}
+              {...clip}
               color={main ? m.base_color : part.color!}
               roughness={main ? m.roughness : 0.5}
               metalness={main ? m.metalness : 0}

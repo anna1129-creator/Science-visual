@@ -250,18 +250,24 @@ FACE_FRAMES = [
     ((0, 0, 1), (1, 0, 0), (0, 1, 0)),
     ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
 ]
-ARM_START = 0.15
 ARM_SEGMENTS = 16
+CENTRE_OVERLAP = 0.12
+GAP_TIP = 0.6  # 틈 폭: 모서리 쪽 끝 gap_width, 가운데 쪽 끝 gap_width·0.6 — 가운데에서 네 틈이 만나는 곳이 뭉개지지 않게
 
 
-def _segment_distance(points: np.ndarray, polyline: np.ndarray) -> np.ndarray:
-    """점들(…,2)에서 꺾은선까지 가장 짧은 거리."""
+def _segment_distance(points: np.ndarray, polyline: np.ndarray, with_position: bool = False):
+    """점들(…,2)에서 꺾은선까지 가장 짧은 거리. with_position 이면 가장 가까운 자리(선 처음 0 → 끝 1)도."""
     a, bb = polyline[:-1], polyline[1:]
     ab = bb - a
     ap = points[..., None, :] - a
     t = np.clip((ap * ab).sum(-1) / np.maximum((ab * ab).sum(-1), 1e-30), 0, 1)
     closest = a + t[..., None] * ab
-    return np.sqrt(((points[..., None, :] - closest) ** 2).sum(-1)).min(-1)
+    dist = np.sqrt(((points[..., None, :] - closest) ** 2).sum(-1))
+    if not with_position:
+        return dist.min(-1)
+    best = dist.argmin(-1)
+    position = (best + np.take_along_axis(t, best[..., None], -1)[..., 0]) / len(a)
+    return dist.min(-1), position
 
 
 def _rounded_box_sdf(p: np.ndarray, a: float, rc: float) -> np.ndarray:
@@ -271,14 +277,39 @@ def _rounded_box_sdf(p: np.ndarray, a: float, rc: float) -> np.ndarray:
 
 
 def helicoid_arms(c: s.Helicoid) -> list[np.ndarray]:
-    """면 좌표(반 변 = 1)에서 틈 중심선 4개: ρ = 0.15 → reach, 각 = k·90° + twist·(ρ−0.15)/(1−0.15)."""
-    rho = np.linspace(ARM_START, c.reach, ARM_SEGMENTS + 1)
-    turn = math.radians(c.twist) * (rho - ARM_START) / (1 - ARM_START)
-    return [np.column_stack([rho * np.cos(k * math.pi / 2 + turn), rho * np.sin(k * math.pi / 2 + turn)]) for k in range(4)]
+    """면 좌표(반 변 = 1)에서 틈 중심선 4개(바람개비).
+
+    k 번째 선 = t·d_k + offset·d_(k+1), t = −offset → 끝(d_k = k·90° 방향). 가운데에서 offset 만큼 비켜 지나가
+    이웃 선과 이어진다. twist 는 t 를 따라 0 → twist 로 돌려 휘게 한다.
+    끝: reach ≥ 1 이면 모서리 띠(깊이만큼) 앞에서 멈추고 모서리 너머는 edge_slots 가 잇는다. 아니면 t = reach.
+    """
+    o = c.offset
+    end = _arm_end(c)
+    t = np.linspace(-o - CENTRE_OVERLAP, end, ARM_SEGMENTS + 1)  # 가운데에서 이웃 틈을 조금 넘어가 작은 돌기가 남지 않게
+    turn = math.radians(c.twist) * np.clip(t + o, 0, None) / (1 + o)
+    arms = []
+    for k in range(4):
+        d = np.array([math.cos(k * math.pi / 2), math.sin(k * math.pi / 2)])
+        perp = np.array([-d[1], d[0]])
+        pts = t[:, None] * d + o * perp
+        cos, sin = np.cos(turn), np.sin(turn)
+        arms.append(np.column_stack([pts[:, 0] * cos - pts[:, 1] * sin, pts[:, 0] * sin + pts[:, 1] * cos]))
+    return arms
+
+
+def _arm_end(c: s.Helicoid) -> float:
+    """틈 중심선 끝(반 변 단위): 모서리를 넘으면 모서리 띠 시작(1 − 깊이/반 변)까지."""
+    band = 1 - c.gap_depth / (c.edge / 2)
+    return min(c.reach, band) if c.reach < 1 else max(band, 0.05)
 
 
 def _face_groove(c: s.Helicoid, coords: np.ndarray, a: float) -> np.ndarray:
-    """+Z 면 하나의 틈 부호 거리(격자 전체, 면에서 먼 곳은 무한대). 다른 면은 이 배열을 돌려서 얻는다."""
+    """+Z 면 하나의 틈 부호 거리(격자 전체, 면에서 먼 곳은 무한대). 다른 면은 이 배열을 돌려서 얻는다.
+
+    면 틈: 중심선에서 폭/2 이내이면서 면에서 깊이 이내(깊이 h 층은 −tilt·h/a 만큼 돌려 잼).
+    모서리 틈(reach ≥ 1): 면 틈이 모서리 띠에 닿는 자리(가로 y1)와, 432 대칭(모서리 가운데 2회 축)으로 옆면 틈이
+    닿는 자리(−y1)를 모서리를 돌아가며 비스듬히 잇는다 → 논문의 '모서리마다 기울어진 틈'.
+    """
     n1 = len(coords)
     groove = np.full((n1, n1, n1), np.inf)
     h_axis = a - coords
@@ -293,9 +324,41 @@ def _face_groove(c: s.Helicoid, coords: np.ndarray, a: float) -> np.ndarray:
         h = h_axis[iz]
         angle = -tilt * max(h, 0.0) / a
         uv = np.column_stack([u * math.cos(angle) - v * math.sin(angle), u * math.sin(angle) + v * math.cos(angle)])
-        dist = np.min(np.stack([_segment_distance(uv, arm) for arm in arms]), axis=0)
-        groove[:, :, iz] = np.maximum(dist - c.gap_width / 2, h - c.gap_depth).reshape(n1, n1)
+        cut = []
+        for arm in arms:
+            dist, position = _segment_distance(uv, arm, with_position=True)
+            cut.append(dist - _half_width(c, position))
+        groove[:, :, iz] = np.maximum(np.min(np.stack(cut), axis=0), h - c.gap_depth).reshape(n1, n1)
+    if c.reach >= 1:
+        groove = np.minimum(groove, _edge_slots(c, coords, a, arms))
     return groove
+
+
+def _half_width(c: s.Helicoid, position):
+    """틈 중심선 위 자리(가운데 쪽 0 → 모서리 쪽 1)에 따른 반폭: 가운데는 좁고 모서리 쪽은 gap_width."""
+    u = np.clip(np.asarray(position, np.float64), 0, 1)
+    return c.gap_width / 2 * (GAP_TIP + (1 - GAP_TIP) * u)
+
+
+def _edge_slots(c: s.Helicoid, coords: np.ndarray, a: float, arms: list[np.ndarray]) -> np.ndarray:
+    """+Z 면의 네 모서리를 건너는 비스듬한 틈(부호 거리). 모서리 띠 = 두 면에서 깊이 이내인 곳."""
+    d = c.gap_depth
+    inner = a - d
+    X, Y, Z = np.meshgrid(coords, coords, coords, indexing="ij")
+    out = np.full(X.shape, np.inf)
+    for k, arm in enumerate(arms):
+        # 이 팔이 향하는 모서리 쪽을 +x 로 돌려 놓고 잰다(면 회전 k·90°)
+        ang = -k * math.pi / 2
+        x = X * math.cos(ang) - Y * math.sin(ang)
+        y = X * math.sin(ang) + Y * math.cos(ang)
+
+        ay = arm[:, 0] * math.sin(ang) + arm[:, 1] * math.cos(ang)
+        y1 = float(ay[-1])  # 팔 끝(모서리 띠 시작)의 가로 자리
+        phi = np.arctan2(np.maximum(x - inner, 0), np.maximum(Z - inner, 1e-9))  # 0 = 윗면 쪽, π/2 = 옆면 쪽
+        centre = y1 + (-y1 - y1) * phi / (math.pi / 2)
+        slot = np.maximum.reduce([np.abs(y - centre) - c.gap_width / 2, inner - x, inner - Z])
+        out = np.minimum(out, slot)
+    return out
 
 
 def helicoid_sdf(c: s.Helicoid, n: int, margin: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
@@ -327,8 +390,9 @@ def helicoid_sdf(c: s.Helicoid, n: int, margin: float = 0.0) -> tuple[np.ndarray
 
 def helicoid(c: s.Helicoid) -> Built:
     b = Built(method=(
-        "signed distance field on a cubic grid: rounded cube minus 4 grooves per face "
-        "(centre line angle = k·90° + twist·(ρ−0.15)/0.85 for ρ = 0.15…reach, rotated by −tilt·depth/a with depth), "
+        "signed distance field on a cubic grid: rounded cube minus 4 pinwheel grooves per face "
+        "(centre line k = t·d_k + offset·d_(k+1), width narrowing to 60 % at the centre, bent by twist, turned by −tilt·depth/a), "
+        "slanted edge grooves joining the groove ends of neighbouring faces (Ha et al., JACS 2024, Figure 1), "
         "faces placed by proper rotations only (point group O); surface by VTK flying edges + Taubin smoothing; "
         "silica shell (if set) = level set at +thickness of the same field (fills the gaps), glass IOR 1.45; "
         "hollow core = shell outer surface + particle surface with reversed normals (the mould after metal etching)"
@@ -377,7 +441,7 @@ def helicoid(c: s.Helicoid) -> Built:
     b.value("equivalent_sphere_diameter", (6 * volume / math.pi) ** (1 / 3), "nm")
     b.value("surface_area", area, "nm²")
     b.value("mesh_spacing", spacing, "nm")
-    if c.twist == 0 and c.tilt == 0:
+    if c.twist == 0 and c.tilt == 0 and c.offset == 0:
         b.issue("warning", "chiral_no_twist")
     if c.gap_width >= c.edge / 4:
         b.issue("warning", "chiral_gap_too_wide", limit=c.edge / 4)

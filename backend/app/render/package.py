@@ -538,6 +538,7 @@ def _frame(scene: dict, anim: dict, t: float, objects: dict, steps: dict, ranges
     states = {}
     for obj in scene["objects"]:
         state = timeline.object_at(tracks.get(obj["id"]), obj, t, mode)
+        state["grow"] = timeline.grow_at(tracks.get(obj["id"]), t, mode)
         if obj.get("data"):
             count = steps.get(obj["id"], 1)
             step = timeline.data_step(anim["data_time"], t, count, obj["data"].get("time_index", 0))

@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
@@ -15,7 +16,7 @@ from app.jobs.runner import JobRunner
 from app.projects.models import Project
 from app.projects.scene import Scene
 from app.publication import rules as publication_rules
-from app.render import pipeline
+from app.render import blender_lib, pipeline
 from app.render.models import Render
 from app.render.package import resolution
 from app.render.schemas import RenderIn, RenderJob, RenderOut
@@ -176,6 +177,30 @@ async def delete_render(render_id: int, session: AsyncSession = Depends(get_sess
 
 
 _versions: dict[str | None, dict] = {}
+
+
+async def find_gpus(settings: Settings) -> dict:
+    """Blender 를 잠깐 켜서 Cycles 가 보는 GPU 를 찾는다(렌더 안 함). 자동 장치가 무엇을 쓸지도."""
+    if not settings.blender_path:
+        return {"blender": False, "available": {}, "auto": None, "names": []}
+    probe = Path(pipeline.__file__).resolve().parent / "gpu_probe.py"
+    cmd = [settings.blender_path, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1", "-P", str(probe)]
+    try:
+        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=180)
+    except (OSError, asyncio.TimeoutError):
+        return {"blender": True, "available": {}, "auto": None, "names": [], "error": "probe_failed"}
+    for line in out.decode("utf-8", "replace").splitlines():
+        found = blender_lib.parse_gpus_line(line.strip())
+        if found is not None:
+            return {"blender": True, **found}
+    return {"blender": True, "available": {}, "auto": None, "names": [], "error": "probe_failed"}
+
+
+@router.get("/render/gpus")
+async def gpus(settings: Settings = Depends(get_settings)):
+    """이 컴퓨터에서 렌더에 쓸 수 있는 GPU(연결하면 자동 장치가 바로 씀)."""
+    return await find_gpus(settings)
 
 
 async def tool_versions(settings: Settings) -> dict:

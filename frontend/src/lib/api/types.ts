@@ -203,6 +203,8 @@ export interface SceneObject {
   light: LightProps | null;
   analysis: Analysis | null;
   source_node?: string | null;
+  /** 미리 보기 전용(저장 안 함): 그 시각의 자라나기 반지름. */
+  preview_grow?: number | null;
 }
 
 export type GraphNodeType =
@@ -287,10 +289,17 @@ export interface RangeKey {
   max: number;
 }
 
+/** 자라나기 키: 물체 원점 중심 구(반지름) 안만 보인다(주형 안에서 차오르는 성장). */
+export interface GrowKey {
+  time: number;
+  radius: number;
+}
+
 export interface ObjectTrack {
   object_id: string;
   transform: ObjectKey[];
   color_range: RangeKey[];
+  grow?: GrowKey[];
 }
 
 /** 시뮬레이션 시간 맞추기: 애니메이션 1초에 데이터 몇 단계(단계 사이는 보간하지 않음). */
@@ -309,6 +318,15 @@ export interface ParticleSetting {
 }
 
 export type Interpolation = "linear" | "smooth";
+
+/** 렌더에 쓸 수 있는 GPU(서버가 Blender 로 찾음). auto = 자동 장치가 고를 종류(없으면 CPU). */
+export interface GpuReport {
+  blender: boolean;
+  available: Record<string, string[]>;
+  auto: string | null;
+  names: string[];
+  error?: string;
+}
 
 export type CaptionPlace = "lower_left" | "lower_center" | "upper_left";
 

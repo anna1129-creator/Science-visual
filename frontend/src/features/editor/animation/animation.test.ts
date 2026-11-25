@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Animation, Dataset, ObjectTrack, SceneObject, Series } from "@/lib/api/types";
 import { emptyAnimation, emptyScene, geometryObject } from "../state/defaults";
-import { cameraAt, captionsAt, dataStep, ease, evaluateScene, frameTimes, objectAt, pruneAnimation, rangeAt, snapTime } from "./evaluate";
+import { cameraAt, captionsAt, dataStep, growAt, ease, evaluateScene, frameTimes, objectAt, pruneAnimation, rangeAt, snapTime } from "./evaluate";
 import { addCameraKey, addObjectKey, addRangeKey, lastKeyTime, objectKey, removeCameraKey, removeObjectKey, removeRangeKey, setParticles, stepCounts } from "./keys";
 import { chains, positionsAt } from "./particles";
 
@@ -179,5 +179,16 @@ describe("captions (same values as the server tests)", () => {
     expect(captionsAt(list, 2)[0].alpha).toBe(1);
     expect(captionsAt(list, 3)).toEqual([]);
     expect(captionsAt(list, 2.1).find((c) => c.title === "short")!.alpha).toBeCloseTo(1);
+  });
+});
+
+describe("grow (same values as the server tests)", () => {
+  const track = { object_id: "ag", transform: [], color_range: [], grow: [{ time: 1, radius: 20 }, { time: 3, radius: 140 }] };
+  it("interpolates the visible radius and holds the ends", () => {
+    expect(growAt(track, 0, "linear")).toBe(20);
+    expect(growAt(track, 2, "linear")).toBeCloseTo(80);
+    expect(growAt(track, 9, "linear")).toBe(140);
+    expect(growAt({ ...track, grow: [] }, 1, "linear")).toBeNull();
+    expect(growAt(undefined, 1, "linear")).toBeNull();
   });
 });

@@ -253,18 +253,30 @@ class RangeKey(Strict):
         return self
 
 
+class GrowKey(Strict):
+    """자라나기 키프레임: 물체 원점 중심 구(반지름, 물체 좌표) 안쪽만 보인다.
+
+    주형 안에서 씨앗부터 금속이 차오르는 성장처럼, 최종 모양은 그대로 두고 보이는 부분만 늘린다(모양 계산은 바꾸지 않음).
+    """
+
+    time: Seconds
+    radius: float = Field(ge=0, le=1e7, allow_inf_nan=False)
+
+
 class ObjectTrack(Strict):
     """물체 하나의 키프레임들."""
 
     object_id: str = Field(pattern=ID_PATTERN)
     transform: list[ObjectKey] = Field(default_factory=list, max_length=MAX_KEYS)
     color_range: list[RangeKey] = Field(default_factory=list, max_length=MAX_KEYS)
+    grow: list[GrowKey] = Field(default_factory=list, max_length=MAX_KEYS)
 
     @model_validator(mode="after")
     def _times(self):
         """트랙마다 시각 중복 금지."""
         _unique_times(self.transform, "transform")
         _unique_times(self.color_range, "color_range")
+        _unique_times(self.grow, "grow")
         return self
 
 
@@ -322,7 +334,7 @@ class Animation(Strict):
     def _within(self):
         """키는 0 ~ 길이 안, 시각 중복 금지, 물체마다 트랙 하나."""
         _unique_times(self.camera, "camera")
-        keys = [*self.camera, *(k for t in self.tracks for k in (*t.transform, *t.color_range))]
+        keys = [*self.camera, *(k for t in self.tracks for k in (*t.transform, *t.color_range, *t.grow))]
         if any(k.time > self.duration for k in keys):
             raise ValueError("key time beyond duration")
         if any(c.start >= self.duration for c in self.captions):

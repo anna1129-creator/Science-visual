@@ -79,6 +79,14 @@ export function objectAt(track: ObjectTrack | undefined, obj: SceneObject, t: nu
   };
 }
 
+/** 자라나기 반지름(키가 없으면 null = 다 보임). 서버 timeline.grow_at 과 같다. */
+export function growAt(track: ObjectTrack | undefined, t: number, mode: Interpolation): number | null {
+  const found = track?.grow ? bracket(track.grow, t) : null;
+  if (!found) return null;
+  const [a, b, raw] = found;
+  return lerp(a.radius, b.radius, ease(raw, mode));
+}
+
 export function rangeAt(track: ObjectTrack | undefined, t: number, mode: Interpolation): [number, number] | null {
   const found = track ? bracket(track.color_range, t) : null;
   if (!found) return null;
@@ -113,6 +121,8 @@ export function evaluateScene(scene: Scene, t: number, counts: Record<string, nu
       opacity: state.opacity,
       visible: state.visible,
     };
+    const grow = growAt(tracks.get(obj.id), t, anim.interpolation);
+    if (grow !== null) next.preview_grow = grow;
     if (obj.data) {
       const keyed = rangeAt(tracks.get(obj.id), t, anim.interpolation);
       const step = dataStep(anim.data_time, t, counts[obj.id] ?? 1, obj.data.time_index);

@@ -81,6 +81,15 @@ def object_at(track: dict | None, obj: dict, t: float, mode: str) -> dict:
     }
 
 
+def grow_at(track: dict | None, t: float, mode: str) -> float | None:
+    """자라나기 반지름(키가 없으면 None = 다 보임)."""
+    found = bracket(track.get("grow", []) if track else [], t)
+    if found is None:
+        return None
+    a, b, u = found
+    return lerp(a["radius"], b["radius"], ease(u, mode))
+
+
 def range_at(track: dict | None, t: float, mode: str) -> tuple[float, float] | None:
     """색 범위 키가 있으면 그 시각의 범위."""
     found = bracket(track.get("color_range", []) if track else [], t)

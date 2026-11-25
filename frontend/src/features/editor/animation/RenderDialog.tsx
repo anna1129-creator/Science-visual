@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Field, Notice, Select, TextInput, Toggle } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { renders } from "@/lib/api/endpoints";
-import type { RenderSettings } from "@/lib/api/types";
+import type { GpuReport, RenderSettings } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
 import { ApprovalDialog } from "../publication/ApprovalDialog";
 import { usePublicationCheck, withApproval } from "../publication/publication";
@@ -48,6 +48,25 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [started, setStarted] = useState<number | null>(null);
+  const [gpu, setGpu] = useState<GpuReport | "checking" | null>(null);
+  const checkGpu = async () => {
+    setGpu("checking");
+    try {
+      setGpu(await renders.gpus());
+    } catch {
+      setGpu({ blender: false, available: {}, auto: null, names: [], error: "probe_failed" });
+    }
+  };
+  const gpuText =
+    gpu === null
+      ? null
+      : gpu === "checking"
+        ? t("render.gpuChecking")
+        : gpu.error || !gpu.blender
+          ? t("render.gpuFailed")
+          : gpu.auto && gpu.auto !== "CPU"
+            ? t("render.gpuFound", { kind: gpu.auto, names: gpu.names.join(", ") })
+            : t("render.gpuNone");
   const set = (patch: Partial<RenderSettings>) => setSettings((s) => ({ ...s, ...patch }));
   const [w, h] = settings.resolution === "custom" ? [settings.width, settings.height] : SIZES[settings.resolution];
   const frames = settings.still ? 1 : frameCount(anim);
@@ -75,6 +94,13 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
       <div className="flex max-h-full w-full max-w-lg flex-col gap-2 overflow-auto rounded border border-line bg-panel p-4 text-[12px]" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-[14px] font-semibold">{t("render.title")}</h2>
         <p className="text-[11px] text-muted">{t("render.serverNote")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button disabled={gpu === "checking"} onClick={() => void checkGpu()}>
+            {t("render.gpuCheck")}
+          </Button>
+          <Button onClick={() => set({ engine: "cycles", device: "auto", look: "cinematic", resolution: "1080p", samples: 1024 })}>{t("render.finalPreset")}</Button>
+          {gpuText ? <span className="text-[11px] text-muted">{gpuText}</span> : null}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <Field label={t("render.target")}>
             <Select value={settings.target} onChange={(e) => set({ target: e.target.value as RenderSettings["target"] })}>

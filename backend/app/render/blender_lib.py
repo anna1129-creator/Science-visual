@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-GPU_ORDER = ("OPTIX", "CUDA")
+GPU_ORDER = ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL")  # NVIDIA(OptiX · CUDA) → AMD → Intel Arc → Apple
 REQUEST_TO_KIND = {"cuda": "CUDA", "optix": "OPTIX"}
 FRAME_PATTERN = "frame_{index:05d}"
 _PEAK = re.compile(r"Peak[:\s]+([0-9.]+)\s*([KMG])", re.IGNORECASE)
@@ -16,6 +16,35 @@ _UNIT = {"K": 1 / 1024, "M": 1.0, "G": 1024.0}
 
 class DeviceUnavailable(Exception):
     """고른 GPU 종류가 이 컴퓨터에 없다."""
+
+
+def list_gpus(prefs) -> dict[str, list[str]]:
+    """Cycles 설정(bpy 의 cycles 애드온 preferences)으로 종류마다 GPU 이름. 그 종류를 못 쓰는 Blender · 컴퓨터는 빠진다."""
+    found = {}
+    for kind in GPU_ORDER:
+        try:
+            prefs.compute_device_type = kind
+            prefs.refresh_devices()
+        except (TypeError, RuntimeError, ValueError):
+            continue
+        names = [d.name for d in prefs.devices if d.type == kind]
+        if names:
+            found[kind] = names
+    try:
+        prefs.compute_device_type = "NONE"
+    except (TypeError, RuntimeError, ValueError):
+        pass
+    return found
+
+
+def parse_gpus_line(line: str) -> dict | None:
+    """'SVS_GPUS {json}' 줄 → dict."""
+    if not line.startswith("SVS_GPUS "):
+        return None
+    try:
+        return json.loads(line[len("SVS_GPUS "):])
+    except ValueError:
+        return None
 
 
 def choose_device(requested: str, available: dict[str, list[str]]) -> tuple[str, list[str]]:

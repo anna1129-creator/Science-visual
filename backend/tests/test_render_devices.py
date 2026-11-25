@@ -256,3 +256,63 @@ async def test_real_worker_resumes_cloud_package(client, app, tmp_path):
     second = svs_worker.run(tmp_path / "work", [BLENDER], out, None, None, "cpu", retries=0, monitor=NoGpu())
     assert second["status"] == "completed"
     assert second["attempts"][0]["skipped"] == 2 and second["attempts"][0]["frames_rendered"] == 1
+
+
+class _Device:
+    def __init__(self, name, kind):
+        self.name, self.type, self.use = name, kind, False
+
+
+class _Prefs:
+    """Cycles 설정 흉내: 고를 수 있는 종류만 받고, 그 종류의 장치를 보여 준다."""
+
+    def __init__(self, devices, supported):
+        self._all, self._supported, self.devices = devices, supported, []
+        self._kind = "NONE"
+
+    @property
+    def compute_device_type(self):
+        return self._kind
+
+    @compute_device_type.setter
+    def compute_device_type(self, kind):
+        if kind not in (*self._supported, "NONE"):
+            raise TypeError(kind)
+        self._kind = kind
+
+    def refresh_devices(self):
+        self.devices = [d for d in self._all if d.type == self._kind or d.type == "CPU"]
+
+
+def test_list_gpus_covers_every_vendor_and_skips_missing_kinds():
+    prefs = _Prefs([_Device("RX 7900", "HIP"), _Device("Arc A770", "ONEAPI"), _Device("i5", "CPU")], supported=("CUDA", "HIP", "ONEAPI"))
+    found = blender_lib.list_gpus(prefs)
+    assert found == {"HIP": ["RX 7900"], "ONEAPI": ["Arc A770"]}
+    assert prefs.compute_device_type == "NONE"
+    assert blender_lib.choose_device("auto", found) == ("HIP", ["RX 7900"])
+    assert blender_lib.choose_device("auto", {"CUDA": ["RTX"], "OPTIX": ["RTX"], "HIP": ["RX"]})[0] == "OPTIX"
+    assert blender_lib.choose_device("auto", {}) == ("CPU", [])
+
+
+def test_parse_gpus_line():
+    assert blender_lib.parse_gpus_line('SVS_GPUS {"available": {}, "auto": "CPU", "names": []}')["auto"] == "CPU"
+    assert blender_lib.parse_gpus_line("Blender 4.5") is None
+    assert blender_lib.parse_gpus_line("SVS_GPUS {broken") is None
+
+
+@pytest.mark.asyncio
+async def test_gpu_endpoint_without_blender(client, app):
+    app.state.settings = dataclasses.replace(app.state.settings, blender_path=None)
+    res = await client.get("/render/gpus")
+    assert res.status_code == 200 and res.json() == {"blender": False, "available": {}, "auto": None, "names": []}
+
+
+@needs_blender
+@pytest.mark.asyncio
+async def test_gpu_endpoint_with_real_blender(client, app):
+    """이 노트북은 GPU 가 없어서 자동 = CPU. GPU 가 있는 컴퓨터에서는 OPTIX · CUDA 등이 나온다."""
+    app.state.settings = dataclasses.replace(app.state.settings, blender_path=BLENDER)
+    body = (await client.get("/render/gpus")).json()
+    assert body["blender"] is True and "error" not in body, body
+    assert body["auto"] in ("CPU", *blender_lib.GPU_ORDER)
+    assert (body["auto"] == "CPU") == (not body["available"])

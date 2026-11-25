@@ -164,3 +164,65 @@ async def test_plain_shape_can_use_measured_metal(client, app, tmp_path):
     archive.write_bytes((await client.get(f"/renders/{render['id']}/files/cloud_package.zip")).content)
     pkg = json.loads(zipfile.ZipFile(archive).read("svs_cloud/package/package.json"))
     assert pkg["pieces"][0]["material"]["kind"] == "metal" and pkg["pieces"][0]["material"]["k"] == optics.conductor("Au")["k"]
+
+
+def test_grow_keys_interpolate_and_validate():
+    from app.projects.scene import Scene
+    from app.render import timeline
+
+    track = {"grow": [{"time": 1.0, "radius": 20.0}, {"time": 3.0, "radius": 140.0}]}
+    assert timeline.grow_at(track, 0.0, "linear") == 20.0
+    assert timeline.grow_at(track, 2.0, "linear") == pytest.approx(80.0)
+    assert timeline.grow_at(track, 9.0, "linear") == 140.0
+    assert timeline.grow_at({"grow": []}, 1.0, "linear") is None
+    obj = _helicoid("ag", "Ag", 0)
+    ok = {"objects": [obj], "animation": {"duration": 5, "tracks": [{"object_id": "ag", "grow": [{"time": 1, "radius": 20}]}]}}
+    Scene.model_validate(ok)
+    for bad in ([{"time": 6, "radius": 20}], [{"time": 1, "radius": -1}], [{"time": 1, "radius": 5}, {"time": 1, "radius": 6}]):
+        with pytest.raises(ValueError):
+            Scene.model_validate({**ok, "animation": {"duration": 5, "tracks": [{"object_id": "ag", "grow": bad}]}})
+
+
+@pytest.mark.asyncio
+async def test_package_frames_carry_grow_radius(client, app, tmp_path):
+    import zipfile
+
+    app.state.settings = dataclasses.replace(app.state.settings, blender_path=None)
+    project = await make_project(client, "Grow package")
+    scene = {"objects": [_helicoid("ag", "Ag", 0)], "camera": CAMERA,
+             "animation": {"duration": 1.0, "fps": 4, "interpolation": "linear", "tracks": [{"object_id": "ag", "grow": [{"time": 0, "radius": 20}, {"time": 1, "radius": 140}]}]}}
+    await _scene(client, project["id"], scene)
+    res = await client.post(f"/projects/{project['id']}/renders", json={"settings": {"target": "cloud_package", "output": "png"}})
+    await app.state.runner.drain()
+    render = (await client.get(f"/renders/{res.json()['render']['id']}")).json()
+    assert render["status"] == "ready", render
+    archive = tmp_path / "g.zip"
+    archive.write_bytes((await client.get(f"/renders/{render['id']}/files/cloud_package.zip")).content)
+    pkg = json.loads(zipfile.ZipFile(archive).read("svs_cloud/package/package.json"))
+    assert [f["objects"]["ag"]["grow"] for f in pkg["frames"]] == pytest.approx([20, 50, 80, 110])
+
+
+@needs_blender
+@pytest.mark.asyncio
+async def test_real_render_grow_shows_only_inside_sphere(client, app):
+    """자라나기 반지름이 작으면 금속이 화면 가운데 작은 부분만, 크면 넓게 보인다(Boolean 교집합)."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    app.state.settings = dataclasses.replace(app.state.settings, blender_path=BLENDER)
+    sizes = []
+    for radius in (25.0, 140.0):
+        project = await make_project(client, f"Grow {radius}")
+        scene = {"objects": [_helicoid("ag", "Au", 0)], "camera": CAMERA, "view": {"background": "#000000"},
+                 "animation": {"duration": 1.0, "tracks": [{"object_id": "ag", "grow": [{"time": 0, "radius": radius}]}]}}
+        await _scene(client, project["id"], scene)
+        res = await client.post(f"/projects/{project['id']}/renders", json={"settings": {"resolution": "custom", "width": 96, "height": 54,
+                                                                                       "output": "png", "still": True, "samples": 2,
+                                                                                       "shading": "flat"}})
+        await app.state.runner.drain()
+        render = (await client.get(f"/renders/{res.json()['render']['id']}")).json()
+        assert render["status"] == "ready", render
+        image = Image.open(BytesIO((await client.get(f"/renders/{render['id']}/files/image.png")).content)).convert("L")
+        sizes.append(int((np.asarray(image) > 20).sum()))
+    assert 0 < sizes[0] < sizes[1] * 0.4, sizes

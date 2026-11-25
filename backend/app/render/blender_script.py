@@ -186,18 +186,8 @@ def glass_output(nt, spec):
 
 
 def available_gpus():
-    """Cycles 가 보는 GPU: {"OPTIX": [이름…], "CUDA": [이름…]} (CPU 는 빼고)."""
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    found = {}
-    for kind in blender_lib.GPU_ORDER:
-        try:
-            prefs.compute_device_type = kind
-            prefs.refresh_devices()
-        except (TypeError, RuntimeError):
-            continue
-        found[kind] = [d.name for d in prefs.devices if d.type == kind]
-    prefs.compute_device_type = "NONE"
-    return found
+    """Cycles 가 보는 GPU: {"OPTIX": [이름…], "CUDA": [이름…], …} (CPU 는 빼고)."""
+    return blender_lib.list_gpus(bpy.context.preferences.addons["cycles"].preferences)
 
 
 def use_device(kind):
@@ -237,6 +227,16 @@ def setup_render(scene, settings, frames_dir, device_request):
         scene.cycles.samples = int(settings["samples"])
         scene.cycles.use_denoising = bool(settings.get("denoise"))
         scene.cycles.filter_width = FILTER_WIDTH[settings["anti_aliasing"]]
+        scene.cycles.use_adaptive_sampling = True  # 잡음이 기준보다 작아진 픽셀은 일찍 멈춤(표본 수는 최대값)
+        scene.cycles.adaptive_threshold = 0.01
+        if settings.get("look") == "cinematic":
+            # 실리카 유리 안쪽 금속이 보이려면 투과 · 반사가 여러 번 튀어야 한다(기본 12 → 16, 투과 12)
+            scene.cycles.max_bounces = 16
+            scene.cycles.transmission_bounces = 12
+            scene.cycles.glossy_bounces = 8
+            scene.cycles.transparent_max_bounces = 16
+            scene.cycles.caustics_reflective = False
+            scene.cycles.caustics_refractive = False
         print(blender_lib.device_line(kind, names, "CYCLES"), flush=True)
     render.resolution_x = int(settings["width"])
     render.resolution_y = int(settings["height"])
@@ -559,6 +559,34 @@ def setup_cinematic(scene, pkg, camera):
     return {"radius": r}
 
 
+def setup_growth(scene, pkg, empties, pieces):
+    """자라나기 키가 있는 물체: 원점 중심 구(반지름 1, 프레임마다 크기 = 반지름)와 교집합(Boolean INTERSECT)만 그린다.
+
+    최종 모양 메시는 그대로 두고 보이는 부분만 정한다 → 주형 안에서 씨앗부터 차오르는 성장. 구는 렌더에 안 보인다.
+    """
+    wanted = {oid for frame in pkg["frames"] for oid, state in frame["objects"].items() if state.get("grow") is not None}
+    growers = {}
+    for object_id in sorted(wanted):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, segments=96, ring_count=48)
+        sphere = bpy.context.active_object
+        sphere.name = f"svs_grow_{object_id}"
+        sphere.parent = empties[object_id]
+        sphere.location = (0.0, 0.0, 0.0)
+        sphere.hide_render = True
+        sphere.display_type = "WIRE"
+        mods = []
+        for piece, obj, _range, _opacity in pieces:
+            if piece["object"] != object_id:
+                continue
+            mod = obj.modifiers.new("svs_grow", "BOOLEAN")
+            mod.operation = "INTERSECT"
+            mod.solver = "EXACT"
+            mod.object = sphere
+            mods.append((obj, mod))
+        growers[object_id] = (sphere, mods)
+    return growers
+
+
 def update_focus(camera, cam_frame):
     """프레임마다 초점 = 카메라 → 목표 거리, 조리개 = f / (그 거리에서 화면 높이의 2.5 %)."""
     data = camera.data
@@ -648,6 +676,8 @@ def main():
         obj.location = piece["origin"]
         pieces.append((piece, obj, range_node, opacity))
 
+    growers = setup_growth(scene, pkg, empties, pieces)
+
     swarms = []
     for item in pkg.get("particles", []):
         with np.load(package_dir / item["file"]) as data:
@@ -711,6 +741,14 @@ def main():
                     lo, hi = lo - 1.0, lo + 1.0
                 range_node.inputs["From Min"].default_value = lo
                 range_node.inputs["From Max"].default_value = hi
+        for object_id, (sphere, mods) in growers.items():
+            radius = states[object_id].get("grow")
+            for piece_obj, mod in mods:
+                mod.show_render = radius is not None
+                if radius is not None and radius <= 1e-6:
+                    piece_obj.hide_render = True
+            if radius is not None and radius > 1e-6:
+                sphere.scale = (radius, radius, radius)
         for item, obj, frames, template in swarms:
             verts = (frames[index][:, None, :] + template[None, :, :]).reshape(-1)
             obj.data.vertices.foreach_set("co", np.ascontiguousarray(verts, dtype=np.float32))

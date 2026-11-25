@@ -121,19 +121,20 @@ def _rotate_grid(values: np.ndarray, matrix: np.ndarray) -> np.ndarray:
 
 def test_helicoid_is_chiral_only_with_twist():
     """모양 정의(격자 위 부호 거리)로 정확히 확인: 24 회전 모두에 대해 자기 자신과 같고(432),
-    비틀림이나 기울기가 있으면 거울상이 어떤 회전으로도 겹치지 않는다(카이랄). 둘 다 0 이면 겹친다."""
+    바람개비 비킴 · 휨 · 기울기 중 하나라도 있으면 거울상이 어떤 회전으로도 겹치지 않는다(카이랄). 모두 0 이면 겹친다."""
     rotations = cube_rotations()
     assert len(rotations) == 24
-    for twist, tilt, chiral in ((60.0, 30.0, True), (0.0, 30.0, True), (60.0, 0.0, True), (0.0, 0.0, False)):
-        c = s.Helicoid(twist=twist, tilt=tilt, gap_width=20, gap_depth=30, edge=150)
+    cases = ((0.0, 0.0, 0.14, True), (60.0, 30.0, 0.0, True), (0.0, 30.0, 0.0, True), (60.0, 0.0, 0.0, True), (0.0, 0.0, 0.0, False))
+    for twist, tilt, offset, chiral in cases:
+        c = s.Helicoid(twist=twist, tilt=tilt, offset=offset, gap_width=20, gap_depth=30, edge=150)
         values, _ = b.helicoid_sdf(c, 40)
         tol = 1e-9 * c.edge
         assert all(np.allclose(_rotate_grid(values, r.astype(int)), values, atol=tol) for r in rotations)
         mirror = values[:, :, ::-1]
         matches = [np.allclose(_rotate_grid(mirror, r.astype(int)), values, atol=tol) for r in rotations]
-        assert any(matches) is not chiral, (twist, tilt)
-    assert "chiral_no_twist" in codes(b.build(s.Helicoid(twist=0, tilt=0, resolution=24)))
-    assert "chiral_no_twist" not in codes(b.build(s.Helicoid(twist=0, tilt=30, resolution=24)))
+        assert any(matches) is not chiral, (twist, tilt, offset)
+    assert "chiral_no_twist" in codes(b.build(s.Helicoid(twist=0, tilt=0, offset=0, resolution=24)))
+    assert "chiral_no_twist" not in codes(b.build(s.Helicoid(twist=0, tilt=0, resolution=24)))
 
 
 def test_helicoid_gaps_cut_through_edges():
