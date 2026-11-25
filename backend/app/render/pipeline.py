@@ -1,5 +1,6 @@
 """렌더 작업 세 단계: 꾸러미 → Blender 렌더 → 영상 · 묶음 만들기."""
 
+import json
 import queue
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ from pathlib import Path
 from app.datasets.issues import DataError
 from app.db import Database, utcnow
 from app.jobs.runner import Hooks, JobCancelled, Step
-from app.render import blender_lib, package
+from app.render import blender_lib, captions, package
 from app.render.models import Render
 
 SCRIPT = Path(__file__).with_name("blender_script.py")
@@ -113,13 +114,15 @@ def step_render(state: dict) -> None:
         raise DataError("render_frames_missing", written=len(written), expected=expected)
 
 
-WORKER_FILES = ("blender_script.py", "blender_lib.py", "svs_worker.py")
+WORKER_FILES = ("blender_script.py", "blender_lib.py", "svs_worker.py", "captions.py")
 WORKER_README = """SVS cloud render package
 
 1. Copy this zip to the GPU server (Blender 4.5 LTS installed, Python 3.10+).
 2. Run:
    python svs_cloud/svs_worker.py cloud_package.zip --blender /path/to/blender --device optix --out frames
    (split long renders: --start 0 --end 239, then --start 240 --end 479 ...)
+   Captions are drawn on the frames after rendering when Pillow is installed (pip install pillow);
+   otherwise the report says so and the frames have no captions.
 3. Bring back the frames folder and frames/worker_report.json.
 
 The package holds meshes, colours, camera and lights only (no papers, no source data files).
@@ -150,6 +153,11 @@ def step_encode(state: dict) -> None:
     """3 결과: MP4(ffmpeg H.264) · 이미지 묶음(zip) · 한 장."""
     settings = state["settings"]
     frames_dir = state["dir"] / "frames"
+    package_json = state["dir"] / "package" / "package.json"
+    if package_json.is_file():
+        planned = json.loads(package_json.read_text(encoding="utf-8"))["frames"]
+        if any(f.get("captions") for f in planned):
+            state["report"]["captions_burned"] = captions.burn_frames(frames_dir, planned)
     frames = sorted(frames_dir.glob("frame_*.*"))
     outputs = []
     if settings["still"]:

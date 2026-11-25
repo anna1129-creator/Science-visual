@@ -55,6 +55,7 @@ export function emptyAnimation(): Animation {
     tracks: [],
     data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
     particles: [],
+    captions: [],
   };
 }
 

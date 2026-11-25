@@ -24,10 +24,13 @@ from pathlib import Path, PurePosixPath
 HERE = Path(__file__).resolve().parent
 
 try:  # 서버 안에서(패키지로) 읽을 때
-    from app.render import blender_lib
+    from app.render import blender_lib, captions
 except ImportError:  # 클라우드 서버에서 혼자 실행할 때: 같은 폴더의 파일
     sys.path.append(str(HERE))
     import blender_lib  # noqa: E402
+    import captions  # noqa: E402
+
+CAPTIONED = "captioned.json"
 
 DEVICE_EXIT = 3
 TAIL = 40
@@ -194,6 +197,7 @@ def run(package: Path, blender: list[str], out: Path, start: int | None, end: in
     devices = [a["device"] for a in report["attempts"] if a["device"]]
     peaks = [a["peak_memory_mb"] for a in report["attempts"] if a["peak_memory_mb"] is not None]
     missing = missing_frames(out, total, start, end)
+    report["captions"] = burn_captions(out, pkg["frames"])
     report.update(
         finished_at=now(),
         device=devices[-1] if devices else None,
@@ -204,6 +208,29 @@ def run(package: Path, blender: list[str], out: Path, start: int | None, end: in
         status="completed" if not missing and "error" not in report else "failed",
     )
     return report
+
+
+def burn_captions(out: Path, frames: list[dict]) -> dict | None:
+    """다 그린 프레임에 자막 얹기. 이미 얹은 번호는 captioned.json 에 적어 두어 다시 돌려도 두 번 얹지 않는다."""
+    wanted = [i for i, f in enumerate(frames) if f.get("captions")]
+    if not wanted:
+        return None
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        return {"status": "skipped", "reason": "Pillow is not installed (pip install pillow)"}
+    marker = out / CAPTIONED
+    done = set(json.loads(marker.read_text(encoding="utf-8"))) if marker.is_file() else set()
+    burned = 0
+    for index in wanted:
+        if index in done or not blender_lib.frame_done(out, index):
+            continue
+        for path in out.glob(blender_lib.FRAME_PATTERN.format(index=index) + ".*"):
+            captions.burn(path, frames[index]["captions"])
+        done.add(index)
+        burned += 1
+        marker.write_text(json.dumps(sorted(done)), encoding="utf-8")
+    return {"status": "ok", "burned": burned, "font": captions.font_report()}
 
 
 def safe_extract_folder(folder: Path) -> Path:

@@ -22,6 +22,7 @@ import { addObject, usesDataset } from "./state/sceneOps";
 import { useEditor } from "./state/store";
 import { useAutosave } from "./state/useAutosave";
 import { useProjectData } from "./state/useProjectData";
+import { CaptionOverlay } from "./animation/CaptionsSection";
 import { VersionPanel } from "./versions/VersionPanel";
 import { ColorBar } from "./viewport/ColorBar";
 import { Viewport } from "./viewport/Viewport";
@@ -185,6 +186,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <Viewport datasets={data.datasets} series={data.series} />
           <ColorBar scene={shown.scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={shown.scene} datasets={data.datasets} />
+          {shown.animated ? <CaptionOverlay captions={shown.scene.animation.captions} time={timeline.time} /> : null}
           {shown.animated ? (
             <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded border border-accent bg-panel/95 px-3 py-1 text-[12px]">
               <span className="num text-accent">{t("timeline.previewing", { time: timeline.time.toFixed(3) })}</span>

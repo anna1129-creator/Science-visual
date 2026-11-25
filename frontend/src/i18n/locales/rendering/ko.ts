@@ -23,4 +23,5 @@ export const renderingKo: Record<keyof typeof renderingEn, string> = {
   "render.lookCinematic": "영화 같은 연출 (조명 · 피사계 심도 · 안개)",
   "render.lookNote": "영화 같은 연출은 어두운 그라데이션 배경, 스튜디오 반사, 따뜻한 주광과 푸른 윤곽광, 광택 바닥, 초점 밖 빛 알갱이, 안개, 빛 번짐, 주변 어둡게를 더해요. 이것들은 장식이고 렌더 보고서에 적혀요. 구조 · 크기 · 금속 광학 상수는 바뀌지 않아요. 데이터 색 지도가 있는 장면에서는 쓸 수 없어요.",
   "issue.render_look_data_colors": "영화 같은 연출은 색을 바꾸기 때문에 데이터 색 지도와 함께 쓸 수 없어요. 이 장면은 '과학 그대로'로 렌더해 주세요.",
+  "render.captions": "자막 넣기",
 };

@@ -43,6 +43,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
     device: "auto",
     target: "local",
     look: "scientific",
+    captions: true,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -190,6 +191,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             }}
           />
         ) : null}
+        {anim.captions?.length ? <Toggle label={t("render.captions")} checked={settings.captions} onChange={(captions) => set({ captions })} /> : null}
         <Toggle label={t("render.transparent")} checked={settings.transparent} disabled={settings.output === "mp4"} onChange={(transparent) => set({ transparent })} />
         <p className="text-[11px] text-muted">
           {settings.still

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Animation, Dataset, ObjectTrack, SceneObject, Series } from "@/lib/api/types";
 import { emptyAnimation, emptyScene, geometryObject } from "../state/defaults";
-import { cameraAt, dataStep, ease, evaluateScene, frameTimes, objectAt, pruneAnimation, rangeAt, snapTime } from "./evaluate";
+import { cameraAt, captionsAt, dataStep, ease, evaluateScene, frameTimes, objectAt, pruneAnimation, rangeAt, snapTime } from "./evaluate";
 import { addCameraKey, addObjectKey, addRangeKey, lastKeyTime, objectKey, removeCameraKey, removeObjectKey, removeRangeKey, setParticles, stepCounts } from "./keys";
 import { chains, positionsAt } from "./particles";
 
@@ -164,5 +164,20 @@ describe("series objects switch files with the data step", () => {
     const scene = { ...emptyScene(), objects: [obj], animation: { ...emptyAnimation(), data_time: { enabled: true, steps_per_second: 1, start_step: 0, loop: false } } };
     const at = evaluateScene(scene, 2.5, { s: 3 }, { s: [10, 11, 12] });
     expect(at.objects[0].data).toMatchObject({ time_index: 2, dataset_id: 12 });
+  });
+});
+
+describe("captions (same values as the server tests)", () => {
+  const list = [
+    { start: 1, end: 3, title: "A", subtitle: "", place: "lower_left" as const },
+    { start: 2, end: 2.2, title: "short", subtitle: "", place: "lower_left" as const },
+  ];
+  it("fades in and out over 0.4 s, half the length when short", () => {
+    expect(captionsAt(list, 0.99)).toEqual([]);
+    expect(captionsAt(list, 1)[0].alpha).toBe(0);
+    expect(captionsAt(list, 1.2)[0].alpha).toBeCloseTo(0.5);
+    expect(captionsAt(list, 2)[0].alpha).toBe(1);
+    expect(captionsAt(list, 3)).toEqual([]);
+    expect(captionsAt(list, 2.1).find((c) => c.title === "short")!.alpha).toBeCloseTo(1);
   });
 });

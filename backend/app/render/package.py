@@ -15,7 +15,7 @@ from app.chiral import builders as chiral_builders
 from app.chiral import optics
 from app.chiral.router import BuildIn as ChiralBuild
 from app.datasets.issues import DataError
-from app.render import colors, geometry, particles, timeline
+from app.render import captions, colors, geometry, particles, timeline
 
 PARTICLE_PIXELS = 3.0
 BOND_RADIUS = 0.08
@@ -175,6 +175,13 @@ def _solid(obj: dict) -> dict:
     return {"kind": "solid", "color": _rgb(m["base_color"]), "roughness": m["roughness"], "metalness": m["metalness"]}
 
 
+def _metal(b: "Builder", obj: dict, metal: str) -> dict:
+    """측정 굴절률(n, k)로 물리 도체 재질. 쓴 금속과 출처는 보고서에."""
+    c = optics.conductor(metal)
+    b.materials[metal] = {k: c[k] for k in ("metal", "wavelengths_nm", "n", "k", "reflectance", "source")}
+    return {**_solid(obj), "kind": "metal", "metal": metal, "n": c["n"], "k": c["k"], "source": c["source"]}
+
+
 def _mapped(obj: dict, binding: dict) -> dict:
     m = obj["material"]
     return {
@@ -281,9 +288,7 @@ def _chiral(b: Builder, obj: dict) -> None:
         spec = chiral_builders.ROLES[role]
         opacity = spec["opacity"]
         if role == "main" and metal in optics.FILES:
-            c = optics.conductor(metal)
-            material = {**_solid(obj), "kind": "metal", "metal": metal, "n": c["n"], "k": c["k"], "source": c["source"]}
-            b.materials[metal] = {k: c[k] for k in ("metal", "wavelengths_nm", "n", "k", "reflectance", "source")}
+            material = _metal(b, obj, metal)
         elif role == "glass":
             material = {"kind": "glass", "color": _rgb(spec["color"]), "ior": chiral_builders.SILICA_IOR, "roughness": 0.03}
             opacity = 1.0
@@ -308,7 +313,8 @@ def _shape(b: Builder, obj: dict) -> None:
         else geometry.plane(shape["size"]) if kind == "plane"
         else geometry.ellipsoid(shape["size"])
     )
-    b.add(obj["id"], None, mesh, [0.0, 0.0, 0.0], _solid(obj))
+    measured = obj["material"].get("measured_metal")
+    b.add(obj["id"], None, mesh, [0.0, 0.0, 0.0], _metal(b, obj, measured) if measured else _solid(obj))
 
 
 def _camera_scale(camera: dict, height: int) -> float:
@@ -398,10 +404,13 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         b.warn("render_section_ignored")
 
     frames = [_frame(scene, anim, t, objects, steps, ranges) for t in times]
+    caption_list = anim.get("captions", []) if settings.get("captions", True) else []
+    for f in frames:
+        f["captions"] = captions.active(caption_list, f["time"])
     look = settings.get("look", "scientific")
     if look == "cinematic" and any(p["material"]["kind"] == "map" for p in b.pieces):
         raise DataError("render_look_data_colors")
-    bounds = _scene_bounds(b.local_bounds, frames[0]["objects"])
+    bounds = _scene_bounds(b.local_bounds, [f["objects"] for f in frames])
     package = {
         "version": 1,
         "settings": {**settings, "width": width, "height": height, "fps": fps, "frames": len(times)},
@@ -431,6 +440,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "length_unit": _length_unit(plan, scene),
         "warnings": b.warnings,
         "materials": list(b.materials.values()),
+        "captions": {"count": len(caption_list), "font": captions.font_report()} if caption_list else None,
         "look": {"name": look, "decorative": CINEMATIC_DECOR if look == "cinematic" else [],
                  "view_transform": "AgX" if look == "cinematic" else "Standard"},
     }
@@ -440,17 +450,25 @@ CINEMATIC_DECOR = ["background gradient", "glossy floor", "out-of-focus light do
                    "depth of field"]
 
 
-def _scene_bounds(local: dict[str, list[np.ndarray]], states: dict) -> dict | None:
-    """첫 프레임 물체 위치 · 크기로 장면 범위(가운데 · 반지름). 조명 · 카메라 초점 · 바닥 높이에 쓴다(회전은 반지름으로 덮음)."""
+def _scene_bounds(local: dict[str, list[np.ndarray]], frames: list[dict]) -> dict | None:
+    """모든 프레임에서 보이는 물체 위치 · 크기를 합친 장면 범위(가운데 · 반지름). 조명 · 바닥 높이에 쓴다(회전은 반지름으로 덮음).
+
+    과정 애니메이션처럼 나중에 나타나는 물체도 조명 · 바닥 안에 들어오게 첫 프레임만 보지 않는다. 같은 자리는 한 번만 센다.
+    """
+    seen = set()
     centers, radii = [], []
-    for object_id, (lo, hi) in local.items():
-        state = states.get(object_id)
-        if state is None or not state.get("visible", True):
-            continue
-        scale = np.abs(np.asarray(state["scale"], np.float64))
-        center = np.asarray(state["position"], np.float64) + (lo + hi) / 2 * scale
-        centers.append(center)
-        radii.append(float(np.linalg.norm((hi - lo) / 2 * scale)))
+    for states in frames:
+        for object_id, (lo, hi) in local.items():
+            state = states.get(object_id)
+            if state is None or not state.get("visible", True) or state.get("opacity", 1.0) <= 0:
+                continue
+            key = (object_id, *np.round(state["position"], 3), *np.round(state["scale"], 3))
+            if key in seen:
+                continue
+            seen.add(key)
+            scale = np.abs(np.asarray(state["scale"], np.float64))
+            centers.append(np.asarray(state["position"], np.float64) + (lo + hi) / 2 * scale)
+            radii.append(float(np.linalg.norm((hi - lo) / 2 * scale)))
     if not centers:
         return None
     centers = np.asarray(centers)

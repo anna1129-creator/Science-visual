@@ -343,6 +343,7 @@ def area_light(scene, name, color, energy, size, location, target):
     scene.collection.objects.link(obj)
     obj.location = location
     obj.rotation_euler = (Vector(target) - Vector(location)).to_track_quat("-Z", "Y").to_euler()
+    obj.visible_camera = False
     return obj
 
 
@@ -356,6 +357,11 @@ def setup_cinematic(scene, pkg, camera):
     cam0 = pkg["frames"][0]["camera"]
     view = (Vector(cam0["position"]) - c)
     view = view.normalized() if view.length > 0 else Vector((0.0, 0.0, 1.0))
+    # 연출 조명 · 반사판은 과학 물체만 비춘다(빛 연결). 바닥에 조명 원판이 비쳐 화면 양옆에 큰 하얀 덩어리가 생겼다.
+    receivers = bpy.data.collections.new("svs_receivers")
+    for item in list(scene.objects):
+        if item.type == "MESH":
+            receivers.objects.link(item)
     side = view.cross(up).normalized() if view.cross(up).length > 1e-9 else Vector((1.0, 0.0, 0.0))
 
     # 세계: 카메라에는 그라데이션, 반사 · 조명에는 Blender 내장 스튜디오 HDRI
@@ -404,11 +410,14 @@ def setup_cinematic(scene, pkg, camera):
     # 조명: 넓은 따뜻한 주광, 뒤쪽 양옆 푸른 윤곽광 2개, 약한 보조광. 세기는 거리 제곱에 맞춤.
     d = 4 * r
     k = d * d
-    area_light(scene, "svs_key", CINE_KEY, 14.0 * k, 1.6 * r, c + (view * 0.7 - side * 0.8 + up * 1.0).normalized() * d, c)
-    area_light(scene, "svs_top", "#ffffff", 6.0 * k, 2.5 * r, c + (up * 1.0 + view * 0.2).normalized() * d, c)
-    area_light(scene, "svs_rim_l", CINE_RIM, 60.0 * k, 0.9 * r, c + (-view * 1.0 - side * 0.8 + up * 0.45).normalized() * d, c)
-    area_light(scene, "svs_rim_r", CINE_RIM, 50.0 * k, 0.9 * r, c + (-view * 1.0 + side * 0.9 + up * 0.25).normalized() * d, c)
-    area_light(scene, "svs_fill", "#7fa6ff", 1.5 * k, 3.0 * r, c + (view * 0.9 + side * 0.8 - up * 0.1).normalized() * d, c)
+    for light in (
+        area_light(scene, "svs_key", CINE_KEY, 14.0 * k, 1.6 * r, c + (view * 0.7 - side * 0.8 + up * 1.0).normalized() * d, c),
+        area_light(scene, "svs_top", "#ffffff", 6.0 * k, 2.5 * r, c + (up * 1.0 + view * 0.2).normalized() * d, c),
+        area_light(scene, "svs_rim_l", CINE_RIM, 60.0 * k, 0.9 * r, c + (-view * 1.0 - side * 0.8 + up * 0.45).normalized() * d, c),
+        area_light(scene, "svs_rim_r", CINE_RIM, 50.0 * k, 0.9 * r, c + (-view * 1.0 + side * 0.9 + up * 0.25).normalized() * d, c),
+        area_light(scene, "svs_fill", "#7fa6ff", 1.5 * k, 3.0 * r, c + (view * 0.9 + side * 0.8 - up * 0.1).normalized() * d, c),
+    ):
+        light.light_linking.receiver_collection = receivers
 
     # 반사판(카메라에는 안 보임): 금속 면이 비출 넓고 부드러운 빛 — 제품 촬영과 같은 방식
     cam_dir = (Vector(cam0["position"]) - c).normalized()
@@ -437,10 +446,11 @@ def setup_cinematic(scene, pkg, camera):
         scene.collection.objects.link(card)
         card.visible_camera = False
         card.visible_shadow = False
+        card.light_linking.receiver_collection = receivers
 
     # 광택 바닥(위쪽 축 기준 장면 아래)
-    floor_h = min(Vector(bounds["min"]).dot(up), c.dot(up) - r) - 0.04 * r
-    size = 60 * r
+    floor_h = Vector(bounds["min"]).dot(up) - 0.04 * r  # 물체마다 반지름으로 잡은 최저점(회전해도 안 뚫음)
+    size = 10 * r
     verts = []
     a1 = side * size
     a2 = up.cross(side).normalized() * size  # 바닥은 위쪽 축에 수직(옆 방향 × 앞뒤 방향)
@@ -450,10 +460,29 @@ def setup_cinematic(scene, pkg, camera):
     floor_mesh = make_mesh("svs_floor", np.asarray([list(v) for v in verts]), np.asarray([[0, 1, 2], [0, 2, 3]]))
     floor_mat = bpy.data.materials.new("svs_floor_mat")
     floor_mat.use_nodes = True
-    p = floor_mat.node_tree.nodes["Principled BSDF"]
+    ftree = floor_mat.node_tree
+    p = ftree.nodes["Principled BSDF"]
     p.inputs["Base Color"].default_value = (*srgb_to_linear(hex_rgb("#05080e")).tolist(), 1.0)
     p.inputs["Roughness"].default_value = 0.18
     p.inputs["Specular IOR Level"].default_value = 0.6
+    fout = ftree.nodes["Material Output"]
+    geo = ftree.nodes.new("ShaderNodeNewGeometry")
+    dist = ftree.nodes.new("ShaderNodeVectorMath")
+    dist.operation = "DISTANCE"
+    dist.inputs[1].default_value = list(base)
+    ftree.links.new(geo.outputs["Position"], dist.inputs[0])
+    fade = ftree.nodes.new("ShaderNodeMapRange")
+    fade.inputs["From Min"].default_value = 2.5 * r
+    fade.inputs["From Max"].default_value = 9.0 * r
+    fade.inputs["To Min"].default_value = 1.0
+    fade.inputs["To Max"].default_value = 0.0
+    ftree.links.new(dist.outputs["Value"], fade.inputs["Value"])
+    clear = ftree.nodes.new("ShaderNodeBsdfTransparent")
+    fmix = ftree.nodes.new("ShaderNodeMixShader")
+    ftree.links.new(fade.outputs["Result"], fmix.inputs[0])
+    ftree.links.new(clear.outputs[0], fmix.inputs[1])
+    ftree.links.new(p.outputs[0], fmix.inputs[2])
+    ftree.links.new(fmix.outputs[0], fout.inputs["Surface"])
     floor_mesh.materials.append(floor_mat)
     floor = bpy.data.objects.new("svs_floor", floor_mesh)
     scene.collection.objects.link(floor)

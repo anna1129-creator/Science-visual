@@ -31,6 +31,7 @@ class RenderSettings(Strict):
     device: Literal["auto", "cpu", "cuda", "optix"] = "auto"
     target: Literal["local", "cloud_package"] = "local"
     look: Literal["scientific", "cinematic"] = "scientific"
+    captions: bool = True
 
     @model_validator(mode="after")
     def _check(self):

@@ -1,0 +1,109 @@
+"""자막 · 제목: 장면 검사, 시각별 불투명도, 그림에 얹기, 클라우드 작업에서 두 번 얹지 않기, 과정 애니메이션 장면 범위."""
+
+import dataclasses
+import json
+
+import numpy as np
+import pytest
+from helpers import make_project
+from PIL import Image
+
+from app.projects.scene import Scene
+from app.render import captions, package, svs_worker
+
+CAMERA = {"position": [0, 60, 600], "target": [0, 0, 0], "fov": 35}
+
+
+def _scene(captions_list, duration=10.0):
+    return {"objects": [], "animation": {"duration": duration, "captions": captions_list}}
+
+
+def test_caption_schema():
+    ok = Scene.model_validate(_scene([{"start": 1, "end": 3, "title": "Au etching"}]))
+    assert ok.animation.captions[0].place == "lower_left" and ok.animation.captions[0].subtitle == ""
+    for bad in ({"start": 3, "end": 3, "title": "x"}, {"start": 1, "end": 2, "title": ""}, {"start": 12, "end": 13, "title": "late"}):
+        with pytest.raises(ValueError):
+            Scene.model_validate(_scene([bad]))
+
+
+def test_fade_in_and_out():
+    c = [{"start": 1.0, "end": 3.0, "title": "A"}, {"start": 2.0, "end": 2.2, "title": "short"}]
+    assert captions.active(c, 0.99) == []
+    assert captions.active(c, 1.0)[0]["alpha"] == 0
+    assert captions.active(c, 1.2)[0]["alpha"] == pytest.approx(0.5)
+    assert captions.active(c, 2.0)[0]["alpha"] == 1
+    assert captions.active(c, 3.0) == []
+    short = [x for x in captions.active(c, 2.1) if x["title"] == "short"][0]
+    assert short["alpha"] == pytest.approx(1.0)  # 짧은 자막은 길이의 반 동안 나타남
+
+
+def test_burn_draws_text_and_keeps_size(tmp_path):
+    path = tmp_path / "frame_00000.png"
+    Image.new("RGB", (320, 180), (5, 8, 14)).save(path)
+    captions.burn(path, [{"title": "Au 에칭", "subtitle": "희석 왕수 30분", "place": "lower_left", "alpha": 1.0}])
+    after = np.asarray(Image.open(path).convert("RGB"), np.float64)
+    assert after.shape == (180, 320, 3)
+    assert after[90:, :160].max() > 150  # 왼쪽 아래에 밝은 글자
+    assert after[:60, 200:].max() < 20  # 다른 곳은 그대로
+
+
+def test_burn_keeps_transparency(tmp_path):
+    path = tmp_path / "frame_00000.png"
+    Image.new("RGBA", (200, 120), (0, 0, 0, 0)).save(path)
+    captions.burn(path, [{"title": "T", "subtitle": "", "place": "upper_left", "alpha": 1.0}])
+    out = Image.open(path)
+    assert out.mode == "RGBA"
+    alpha = np.asarray(out)[..., 3]
+    assert alpha.max() > 0 and alpha[-10:, -10:].max() == 0
+
+
+def test_worker_does_not_burn_twice(tmp_path):
+    frames = [{"captions": [{"title": "A", "subtitle": "", "place": "lower_left", "alpha": 1.0}]}, {"captions": []}]
+    Image.new("RGB", (160, 90), (0, 0, 0)).save(tmp_path / "frame_00000.png")
+    Image.new("RGB", (160, 90), (0, 0, 0)).save(tmp_path / "frame_00001.png")
+    first = svs_worker.burn_captions(tmp_path, frames)
+    once = np.asarray(Image.open(tmp_path / "frame_00000.png")).copy()
+    second = svs_worker.burn_captions(tmp_path, frames)
+    assert first["burned"] == 1 and second["burned"] == 0
+    assert np.array_equal(once, np.asarray(Image.open(tmp_path / "frame_00000.png")))
+    assert json.loads((tmp_path / svs_worker.CAPTIONED).read_text()) == [0]
+    assert np.asarray(Image.open(tmp_path / "frame_00001.png")).max() == 0
+
+
+def test_scene_bounds_cover_objects_that_appear_later():
+    local = {"a": (np.array([-1.0, -1, -1]), np.array([1.0, 1, 1])), "b": (np.array([-1.0, -1, -1]), np.array([1.0, 1, 1]))}
+    hidden_b = {"a": {"position": [0, 0, 0], "scale": [1, 1, 1], "visible": True}, "b": {"position": [10, 0, 0], "scale": [1, 1, 1], "visible": False}}
+    shown_b = {**hidden_b, "b": {**hidden_b["b"], "visible": True}}
+    first_only = package._scene_bounds(local, [hidden_b])
+    whole = package._scene_bounds(local, [hidden_b, shown_b])
+    assert first_only["max"][0] < 3 and whole["max"][0] > 10
+
+
+@pytest.mark.asyncio
+async def test_package_frames_carry_captions(client, app, tmp_path):
+    import zipfile
+
+    app.state.settings = dataclasses.replace(app.state.settings, blender_path=None)
+    project = await make_project(client, "Captions")
+    box = {"id": "b", "name": "b", "type": "geometry", "shape": {"kind": "box", "size": [1, 1, 1]}}
+    scene = {"objects": [box], "camera": CAMERA,
+             "animation": {"duration": 2.0, "fps": 4, "captions": [{"start": 0.5, "end": 1.5, "title": "Step 1", "subtitle": "src"}]}}
+    current = (await client.get(f"/projects/{project['id']}")).json()
+    res = await client.put(f"/projects/{project['id']}/scene", json={"scene": scene, "base_revision": current["scene_revision"]})
+    assert res.status_code == 200, res.text
+    for on in (True, False):
+        res = await client.post(f"/projects/{project['id']}/renders", json={"settings": {"target": "cloud_package", "output": "png", "captions": on}})
+        await app.state.runner.drain()
+        render = (await client.get(f"/renders/{res.json()['render']['id']}")).json()
+        assert render["status"] == "ready", render
+        archive = tmp_path / f"p{on}.zip"
+        archive.write_bytes((await client.get(f"/renders/{render['id']}/files/cloud_package.zip")).content)
+        zf = zipfile.ZipFile(archive)
+        pkg = json.loads(zf.read("svs_cloud/package/package.json"))
+        shown = [bool(f["captions"]) for f in pkg["frames"]]
+        if on:
+            assert shown == [False, False, True, True, True, True, False, False]
+            assert render["report"]["captions"]["count"] == 1
+            assert "svs_cloud/captions.py" in zf.namelist()
+        else:
+            assert not any(shown) and render["report"]["captions"] is None

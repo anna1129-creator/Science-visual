@@ -26,7 +26,7 @@ ROLES: dict[str, dict] = {
     "probe": {"color": "#8d949e", "opacity": 1.0},
     "axis": {"color": "#8892a0", "opacity": 0.9},
     "spin": {"color": "#5ac8fa", "opacity": 1.0},
-    "glass": {"color": "#bfe3ff", "opacity": 0.28},
+    "glass": {"color": "#eef6ff", "opacity": 0.28},
 }
 SILICA_IOR = 1.45  # 비정질 실리카(가시광) 굴절률
 
@@ -330,7 +330,8 @@ def helicoid(c: s.Helicoid) -> Built:
         "signed distance field on a cubic grid: rounded cube minus 4 grooves per face "
         "(centre line angle = k·90° + twist·(ρ−0.15)/0.85 for ρ = 0.15…reach, rotated by −tilt·depth/a with depth), "
         "faces placed by proper rotations only (point group O); surface by VTK flying edges + Taubin smoothing; "
-        "silica shell (if set) = level set at +thickness of the same field (fills the gaps), glass IOR 1.45"
+        "silica shell (if set) = level set at +thickness of the same field (fills the gaps), glass IOR 1.45; "
+        "hollow core = shell outer surface + particle surface with reversed normals (the mould after metal etching)"
     ))
     import pyvista as pv
 
@@ -354,7 +355,11 @@ def helicoid(c: s.Helicoid) -> Built:
         faces = faces[:, ::-1].copy()
         volume = -volume
     area = float(np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=1).sum() / 2)
-    b.add("main", (verts, faces))
+    hollow = c.core == "hollow" and c.shell_thickness > 0
+    if c.core == "hollow" and not hollow:
+        b.issue("error", "chiral_hollow_needs_shell")
+    if not hollow:
+        b.add("main", (verts, faces))
     if c.shell_thickness > 0:
         shell = grid.contour([c.shell_thickness], scalars="sdf", method="flying_edges").triangulate().clean()
         shell = shell.smooth_taubin(n_iter=30, pass_band=0.05)
@@ -363,6 +368,9 @@ def helicoid(c: s.Helicoid) -> Built:
         s0, s1, s2 = sv[sf[:, 0]], sv[sf[:, 1]], sv[sf[:, 2]]
         if np.einsum("ij,ij->i", s0, np.cross(s1, s2)).sum() < 0:
             sf = sf[:, ::-1].copy()
+        if hollow:
+            sf = np.concatenate([sf, faces[:, ::-1] + len(sv)])
+            sv = np.concatenate([sv, verts])
         b.add("glass", (sv, sf))
         b.value("shell_outer_size", float(sv.max(axis=0)[0] - sv.min(axis=0)[0]), "nm")
     b.value("volume", volume, "nm³")

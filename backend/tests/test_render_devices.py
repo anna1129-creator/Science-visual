@@ -185,7 +185,7 @@ async def test_cloud_package_without_blender(client, app, tmp_path):
     assert any(n.endswith(".npz") for n in names)
     pkg = json.loads(zipfile.ZipFile(io.BytesIO(res.content)).read("svs_cloud/package/package.json"))
     assert (pkg["settings"]["width"], pkg["settings"]["height"], pkg["settings"]["device"]) == (3840, 2160, "optix")
-    assert render["report"]["cloud"]["files"] == ["blender_script.py", "blender_lib.py", "svs_worker.py"]
+    assert render["report"]["cloud"]["files"] == ["blender_script.py", "blender_lib.py", "svs_worker.py", "captions.py"]
     # 이 컴퓨터에서 그리기는 여전히 Blender 가 필요하다
     local = await client.post(f"/projects/{project['id']}/renders", json={"settings": {}})
     assert local.status_code == 503

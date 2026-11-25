@@ -23,4 +23,5 @@ export const renderingZh: Record<keyof typeof renderingEn, string> = {
   "render.lookCinematic": "电影风格（灯光 · 景深 · 雾）",
   "render.lookNote": "电影风格会加入深色渐变背景、工作室反射、暖色主光和蓝色轮廓光、光泽地面、失焦光点、雾、泛光和暗角。这些属于装饰，会写入渲染报告。结构、尺寸和金属光学常数不变。含数据色图的场景不能使用。",
   "issue.render_look_data_colors": "电影风格会改变颜色，不能与数据色图一起使用。请用“科学原样”渲染此场景。",
+  "render.captions": "加入字幕",
 };

@@ -59,6 +59,7 @@ describe("ids and defaults", () => {
         tracks: [],
         data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
         particles: [],
+        captions: [],
       },
       publication: { venue: null, custom: null, approvals: [] },
     });

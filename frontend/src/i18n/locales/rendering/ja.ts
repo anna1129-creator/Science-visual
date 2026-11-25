@@ -23,4 +23,5 @@ export const renderingJa: Record<keyof typeof renderingEn, string> = {
   "render.lookCinematic": "映画風の演出（照明・被写界深度・もや）",
   "render.lookNote": "映画風の演出では、暗いグラデーション背景、スタジオの映り込み、暖色のキーライトと青いリムライト、光沢のある床、ピントの外れた光の粒、もや、光のにじみ、周辺減光を加えます。これらは装飾で、レンダリング報告に記録されます。構造・サイズ・金属の光学定数は変わりません。データのカラーマップがあるシーンでは使えません。",
   "issue.render_look_data_colors": "映画風の演出は色を変えるため、データのカラーマップとは使えません。このシーンは「科学そのまま」でレンダリングしてください。",
+  "render.captions": "字幕を入れる",
 };

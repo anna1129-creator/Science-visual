@@ -22,4 +22,5 @@ export const renderingEn = {
   "render.lookCinematic": "Cinematic (lighting, depth of field, haze)",
   "render.lookNote": "Cinematic adds a dark gradient background, studio reflections, warm key and blue rim lights, a glossy floor, out-of-focus light dots, haze, bloom and a vignette. These are decoration and are listed in the render report. Structures, sizes and metal optical constants are unchanged. Not available for scenes with data colour maps.",
   "issue.render_look_data_colors": "The cinematic look changes colours, so it cannot be used with data colour maps. Use the scientific look for this scene.",
+  "render.captions": "Draw captions",
 };

@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { Field, Select, TextInput, Toggle } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
-import type { SceneObject, ShapeKind, Vec3 } from "@/lib/api/types";
+import type { MeasuredMetal, SceneObject, ShapeKind, Vec3 } from "@/lib/api/types";
+import { METAL_LOOK } from "../chirality/structures/catalog";
 import { HelixFields } from "../chirality/HelixFields";
 import { HELIX_DEFAULTS } from "../state/defaults";
 import { NumberField } from "./NumberField";
@@ -130,6 +131,24 @@ export function AppearanceSection({ object, patch, isPoints, colorless = false }
         <>
           <NumberField label={t("inspector.roughness")} value={m.roughness} min={0} max={1} step={0.01} check={(v) => (v < 0 || v > 1 ? "inspector.invalidNumber" : null)} onCommit={(roughness) => patch({ material: { ...m, roughness } })} />
           <NumberField label={t("inspector.metalness")} value={m.metalness} min={0} max={1} step={0.01} check={(v) => (v < 0 || v > 1 ? "inspector.invalidNumber" : null)} onCommit={(metalness) => patch({ material: { ...m, metalness } })} />
+          {object.type === "geometry" && object.shape?.kind !== "chiral" ? (
+            <Field label={t("inspector.measuredMetal")} hint={t("inspector.measuredMetalHint")}>
+              <Select
+                value={m.measured_metal ?? ""}
+                onChange={(e) => {
+                  const metal = (e.target.value || null) as MeasuredMetal | null;
+                  patch({ material: metal ? { ...METAL_LOOK[metal], measured_metal: metal } : { ...m, measured_metal: null } });
+                }}
+              >
+                <option value="">{t("inspector.measuredMetalNone")}</option>
+                {(["Au", "Ag", "Pd", "Pt"] as const).map((metal) => (
+                  <option key={metal} value={metal}>
+                    {t(`chiral.choice.material.${metal}`)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
         </>
       )}
     </Section>

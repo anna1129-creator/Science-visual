@@ -97,7 +97,7 @@ export function applyPreset(preset: ChiralPreset): { chiral: ChiralStructure; so
 }
 
 /** 금속 화면 색 = 측정 n, k 의 수직 입사 반사율(서버 app/chiral/optics.py, 테스트로 같은지 확인). */
-const METAL_LOOK: Record<string, Material> = {
+export const METAL_LOOK: Record<string, Material> = {
   Au: { base_color: "#fae6ab", roughness: 0.28, metalness: 1 },
   Ag: { base_color: "#fefdfd", roughness: 0.25, metalness: 1 },
   Pd: { base_color: "#ddd9d3", roughness: 0.3, metalness: 1 },

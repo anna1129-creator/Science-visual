@@ -47,6 +47,7 @@ class Helicoid(Strict):
       (논문 그림의 '모서리마다 기울어진 틈').
     - tilt: 틈이 면 안쪽으로 들어갈수록 돌아가는 각(깊이 방향의 비틀림).
     - 여섯 면은 정육면체 회전으로만 옮겨 432(O) 점군을 가진다(거울 대칭 없음). 실제 입자의 고지수 면은 재현하지 않는다.
+    - core = hollow: 금속을 녹여 낸 실리카 주형(껍질 바깥면 + 입자 모양의 빈 속). 껍질 두께가 있어야 한다.
     """
 
     model: Literal["helicoid"] = "helicoid"
@@ -60,6 +61,7 @@ class Helicoid(Strict):
     reach: float = Field(1.3, ge=0.6, le=1.6, allow_inf_nan=False, json_schema_extra={"unit": "half_edge"})
     corner_radius: float = nm(18, 1000, allow_zero=True)
     shell_thickness: float = nm(0, 500, allow_zero=True)
+    core: Literal["filled", "hollow"] = "filled"
     resolution: int = Field(80, ge=24, le=160)
 
 

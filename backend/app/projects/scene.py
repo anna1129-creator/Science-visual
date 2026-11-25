@@ -34,11 +34,12 @@ class Transform(Strict):
 
 
 class Material(Strict):
-    """겉모습."""
+    """겉모습. measured_metal 이 있으면 렌더는 그 금속의 측정 굴절률(n, k)로 그린다(화면 색은 base_color)."""
 
     base_color: Color = "#9aa4b2"
     roughness: float = Field(0.6, ge=0, le=1)
     metalness: float = Field(0.0, ge=0, le=1)
+    measured_metal: Literal["Au", "Ag", "Pd", "Pt"] | None = None
 
 
 class Helix(Strict):
@@ -285,6 +286,26 @@ class Particles(Strict):
     size: float = Field(1.0, gt=0, le=100)
 
 
+class Caption(Strict):
+    """자막 · 제목(보기 설정): start ~ end 초 동안 그림 위에 글. 렌더 뒤에 얹고, 장면 구조는 바꾸지 않는다."""
+
+    start: Seconds
+    end: Seconds
+    title: str = Field(min_length=1, max_length=160)
+    subtitle: str = Field("", max_length=240)
+    place: Literal["lower_left", "lower_center", "upper_left"] = "lower_left"
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        """끝이 시작보다 뒤."""
+        if self.end <= self.start:
+            raise ValueError("caption end must be after start")
+        return self
+
+
+MAX_CAPTIONS = 200
+
+
 class Animation(Strict):
     """타임라인. 보간은 보기 설정(카메라 · 물체 · 색 범위)에만 쓰고 데이터 시각에는 쓰지 않는다."""
 
@@ -295,6 +316,7 @@ class Animation(Strict):
     tracks: list[ObjectTrack] = Field(default_factory=list, max_length=MAX_OBJECTS)
     data_time: DataTime = DataTime()
     particles: list[Particles] = Field(default_factory=list, max_length=50)
+    captions: list[Caption] = Field(default_factory=list, max_length=MAX_CAPTIONS)
 
     @model_validator(mode="after")
     def _within(self):
@@ -303,6 +325,8 @@ class Animation(Strict):
         keys = [*self.camera, *(k for t in self.tracks for k in (*t.transform, *t.color_range))]
         if any(k.time > self.duration for k in keys):
             raise ValueError("key time beyond duration")
+        if any(c.start >= self.duration for c in self.captions):
+            raise ValueError("caption starts after the end")
         ids = [t.object_id for t in self.tracks]
         if len(ids) != len(set(ids)):
             raise ValueError("one track per object")

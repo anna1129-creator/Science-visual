@@ -1,4 +1,4 @@
-import type { Animation, CameraKey, CameraState, DataTime, Interpolation, ObjectTrack, Scene, SceneObject, Vec3 } from "@/lib/api/types";
+import type { Animation, CameraKey, CameraState, Caption, DataTime, Interpolation, ObjectTrack, Scene, SceneObject, Vec3 } from "@/lib/api/types";
 
 /**
  * 타임라인 계산. 서버 backend/app/render/timeline.py 와 같은 규칙이고, 두 쪽 테스트가 같은 값을 확인한다.
@@ -138,4 +138,20 @@ export function pruneAnimation(scene: Scene): Scene {
   const particles = anim.particles.filter((p) => alive.has(p.object_id));
   if (tracks.length === anim.tracks.length && particles.length === anim.particles.length) return scene;
   return { ...scene, animation: { ...anim, tracks, particles } };
+}
+
+/** 자막이 나타나고 사라지는 시간(초). 서버 app/render/captions.py 의 FADE 와 같다. */
+export const CAPTION_FADE = 0.4;
+export const CAPTION_DEFAULT_LENGTH = 3;
+
+/** 시각 t 에 보이는 자막과 불투명도(서버 captions.active 와 같은 규칙). */
+export function captionsAt(captions: Caption[], t: number): (Caption & { index: number; alpha: number })[] {
+  const shown: (Caption & { index: number; alpha: number })[] = [];
+  captions.forEach((c, index) => {
+    if (!(c.start <= t && t < c.end)) return;
+    const fade = Math.min(CAPTION_FADE, (c.end - c.start) / 2);
+    const alpha = fade <= 0 ? 1 : Math.min(1, (t - c.start) / fade, (c.end - t) / fade);
+    shown.push({ ...c, index, alpha: Math.max(0, alpha) });
+  });
+  return shown;
 }

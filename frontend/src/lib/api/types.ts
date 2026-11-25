@@ -6,10 +6,14 @@ export interface Transform {
   scale: Vec3;
 }
 
+export type MeasuredMetal = "Au" | "Ag" | "Pd" | "Pt";
+
 export interface Material {
   base_color: string;
   roughness: number;
   metalness: number;
+  /** 렌더에서 이 금속의 측정 굴절률(n, k)로 그린다. 화면은 base_color. */
+  measured_metal?: MeasuredMetal | null;
 }
 
 export type ShapeKind = "box" | "sphere" | "plane" | "helix" | "chiral";
@@ -306,6 +310,17 @@ export interface ParticleSetting {
 
 export type Interpolation = "linear" | "smooth";
 
+export type CaptionPlace = "lower_left" | "lower_center" | "upper_left";
+
+/** 자막 · 제목(보기 설정). 렌더 뒤 그림 위에 얹는다. */
+export interface Caption {
+  start: number;
+  end: number;
+  title: string;
+  subtitle: string;
+  place: CaptionPlace;
+}
+
 export interface Animation {
   duration: number;
   fps: number;
@@ -314,6 +329,7 @@ export interface Animation {
   tracks: ObjectTrack[];
   data_time: DataTime;
   particles: ParticleSetting[];
+  captions?: Caption[];
 }
 
 export interface Scene {
@@ -425,6 +441,7 @@ export interface RenderSettings {
   device: "auto" | "cpu" | "cuda" | "optix";
   target: "local" | "cloud_package";
   look: "scientific" | "cinematic";
+  captions: boolean;
 }
 
 export interface RenderOutput {

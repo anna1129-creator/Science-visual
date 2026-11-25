@@ -124,3 +124,43 @@ async def test_real_cinematic_render(client, app):
     image = Image.open(BytesIO((await client.get(f"/renders/{render['id']}/files/image.png")).content)).convert("RGB")
     pixels = np.asarray(image, np.float64)
     assert pixels[..., 2].mean() > pixels[..., 0].mean()  # 푸른 배경 · 윤곽광
+
+
+def test_hollow_mould_is_shell_with_particle_shaped_cavity():
+    """빈 주형: 금속 조각 없이 유리 하나. 안쪽 면은 입자 면 그대로(법선은 빈 속을 향함)라 유리 부피 = 껍질 부피 − 입자 부피."""
+    filled = b.build(s.Helicoid(resolution=40, shell_thickness=20))
+    hollow = b.build(s.Helicoid(resolution=40, shell_thickness=20, core="hollow"))
+    assert [p[0] for p in hollow.parts] == ["glass"]
+
+    def volume(verts, faces):
+        v0, v1, v2 = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+        return float(np.einsum("ij,ij->i", v0, np.cross(v1, v2)).sum() / 6)
+
+    body = volume(*filled.parts[0][1:])
+    outer = volume(*filled.parts[1][1:])
+    glass = volume(*hollow.parts[0][1:])
+    assert glass == pytest.approx(outer - body, rel=1e-6)
+    assert 0 < glass < outer
+    no_shell = b.build(s.Helicoid(resolution=24, core="hollow"))
+    assert any(i["code"] == "chiral_hollow_needs_shell" and i["level"] == "error" for i in no_shell.issues)
+
+
+@pytest.mark.asyncio
+async def test_plain_shape_can_use_measured_metal(client, app, tmp_path):
+    """씨앗 같은 일반 도형도 측정 금속으로: 재질 measured_metal → 패키지는 도체(n, k)."""
+    import zipfile
+
+    app.state.settings = dataclasses.replace(app.state.settings, blender_path=None)
+    project = await make_project(client, "Seed metal")
+    seed = {"id": "seed", "name": "seed", "type": "geometry", "shape": {"kind": "sphere", "size": [40, 40, 40]},
+            "material": {"base_color": "#fae6ab", "roughness": 0.3, "metalness": 1, "measured_metal": "Au"}}
+    await _scene(client, project["id"], {"objects": [seed], "camera": CAMERA})
+    res = await client.post(f"/projects/{project['id']}/renders", json={"settings": {"target": "cloud_package", "output": "png", "still": True}})
+    await app.state.runner.drain()
+    render = (await client.get(f"/renders/{res.json()['render']['id']}")).json()
+    assert render["status"] == "ready", render
+    assert [m["metal"] for m in render["report"]["materials"]] == ["Au"]
+    archive = tmp_path / "p.zip"
+    archive.write_bytes((await client.get(f"/renders/{render['id']}/files/cloud_package.zip")).content)
+    pkg = json.loads(zipfile.ZipFile(archive).read("svs_cloud/package/package.json"))
+    assert pkg["pieces"][0]["material"]["kind"] == "metal" and pkg["pieces"][0]["material"]["k"] == optics.conductor("Au")["k"]
