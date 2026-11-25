@@ -16,7 +16,7 @@ def load_env_file(path: Path) -> None:
             continue
         key, value = line.split("=", 1)
         key, value = key.strip(), value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
+        if key and value and key not in os.environ:  # 빈 값(예시 파일 그대로)은 넣지 않아 기본값이 쓰이게
             os.environ[key] = value
 
 

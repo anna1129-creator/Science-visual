@@ -166,3 +166,21 @@ def test_schema_fields_cover_helicoid_inputs():
     from app.chiral import schemas as s
 
     assert names <= set(s.Helicoid.model_fields)
+
+
+def test_env_file_loads_values_but_skips_blanks_and_existing(tmp_path, monkeypatch):
+    from app.config import load_env_file
+
+    env = tmp_path / ".env"
+    env.write_text("# 주석\nDATABASE_URL=\nSVS_TEST_A=hello\nSVS_TEST_B='quoted'\nSVS_TEST_C=new\n", encoding="utf-8")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("SVS_TEST_A", raising=False)
+    monkeypatch.delenv("SVS_TEST_B", raising=False)
+    monkeypatch.setenv("SVS_TEST_C", "old")
+    load_env_file(env)
+    import os
+
+    assert "DATABASE_URL" not in os.environ
+    assert os.environ["SVS_TEST_A"] == "hello" and os.environ["SVS_TEST_B"] == "quoted" and os.environ["SVS_TEST_C"] == "old"
+    monkeypatch.delenv("SVS_TEST_A")
+    monkeypatch.delenv("SVS_TEST_B")
