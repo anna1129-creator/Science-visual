@@ -19,6 +19,19 @@ export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((l) => l.code === value);
 }
 
+/** 처음 열 때 언어: 고른 적이 있으면 그 언어, 없으면 브라우저 언어 순서대로(ko · ja · zh · en), 그것도 없으면 영어. */
+export function pickLocale(saved: unknown, languages: readonly string[]): Locale {
+  if (isLocale(saved)) return saved;
+  for (const language of languages) {
+    const tag = language.toLowerCase();
+    if (tag.startsWith("ko")) return "ko";
+    if (tag.startsWith("ja")) return "ja";
+    if (tag.startsWith("zh")) return "zh-CN";
+    if (tag.startsWith("en")) return "en";
+  }
+  return DEFAULT_LOCALE;
+}
+
 /** 값 하나를 글로. 배열은 쉼표로, 숫자는 그대로. */
 export function paramText(value: unknown): string {
   if (Array.isArray(value)) return value.map(paramText).join(", ");

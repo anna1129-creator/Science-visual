@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "./catalog";
 import { en } from "./locales/en";
-import { dynamicKey, fill, isLocale, LOCALES, paramText, placeholders } from "./messages";
+import { dynamicKey, fill, isLocale, LOCALES, paramText, pickLocale, placeholders } from "./messages";
 
 const BACKEND = path.resolve(__dirname, "../../../backend/app");
 
@@ -104,6 +104,15 @@ describe("fill", () => {
 });
 
 describe("helpers", () => {
+  it("pickLocale follows the saved choice, then the browser language", () => {
+    expect(pickLocale("ja", ["ko-KR"])).toBe("ja");
+    expect(pickLocale(null, ["ko-KR", "en-US"])).toBe("ko");
+    expect(pickLocale(null, ["fr-FR", "zh-TW"])).toBe("zh-CN");
+    expect(pickLocale("xx", ["en-GB"])).toBe("en");
+    expect(pickLocale(null, ["fr-FR"])).toBe("en");
+    expect(pickLocale(null, [])).toBe("en");
+  });
+
   it("isLocale", () => {
     expect(isLocale("ko")).toBe(true);
     expect(isLocale("zh-CN")).toBe(true);

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError } from "@/lib/api/client";
 import { CATALOG } from "./catalog";
-import { DEFAULT_LOCALE, dynamicKey, fill, isLocale, type Locale, type MessageKey, type Params } from "./messages";
+import { DEFAULT_LOCALE, dynamicKey, fill, isLocale, pickLocale, type Locale, type MessageKey, type Params } from "./messages";
 
 const STORAGE_KEY = "svs.locale";
 
@@ -18,15 +18,17 @@ interface I18n {
 const Context = createContext<I18n | null>(null);
 
 function readSaved(): Locale {
+  let saved: string | null = null;
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    return isLocale(saved) ? saved : DEFAULT_LOCALE;
+    saved = window.localStorage.getItem(STORAGE_KEY);
   } catch {
-    return DEFAULT_LOCALE;
+    saved = null;
   }
+  const languages = typeof navigator !== "undefined" ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [];
+  return pickLocale(saved, languages.filter(Boolean));
 }
 
-/** 화면 언어. 기본은 영어, 고른 언어는 이 브라우저에 기억한다. */
+/** 화면 언어. 고른 적이 없으면 브라우저 언어를 따르고(없으면 영어), 고른 언어는 이 브라우저에 기억한다. */
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(DEFAULT_LOCALE);
 
