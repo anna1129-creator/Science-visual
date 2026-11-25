@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from app.chiral import builders as chiral_builders
+from app.chiral import optics
 from app.chiral.router import BuildIn as ChiralBuild
 from app.datasets.issues import DataError
 from app.render import colors, geometry, particles, timeline
@@ -117,6 +118,8 @@ class Builder:
         self.limit = triangle_limit
         self.warnings: list[dict] = []
         self.legends: dict[str, dict] = {}
+        self.materials: dict[str, dict] = {}
+        self.local_bounds: dict[str, list[np.ndarray]] = {}
 
     def legend(self, obj: dict, variable: dict | None, meta: dict | None, rng) -> None:
         """물체마다 색 막대 정보 하나(첫 단계 기준)."""
@@ -137,6 +140,10 @@ class Builder:
         verts, faces, _ = mesh
         if len(faces) == 0:
             return None
+        lo = np.asarray(verts, np.float64).min(axis=0) + np.asarray(origin, np.float64)
+        hi = np.asarray(verts, np.float64).max(axis=0) + np.asarray(origin, np.float64)
+        box = self.local_bounds.setdefault(object_id, [lo, hi])
+        box[0], box[1] = np.minimum(box[0], lo), np.maximum(box[1], hi)
         self.triangles += len(faces)
         if self.triangles > self.limit:
             raise DataError("render_too_large", triangles=self.triangles, limit=self.limit)
@@ -262,14 +269,30 @@ def _molecule(b: Builder, obj: dict, display: dict, data) -> None:
 
 
 def _chiral(b: Builder, obj: dict) -> None:
-    """카이랄 구조: 화면과 같은 함수(app.chiral.builders)로 만든 모양. 주 부분은 물체 재질, 나머지는 역할 색 · 불투명도."""
+    """카이랄 구조: 화면과 같은 함수(app.chiral.builders)로 만든 모양.
+
+    주 부분: 금속이면 측정 굴절률(n, k)로 물리 도체 재질(optics.conductor), 아니면 물체 재질.
+    실리카 껍질: 유리(굴절률 1.45). 나머지는 역할 색 · 불투명도.
+    """
     structure = ChiralBuild.model_validate({"structure": obj["shape"]["chiral"]}).structure
     built = chiral_builders.build(structure)
+    metal = getattr(structure, "material", None)
     for role, verts, faces in built.parts:
         spec = chiral_builders.ROLES[role]
-        material = _solid(obj) if spec["color"] is None else {"kind": "solid", "color": _rgb(spec["color"]), "roughness": 0.5, "metalness": 0.0}
+        opacity = spec["opacity"]
+        if role == "main" and metal in optics.FILES:
+            c = optics.conductor(metal)
+            material = {**_solid(obj), "kind": "metal", "metal": metal, "n": c["n"], "k": c["k"], "source": c["source"]}
+            b.materials[metal] = {k: c[k] for k in ("metal", "wavelengths_nm", "n", "k", "reflectance", "source")}
+        elif role == "glass":
+            material = {"kind": "glass", "color": _rgb(spec["color"]), "ior": chiral_builders.SILICA_IOR, "roughness": 0.03}
+            opacity = 1.0
+        elif spec["color"] is None:
+            material = _solid(obj)
+        else:
+            material = {"kind": "solid", "color": _rgb(spec["color"]), "roughness": 0.5, "metalness": 0.0}
         b.add(obj["id"], None, (verts, faces, np.zeros(len(verts), np.int64)), [0.0, 0.0, 0.0], material,
-              extra={"opacity_scale": spec["opacity"], "role": role})
+              extra={"opacity_scale": opacity, "role": role})
 
 
 def _shape(b: Builder, obj: dict) -> None:
@@ -375,6 +398,10 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         b.warn("render_section_ignored")
 
     frames = [_frame(scene, anim, t, objects, steps, ranges) for t in times]
+    look = settings.get("look", "scientific")
+    if look == "cinematic" and any(p["material"]["kind"] == "map" for p in b.pieces):
+        raise DataError("render_look_data_colors")
+    bounds = _scene_bounds(b.local_bounds, frames[0]["objects"])
     package = {
         "version": 1,
         "settings": {**settings, "width": width, "height": height, "fps": fps, "frames": len(times)},
@@ -385,6 +412,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "pieces": b.pieces,
         "particles": particle_files,
         "frames": frames,
+        "bounds": bounds,
     }
     (out / "package.json").write_text(json.dumps(package), encoding="utf-8")
     if progress:
@@ -402,7 +430,33 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "colorbars": list(b.legends.values()),
         "length_unit": _length_unit(plan, scene),
         "warnings": b.warnings,
+        "materials": list(b.materials.values()),
+        "look": {"name": look, "decorative": CINEMATIC_DECOR if look == "cinematic" else [],
+                 "view_transform": "AgX" if look == "cinematic" else "Standard"},
     }
+
+
+CINEMATIC_DECOR = ["background gradient", "glossy floor", "out-of-focus light dots", "haze (mist pass)", "bloom", "vignette",
+                   "depth of field"]
+
+
+def _scene_bounds(local: dict[str, list[np.ndarray]], states: dict) -> dict | None:
+    """첫 프레임 물체 위치 · 크기로 장면 범위(가운데 · 반지름). 조명 · 카메라 초점 · 바닥 높이에 쓴다(회전은 반지름으로 덮음)."""
+    centers, radii = [], []
+    for object_id, (lo, hi) in local.items():
+        state = states.get(object_id)
+        if state is None or not state.get("visible", True):
+            continue
+        scale = np.abs(np.asarray(state["scale"], np.float64))
+        center = np.asarray(state["position"], np.float64) + (lo + hi) / 2 * scale
+        centers.append(center)
+        radii.append(float(np.linalg.norm((hi - lo) / 2 * scale)))
+    if not centers:
+        return None
+    centers = np.asarray(centers)
+    lo = (centers - np.asarray(radii)[:, None]).min(axis=0)
+    hi = (centers + np.asarray(radii)[:, None]).max(axis=0)
+    return {"center": ((lo + hi) / 2).tolist(), "radius": float(np.linalg.norm(hi - lo) / 2), "min": lo.tolist(), "max": hi.tolist()}
 
 
 def _dataset_display(b: Builder, obj: dict, step: int | None, info: dict, series_stats: dict | None, radii: dict, ranges: dict) -> None:

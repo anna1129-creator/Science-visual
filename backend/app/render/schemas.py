@@ -30,6 +30,7 @@ class RenderSettings(Strict):
     engine: Literal["cycles", "eevee"] = "cycles"
     device: Literal["auto", "cpu", "cuda", "optix"] = "auto"
     target: Literal["local", "cloud_package"] = "local"
+    look: Literal["scientific", "cinematic"] = "scientific"
 
     @model_validator(mode="after")
     def _check(self):

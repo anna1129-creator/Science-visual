@@ -42,6 +42,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
     engine: "cycles",
     device: "auto",
     target: "local",
+    look: "scientific",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -78,6 +79,12 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             <Select value={settings.target} onChange={(e) => set({ target: e.target.value as RenderSettings["target"] })}>
               <option value="local">{t("render.targetLocal")}</option>
               <option value="cloud_package">{t("render.targetCloud")}</option>
+            </Select>
+          </Field>
+          <Field label={t("render.look")}>
+            <Select value={settings.look} onChange={(e) => set({ look: e.target.value as RenderSettings["look"] })}>
+              <option value="scientific">{t("render.lookScientific")}</option>
+              <option value="cinematic">{t("render.lookCinematic")}</option>
             </Select>
           </Field>
           <Field label={t("render.engine")}>
@@ -190,6 +197,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             : t("render.frames", { frames, fps: anim.fps, duration: formatNumber(anim.duration, 4) })}
         </p>
         <p className="text-[11px] text-muted">{t("render.colorNote")}</p>
+        {settings.look === "cinematic" ? <Notice tone="info">{t("render.lookNote")}</Notice> : null}
         {settings.engine === "eevee" ? <Notice tone="info">{t("render.eeveeNote")}</Notice> : null}
         {settings.engine === "cycles" && (settings.device === "cuda" || settings.device === "optix") ? (
           <p className="text-[11px] text-muted">{t("render.deviceNote")}</p>

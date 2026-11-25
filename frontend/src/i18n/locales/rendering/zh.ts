@@ -18,4 +18,9 @@ export const renderingZh: Record<keyof typeof renderingEn, string> = {
   "render.output.package": "云端渲染包",
   "step.bundle": "生成云端渲染包",
   "issue.render_device_unavailable": "本机未找到 {device} GPU。请选择自动或 CPU，或在 GPU 服务器上渲染。",
+  "render.look": "风格",
+  "render.lookScientific": "科学原样（准确颜色、简单背景）",
+  "render.lookCinematic": "电影风格（灯光 · 景深 · 雾）",
+  "render.lookNote": "电影风格会加入深色渐变背景、工作室反射、暖色主光和蓝色轮廓光、光泽地面、失焦光点、雾、泛光和暗角。这些属于装饰，会写入渲染报告。结构、尺寸和金属光学常数不变。含数据色图的场景不能使用。",
+  "issue.render_look_data_colors": "电影风格会改变颜色，不能与数据色图一起使用。请用“科学原样”渲染此场景。",
 };

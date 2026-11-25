@@ -59,6 +59,7 @@ class Helicoid(Strict):
     tilt: float = Field(30.0, ge=0, le=80, allow_inf_nan=False, json_schema_extra=DEG)
     reach: float = Field(1.3, ge=0.6, le=1.6, allow_inf_nan=False, json_schema_extra={"unit": "half_edge"})
     corner_radius: float = nm(18, 1000, allow_zero=True)
+    shell_thickness: float = nm(0, 500, allow_zero=True)
     resolution: int = Field(80, ge=24, le=160)
 
 

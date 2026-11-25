@@ -424,6 +424,7 @@ export interface RenderSettings {
   engine: "cycles" | "eevee";
   device: "auto" | "cpu" | "cuda" | "optix";
   target: "local" | "cloud_package";
+  look: "scientific" | "cinematic";
 }
 
 export interface RenderOutput {

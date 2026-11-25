@@ -26,7 +26,9 @@ ROLES: dict[str, dict] = {
     "probe": {"color": "#8d949e", "opacity": 1.0},
     "axis": {"color": "#8892a0", "opacity": 0.9},
     "spin": {"color": "#5ac8fa", "opacity": 1.0},
+    "glass": {"color": "#bfe3ff", "opacity": 0.28},
 }
+SILICA_IOR = 1.45  # 비정질 실리카(가시광) 굴절률
 
 
 @dataclass
@@ -296,7 +298,7 @@ def _face_groove(c: s.Helicoid, coords: np.ndarray, a: float) -> np.ndarray:
     return groove
 
 
-def helicoid_sdf(c: s.Helicoid, n: int) -> tuple[np.ndarray, np.ndarray]:
+def helicoid_sdf(c: s.Helicoid, n: int, margin: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """헬리코이드 부호 거리(격자 [ix, iy, iz], 안쪽 음수): 둥근 정육면체에서 면마다 틈 4개를 뺀다.
 
     틈 = 중심선에서 폭/2 이내이면서 면에서 깊이 이내. 깊이 h 인 층은 면 좌표를 −tilt·h/a 만큼 돌려서 거리를 잰다
@@ -305,7 +307,8 @@ def helicoid_sdf(c: s.Helicoid, n: int) -> tuple[np.ndarray, np.ndarray]:
     """
     a = c.edge / 2
     rc = min(c.corner_radius, 0.95 * a)
-    coords = np.linspace(-a * 1.04, a * 1.04, n + 1)
+    span = a * 1.04 + margin
+    coords = np.linspace(-span, span, n + 1)
     X, Y, Z = np.meshgrid(coords, coords, coords, indexing="ij")
     body = _rounded_box_sdf(np.stack([X, Y, Z], axis=-1), a, rc)
     base = _face_groove(c, coords, a)
@@ -326,7 +329,8 @@ def helicoid(c: s.Helicoid) -> Built:
     b = Built(method=(
         "signed distance field on a cubic grid: rounded cube minus 4 grooves per face "
         "(centre line angle = k·90° + twist·(ρ−0.15)/0.85 for ρ = 0.15…reach, rotated by −tilt·depth/a with depth), "
-        "faces placed by proper rotations only (point group O); surface by VTK flying edges + Taubin smoothing"
+        "faces placed by proper rotations only (point group O); surface by VTK flying edges + Taubin smoothing; "
+        "silica shell (if set) = level set at +thickness of the same field (fills the gaps), glass IOR 1.45"
     ))
     import pyvista as pv
 
@@ -334,7 +338,8 @@ def helicoid(c: s.Helicoid) -> Built:
     if c.corner_radius > 0.95 * a:
         b.issue("warning", "chiral_corner_clamped", used=0.95 * a)
     n = c.resolution
-    values, coords = helicoid_sdf(c, n)
+    margin = c.shell_thickness * 1.1 if c.shell_thickness > 0 else 0.0
+    values, coords = helicoid_sdf(c, n, margin)
     half_span = float(-coords[0])
     spacing = float(coords[1] - coords[0])
     grid = pv.ImageData(dimensions=(n + 1, n + 1, n + 1), spacing=(spacing,) * 3, origin=(float(coords[0]),) * 3)
@@ -350,6 +355,16 @@ def helicoid(c: s.Helicoid) -> Built:
         volume = -volume
     area = float(np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=1).sum() / 2)
     b.add("main", (verts, faces))
+    if c.shell_thickness > 0:
+        shell = grid.contour([c.shell_thickness], scalars="sdf", method="flying_edges").triangulate().clean()
+        shell = shell.smooth_taubin(n_iter=30, pass_band=0.05)
+        sv = np.asarray(shell.points, np.float64)
+        sf = np.asarray(shell.faces).reshape(-1, 4)[:, 1:].astype(np.int64)
+        s0, s1, s2 = sv[sf[:, 0]], sv[sf[:, 1]], sv[sf[:, 2]]
+        if np.einsum("ij,ij->i", s0, np.cross(s1, s2)).sum() < 0:
+            sf = sf[:, ::-1].copy()
+        b.add("glass", (sv, sf))
+        b.value("shell_outer_size", float(sv.max(axis=0)[0] - sv.min(axis=0)[0]), "nm")
     b.value("volume", volume, "nm³")
     b.value("equivalent_sphere_diameter", (6 * volume / math.pi) ** (1 / 3), "nm")
     b.value("surface_area", area, "nm²")

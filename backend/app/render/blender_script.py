@@ -36,6 +36,12 @@ def srgb_to_linear(c):
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
+def hex_rgb(value):
+    """'#rrggbb' → sRGB 0~1 세 값."""
+    value = value.lstrip("#")
+    return [int(value[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+
 def make_mesh(name, verts, faces):
     """numpy 배열로 메시 만들기."""
     mesh = bpy.data.meshes.new(name)
@@ -140,8 +146,43 @@ def material_for(name, spec, flat):
         rgb = nodes.new("ShaderNodeRGB")
         rgb.outputs[0].default_value = (*srgb_to_linear(spec["color"]).tolist(), 1.0)
         color = rgb.outputs[0]
+    if not flat and spec["kind"] == "metal":
+        return mat, None, metal_output(nt, spec)
+    if not flat and spec["kind"] == "glass":
+        return mat, None, glass_output(nt, spec)
     kind, opacity = shader_output(nt, color, spec, flat)
     return mat, range_node, opacity
+
+
+def metal_output(nt, spec):
+    """측정 굴절률(n, k: 빨강 650 · 초록 550 · 파랑 450 nm)로 물리 도체. 불투명도는 투명과 섞어서."""
+    nodes, links = nt.nodes, nt.links
+    out = nodes.new("ShaderNodeOutputMaterial")
+    metal = nodes.new("ShaderNodeBsdfMetallic")
+    metal.fresnel_type = "PHYSICAL_CONDUCTOR"
+    metal.inputs["IOR"].default_value = spec["n"]
+    metal.inputs["Extinction"].default_value = spec["k"]
+    metal.inputs["Roughness"].default_value = max(0.05, float(spec.get("roughness", 0.25)))
+    transparent = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.inputs[0].default_value = 1.0
+    links.new(transparent.outputs[0], mix.inputs[1])
+    links.new(metal.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], out.inputs["Surface"])
+    return mix.inputs[0]
+
+
+def glass_output(nt, spec):
+    """유리(실리카): 투과 1, 굴절률 spec['ior']."""
+    nodes, links = nt.nodes, nt.links
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (*srgb_to_linear(spec["color"]).tolist(), 1.0)
+    bsdf.inputs["Transmission Weight"].default_value = 1.0
+    bsdf.inputs["IOR"].default_value = float(spec["ior"])
+    bsdf.inputs["Roughness"].default_value = float(spec.get("roughness", 0.03))
+    links.new(bsdf.outputs[0], out.inputs["Surface"])
+    return bsdf.inputs["Alpha"]
 
 
 def available_gpus():
@@ -203,6 +244,14 @@ def setup_render(scene, settings, frames_dir, device_request):
     render.film_transparent = bool(settings.get("transparent")) and settings["output"] != "mp4"
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
+    if settings.get("look") == "cinematic":
+        scene.view_settings.view_transform = "AgX"
+        for name in ("AgX - Medium High Contrast", "Medium High Contrast"):
+            try:
+                scene.view_settings.look = name
+                break
+            except TypeError:
+                continue
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
     scene.display_settings.display_device = "sRGB"
@@ -276,6 +325,224 @@ def setup_suns(scene, pkg, shadows):
         obj.rotation_euler = Vector(sun["direction"]).to_track_quat("-Z", "Y").to_euler()
 
 
+CINE_BG_TOP = "#123e74"
+CINE_BG_BOTTOM = "#02060e"
+CINE_KEY = "#ffd2a1"
+CINE_RIM = "#5aa8ff"
+CINE_HAZE = "#16457a"
+BOKEH_COLORS = ("#4aa3ff", "#7fd3ff", "#4aa3ff", "#ffb35a", "#a07cff")
+
+
+def area_light(scene, name, color, energy, size, location, target):
+    data = bpy.data.lights.new(name, type="AREA")
+    data.shape = "DISK"
+    data.size = size
+    data.energy = energy
+    data.color = srgb_to_linear(hex_rgb(color)).tolist()
+    obj = bpy.data.objects.new(name, data)
+    scene.collection.objects.link(obj)
+    obj.location = location
+    obj.rotation_euler = (Vector(target) - Vector(location)).to_track_quat("-Z", "Y").to_euler()
+    return obj
+
+
+def setup_cinematic(scene, pkg, camera):
+    """연출(보기용, 데이터 아님): 어두운 배경 그라데이션 + 스튜디오 반사, 따뜻한 주광 · 푸른 윤곽광, 광택 바닥,
+    초점 밖 빛 알갱이, 안개(미스트 패스), 빛 번짐 · 주변 어둡게. 과학 구조의 모양 · 재질 값은 바꾸지 않는다."""
+    bounds = pkg.get("bounds") or {"center": [0.0, 0.0, 0.0], "radius": 1.0, "min": [-1.0, -1.0, -1.0]}
+    c = Vector(bounds["center"])
+    r = max(float(bounds["radius"]), 1e-6)
+    up = Vector(pkg["up"])
+    cam0 = pkg["frames"][0]["camera"]
+    view = (Vector(cam0["position"]) - c)
+    view = view.normalized() if view.length > 0 else Vector((0.0, 0.0, 1.0))
+    side = view.cross(up).normalized() if view.cross(up).length > 1e-9 else Vector((1.0, 0.0, 0.0))
+
+    # 세계: 카메라에는 그라데이션, 반사 · 조명에는 Blender 내장 스튜디오 HDRI
+    world = bpy.data.worlds.new("svs_cinematic")
+    scene.world = world
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    nodes, links = nt.nodes, nt.links
+    out = nodes.new("ShaderNodeOutputWorld")
+    path = nodes.new("ShaderNodeLightPath")
+    coord = nodes.new("ShaderNodeTexCoord")
+    dot = nodes.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    dot.inputs[1].default_value = pkg["up"]
+    links.new(coord.outputs["Window"], dot.inputs[0])
+    sep = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coord.outputs["Window"], sep.inputs[0])
+    ramp = nodes.new("ShaderNodeMix")
+    ramp.data_type = "RGBA"
+    links.new(sep.outputs["Y"], ramp.inputs[0])
+    ramp.inputs[6].default_value = (*srgb_to_linear(hex_rgb(CINE_BG_BOTTOM)).tolist(), 1.0)
+    ramp.inputs[7].default_value = (*srgb_to_linear(hex_rgb(CINE_BG_TOP)).tolist(), 1.0)
+    bg_cam = nodes.new("ShaderNodeBackground")
+    bg_cam.inputs["Strength"].default_value = 5.0
+    links.new(ramp.outputs[2], bg_cam.inputs["Color"])
+    env = nodes.new("ShaderNodeTexEnvironment")
+    hdri = os.path.join(bpy.utils.system_resource("DATAFILES"), "studiolights", "world", "studio.exr")
+    try:
+        env.image = bpy.data.images.load(hdri)
+    except RuntimeError:
+        env.image = None
+    bg_env = nodes.new("ShaderNodeBackground")
+    bg_env.inputs["Strength"].default_value = 0.9
+    if env.image is not None:
+        links.new(env.outputs["Color"], bg_env.inputs["Color"])
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(path.outputs["Is Camera Ray"], mix.inputs[0])
+    links.new(bg_env.outputs[0], mix.inputs[1])
+    links.new(bg_cam.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], out.inputs["Surface"])
+    world.mist_settings.start = (Vector(cam0["position"]) - c).length * 0.7
+    world.mist_settings.depth = r * 8
+    world.mist_settings.falloff = "QUADRATIC"
+
+    # 조명: 넓은 따뜻한 주광, 뒤쪽 양옆 푸른 윤곽광 2개, 약한 보조광. 세기는 거리 제곱에 맞춤.
+    d = 4 * r
+    k = d * d
+    area_light(scene, "svs_key", CINE_KEY, 14.0 * k, 1.6 * r, c + (view * 0.7 - side * 0.8 + up * 1.0).normalized() * d, c)
+    area_light(scene, "svs_top", "#ffffff", 6.0 * k, 2.5 * r, c + (up * 1.0 + view * 0.2).normalized() * d, c)
+    area_light(scene, "svs_rim_l", CINE_RIM, 60.0 * k, 0.9 * r, c + (-view * 1.0 - side * 0.8 + up * 0.45).normalized() * d, c)
+    area_light(scene, "svs_rim_r", CINE_RIM, 50.0 * k, 0.9 * r, c + (-view * 1.0 + side * 0.9 + up * 0.25).normalized() * d, c)
+    area_light(scene, "svs_fill", "#7fa6ff", 1.5 * k, 3.0 * r, c + (view * 0.9 + side * 0.8 - up * 0.1).normalized() * d, c)
+
+    # 반사판(카메라에는 안 보임): 금속 면이 비출 넓고 부드러운 빛 — 제품 촬영과 같은 방식
+    cam_dir = (Vector(cam0["position"]) - c).normalized()
+    for name, offset, w, h, strength, tint in (
+        ("svs_card_back", cam_dir * 2.2 * r + up * 0.6 * r, 2.6 * r, 1.4 * r, 4.0, "#dfe9ff"),
+        ("svs_card_top", up * 2.4 * r + cam_dir * 0.4 * r, 3.0 * r, 2.0 * r, 3.0, "#ffffff"),
+        ("svs_card_side", -side * 2.3 * r + cam_dir * 0.8 * r, 1.0 * r, 2.2 * r, 2.5, "#bcd4ff"),
+    ):
+        center = c + offset
+        normal = (c - center).normalized()
+        u = normal.cross(up).normalized() if normal.cross(up).length > 1e-6 else side
+        v = u.cross(normal).normalized()
+        corners = [center + u * w * sx + v * h * sy for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        card_mesh = make_mesh(name, np.asarray([list(q) for q in corners]), np.asarray([[0, 2, 1], [0, 3, 2]]))
+        card_mat = bpy.data.materials.new(name + "_mat")
+        card_mat.use_nodes = True
+        ctree = card_mat.node_tree
+        ctree.nodes.clear()
+        emit = ctree.nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (*srgb_to_linear(hex_rgb(tint)).tolist(), 1.0)
+        emit.inputs["Strength"].default_value = strength
+        o = ctree.nodes.new("ShaderNodeOutputMaterial")
+        ctree.links.new(emit.outputs[0], o.inputs["Surface"])
+        card_mesh.materials.append(card_mat)
+        card = bpy.data.objects.new(name, card_mesh)
+        scene.collection.objects.link(card)
+        card.visible_camera = False
+        card.visible_shadow = False
+
+    # 광택 바닥(위쪽 축 기준 장면 아래)
+    floor_h = min(Vector(bounds["min"]).dot(up), c.dot(up) - r) - 0.04 * r
+    size = 60 * r
+    verts = []
+    a1 = side * size
+    a2 = up.cross(side).normalized() * size  # 바닥은 위쪽 축에 수직(옆 방향 × 앞뒤 방향)
+    base = c - up * (c.dot(up) - floor_h)
+    for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        verts.append(base + a1 * sx + a2 * sy)
+    floor_mesh = make_mesh("svs_floor", np.asarray([list(v) for v in verts]), np.asarray([[0, 1, 2], [0, 2, 3]]))
+    floor_mat = bpy.data.materials.new("svs_floor_mat")
+    floor_mat.use_nodes = True
+    p = floor_mat.node_tree.nodes["Principled BSDF"]
+    p.inputs["Base Color"].default_value = (*srgb_to_linear(hex_rgb("#05080e")).tolist(), 1.0)
+    p.inputs["Roughness"].default_value = 0.18
+    p.inputs["Specular IOR Level"].default_value = 0.6
+    floor_mesh.materials.append(floor_mat)
+    floor = bpy.data.objects.new("svs_floor", floor_mesh)
+    scene.collection.objects.link(floor)
+
+    # 초점 밖 빛 알갱이(장식): 카메라에 보이는 범위 안, 초점보다 뒤쪽 깊이에 무작위. 같은 씨앗 → 프레임마다 같은 자리
+    rng = np.random.default_rng(7)
+    cam_pos = Vector(cam0["position"])
+    forward = (Vector(cam0["target"]) - cam_pos).normalized()
+    right = forward.cross(up).normalized()
+    true_up = right.cross(forward).normalized()
+    focus = (Vector(cam0["target"]) - cam_pos).length
+    tan_half = math.tan(math.radians(cam0["fov"]) / 2)
+    aspect = float(pkg["settings"]["width"]) / float(pkg["settings"]["height"])
+    for i in range(45):
+        depth = focus + r * rng.uniform(1.5, 7.0)
+        half_h = depth * tan_half * 1.15
+        pos = cam_pos + forward * depth + right * (rng.uniform(-1, 1) * half_h * aspect) + true_up * (rng.uniform(-0.6, 1) * half_h)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=r * rng.uniform(0.012, 0.035), location=pos, segments=12, ring_count=8)
+        dot_obj = bpy.context.active_object
+        dot_obj.name = f"svs_bokeh_{i}"
+        mat = bpy.data.materials.new(f"svs_bokeh_mat_{i}")
+        mat.use_nodes = True
+        ntm = mat.node_tree
+        ntm.nodes.clear()
+        emit = ntm.nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (*srgb_to_linear(hex_rgb(BOKEH_COLORS[i % len(BOKEH_COLORS)])).tolist(), 1.0)
+        emit.inputs["Strength"].default_value = float(rng.uniform(6.0, 20.0))
+        o = ntm.nodes.new("ShaderNodeOutputMaterial")
+        ntm.links.new(emit.outputs[0], o.inputs["Surface"])
+        dot_obj.data.materials.append(mat)
+        dot_obj.visible_shadow = False
+
+    scene.cycles.sample_clamp_indirect = 8.0  # 틈 안 반사로 생기는 밝은 점(파이어플라이) 줄이기
+    # 피사계 심도: 카메라 목표에 초점(프레임마다 update_focus)
+    cam = camera.data
+    cam.dof.use_dof = True
+
+    # 합성: 안개(미스트) · 빛 번짐 · 주변 어둡게
+    scene.view_layers[0].use_pass_mist = True
+    scene.use_nodes = True
+    ct = scene.node_tree
+    ct.nodes.clear()
+    rl = ct.nodes.new("CompositorNodeRLayers")
+    comp = ct.nodes.new("CompositorNodeComposite")
+    haze = ct.nodes.new("CompositorNodeMixRGB")
+    haze.blend_type = "MIX"
+    haze_amount = ct.nodes.new("CompositorNodeMath")
+    haze_amount.operation = "MULTIPLY"
+    haze_amount.inputs[1].default_value = 0.35
+    ct.links.new(rl.outputs["Mist"], haze_amount.inputs[0])
+    ct.links.new(haze_amount.outputs[0], haze.inputs[0])
+    ct.links.new(rl.outputs["Image"], haze.inputs[1])
+    haze.inputs[2].default_value = (*srgb_to_linear(hex_rgb(CINE_HAZE)).tolist(), 1.0)
+    glare = ct.nodes.new("CompositorNodeGlare")
+    glare.glare_type = "BLOOM"
+    try:
+        glare.threshold = 0.9
+        glare.mix = -0.6
+    except AttributeError:
+        pass
+    ct.links.new(haze.outputs[0], glare.inputs["Image"])
+    mask = ct.nodes.new("CompositorNodeEllipseMask")
+    mask.width, mask.height = 0.95, 0.95
+    blur = ct.nodes.new("CompositorNodeBlur")
+    blur.size_x = blur.size_y = 200
+    blur.use_relative = False
+    ct.links.new(mask.outputs[0], blur.inputs[0])
+    vign = ct.nodes.new("CompositorNodeMixRGB")
+    vign.blend_type = "MULTIPLY"
+    vign.inputs[0].default_value = 0.6
+    ct.links.new(glare.outputs[0], vign.inputs[1])
+    ct.links.new(blur.outputs[0], vign.inputs[2])
+    ct.links.new(vign.outputs[0], comp.inputs["Image"])
+    return {"radius": r}
+
+
+def update_focus(camera, cam_frame):
+    """프레임마다 초점 = 카메라 → 목표 거리, 조리개 = f / (그 거리에서 화면 높이의 2.5 %)."""
+    data = camera.data
+    if not data.dof.use_dof:
+        return
+    distance = (Vector(cam_frame["position"]) - Vector(cam_frame["target"])).length or 1.0
+    data.dof.focus_distance = distance
+    height = 2 * distance * math.tan(math.radians(cam_frame["fov"]) / 2)
+    aperture = 0.025 * height
+    focal = data.lens / 1000.0
+    data.dof.aperture_fstop = max(focal / aperture, 1e-4)
+
+
 def look_at(position, target, up):
     """카메라 행렬: −Z 가 목표를 보고 +Y 가 위."""
     p, t = Vector(position), Vector(target)
@@ -315,9 +582,11 @@ def main():
     except blender_lib.DeviceUnavailable as exc:
         print(f"SVS_DEVICE_UNAVAILABLE {exc}", flush=True)
         sys.exit(3)
-    setup_world(scene, pkg)
-    if not flat:
-        setup_suns(scene, pkg, settings["shadows"])
+    cinematic = settings.get("look") == "cinematic" and not flat
+    if not cinematic:
+        setup_world(scene, pkg)
+        if not flat:
+            setup_suns(scene, pkg, settings["shadows"])
 
     empties = {}
     for item in pkg["objects"]:
@@ -376,6 +645,8 @@ def main():
     camera = bpy.data.objects.new("svs_camera", cam_data)
     scene.collection.objects.link(camera)
     scene.camera = camera
+    if cinematic:
+        setup_cinematic(scene, pkg, camera)
 
     indices = blender_lib.frame_range(len(pkg["frames"]), args.start, args.end)
     done = 0
@@ -388,6 +659,7 @@ def main():
         cam = frame["camera"]
         camera.matrix_world = look_at(cam["position"], cam["target"], pkg["up"])
         cam_data.angle_y = math.radians(cam["fov"])
+        update_focus(camera, cam)
         distance = (Vector(cam["position"]) - Vector(cam["target"])).length or 1.0
         if ortho:
             cam_data.ortho_scale = 2 * distance * math.tan(math.radians(cam["fov"]) / 2)
