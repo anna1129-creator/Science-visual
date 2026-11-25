@@ -1,3 +1,4 @@
+import { publicationKo } from "./publication/ko";
 import { renderingKo } from "./rendering/ko";
 import { chiralKo } from "./chiral/ko";
 import type { Messages } from "../messages";
@@ -1098,4 +1099,5 @@ export const ko: Messages = {
   "figure.cannotShrink": "뒤쪽 패널에 내용이 있어요. 먼저 비우세요.",
   ...chiralKo,
   ...renderingKo,
+  ...publicationKo,
 };

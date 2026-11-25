@@ -1,3 +1,4 @@
+import { publicationEn } from "./publication/en";
 import { renderingEn } from "./rendering/en";
 import { chiralEn } from "./chiral/en";
 
@@ -1097,4 +1098,5 @@ export const en = {
   "figure.cannotShrink": "Clear the last panels first (they have content).",
   ...chiralEn,
   ...renderingEn,
+  ...publicationEn,
 } as const;

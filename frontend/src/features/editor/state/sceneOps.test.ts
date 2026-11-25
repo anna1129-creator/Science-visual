@@ -60,6 +60,7 @@ describe("ids and defaults", () => {
         data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
         particles: [],
       },
+      publication: { venue: null, custom: null, approvals: [] },
     });
   });
 

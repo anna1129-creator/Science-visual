@@ -33,6 +33,8 @@ def step_package(state: dict) -> None:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     state["report"] = package.build(state["plan"], out, state["settings"], state["triangle_limit"], progress=lambda f: state["progress"](f))
+    if state.get("publication"):
+        state["report"]["publication"] = state["publication"]
 
 
 def _run(cmd: list[str], state: dict, on_line) -> tuple[int, list[str]]:

@@ -14,6 +14,7 @@ from app.errors import api_error
 from app.jobs.runner import JobRunner
 from app.projects.models import Project
 from app.projects.scene import Scene
+from app.publication import rules as publication_rules
 from app.render import pipeline
 from app.render.models import Render
 from app.render.package import resolution
@@ -98,6 +99,13 @@ async def start_render(
     frames = 1 if options["still"] else max(1, round((options["duration"] or anim.get("duration", 10.0)) * fps))
     if frames > settings.max_render_frames:
         raise api_error(422, "render_too_many_frames", frames=frames, limit=settings.max_render_frames)
+    publication = Scene.model_validate(project.scene).publication.model_dump()
+    used = ["ai_processing"] if options["denoise"] and options["engine"] == "cycles" else []
+    for feature in used:
+        try:
+            publication_rules.require(publication, feature)
+        except publication_rules.NotConfirmed as exc:
+            raise api_error(409, "publication_not_confirmed", feature=feature, level=exc.state["level"], state=exc.state["state"])
     plan = await build_plan(session, storage, project)
     render = Render(project_id=project.id, settings=options, scene_revision=project.scene_revision, outputs=[])
     session.add(render)
@@ -115,6 +123,12 @@ async def start_render(
         "blender": settings.blender_path,
         "triangle_limit": settings.max_render_triangles,
         "size": (width, height),
+        "publication": {
+            "venue": publication["venue"],
+            "policy": publication_rules.feature_state(publication, "ai_processing")["policy"],
+            "ai_features_used": used,
+            "disclosures": publication_rules.disclosures(publication, used),
+        },
     }
     runner.start(job.id, steps, state, pipeline.hooks_for(runner.db, render.id))
     return {"render": render, "job": job}

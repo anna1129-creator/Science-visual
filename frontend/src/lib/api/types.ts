@@ -324,6 +324,85 @@ export interface Scene {
   camera: CameraState | null;
   graph: Graph;
   animation: Animation;
+  publication?: Publication;
+}
+
+export type AiFeature = "ai_illustration" | "ai_video" | "ai_cover" | "ai_graphical_abstract" | "ai_processing" | "ai_text_assist";
+export type PolicyLevel = "allowed" | "disclosure" | "permission" | "prohibited" | "unknown";
+export type PolicyVerification = "official" | "official_partial" | "secondary" | "not_accessed" | "user";
+
+/** 기능 하나를 이 제출처 · 이 규정 판에서 쓰겠다는 확인(서버 app/publication/schemas.py). */
+export interface Approval {
+  feature: AiFeature;
+  venue: string | null;
+  level: PolicyLevel;
+  policy: string;
+  read: boolean;
+  checked_rules: boolean;
+  written_permission: boolean;
+  note: string | null;
+  approved_at: string;
+}
+
+export interface CustomVenue {
+  name: string;
+  url: string | null;
+  disclosure: string | null;
+  levels: Partial<Record<AiFeature, PolicyLevel>>;
+}
+
+/** 제출처(null = 미정)와 허용 기록. */
+export interface Publication {
+  venue: string | null;
+  custom: CustomVenue | null;
+  approvals: Approval[];
+}
+
+export interface VenueQuote {
+  features: AiFeature[];
+  status: "official" | "secondary";
+  url: string;
+  text: string;
+}
+
+export interface VenuePolicy {
+  id?: string;
+  name: string;
+  publisher: string | null;
+  verification: PolicyVerification;
+  url: string | null;
+  levels: Record<AiFeature, PolicyLevel>;
+  quotes: VenueQuote[];
+  disclosure: string;
+  note: string | null;
+}
+
+export interface VenueCatalog {
+  policy_version: string;
+  features: AiFeature[];
+  levels: PolicyLevel[];
+  verification: PolicyVerification[];
+  app_rules: string[];
+  undecided: VenuePolicy;
+  venues: VenuePolicy[];
+}
+
+export interface FeatureState {
+  feature: AiFeature;
+  level: PolicyLevel;
+  state: "open" | "confirmed" | "locked";
+  requires: "read" | "checked_rules" | "written_permission";
+  approval: Approval | null;
+  venue: string | null;
+  policy: string;
+}
+
+export interface PublicationCheck {
+  venue: string | null;
+  policy: string;
+  entry: VenuePolicy;
+  features: FeatureState[];
+  disclosures: { feature: AiFeature; text: string; where: string | null }[];
 }
 
 export interface RenderSettings {

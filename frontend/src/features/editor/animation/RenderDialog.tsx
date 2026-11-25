@@ -7,6 +7,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { renders } from "@/lib/api/endpoints";
 import type { RenderSettings } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
+import { ApprovalDialog } from "../publication/ApprovalDialog";
+import { usePublicationCheck, withApproval } from "../publication/publication";
 import { useEditor } from "../state/store";
 import { frameCount } from "./evaluate";
 
@@ -14,8 +16,13 @@ const SIZES: Record<Exclude<RenderSettings["resolution"], "custom">, [number, nu
 
 /** 렌더 설정 → 서버 렌더(Blender). 저장된 장면을 쓰므로 먼저 저장한다. */
 export function RenderDialog({ projectId, time, flush, onClose }: { projectId: number; time: number; flush: () => Promise<boolean>; onClose: () => void }) {
-  const { t, tError } = useI18n();
+  const { t, tCode, tError } = useI18n();
   const anim = useEditor((s) => s.scene.animation);
+  const publication = useEditor((s) => s.scene.publication);
+  const edit = useEditor((s) => s.edit);
+  const { check: policy } = usePublicationCheck(publication);
+  const processing = policy?.features.find((f) => f.feature === "ai_processing") ?? null;
+  const [asking, setAsking] = useState(false);
   const [settings, setSettings] = useState<RenderSettings>({
     resolution: "1080p",
     width: 1920,
@@ -148,7 +155,34 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             </Select>
           </Field>
         </div>
-        <Toggle label={t("render.denoise")} checked={settings.denoise} onChange={(denoise) => set({ denoise })} />
+        <div className="flex items-center gap-2">
+          <Toggle
+            label={t("render.denoise")}
+            checked={settings.denoise}
+            disabled={settings.engine === "eevee"}
+            onChange={(denoise) => {
+              if (denoise && processing && processing.state !== "confirmed") setAsking(true);
+              else set({ denoise });
+            }}
+          />
+          {processing && settings.engine === "cycles" ? (
+            <span className="text-[11px] text-muted">
+              {t("render.denoisePolicy", { level: tCode("publication.level", processing.level), state: tCode("publication.state", processing.state) })}
+            </span>
+          ) : null}
+        </div>
+        {asking && processing && policy ? (
+          <ApprovalDialog
+            state={processing}
+            entry={policy.entry}
+            onClose={() => setAsking(false)}
+            onApprove={(approval) => {
+              edit((s) => ({ ...s, publication: withApproval(s.publication, approval) }));
+              set({ denoise: true });
+              setAsking(false);
+            }}
+          />
+        ) : null}
         <Toggle label={t("render.transparent")} checked={settings.transparent} disabled={settings.output === "mp4"} onChange={(transparent) => set({ transparent })} />
         <p className="text-[11px] text-muted">
           {settings.still

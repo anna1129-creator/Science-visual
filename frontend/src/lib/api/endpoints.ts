@@ -20,8 +20,12 @@ import type {
   FigureInfo,
   FigurePreview,
   FigureSpec,
+  AiFeature,
   CavityParams,
   ChiralBuild,
+  Publication,
+  PublicationCheck,
+  VenueCatalog,
   ChiralCatalog,
   ChiralStructure,
   Simulation,
@@ -146,6 +150,11 @@ export const figures = {
   exportUrl: (id: number, format: "png" | "tiff" | "svg" | "pdf") => url(`/figures/${id}/export?format=${format}`),
   assets: (projectId: number) => request<FigureAsset[]>(`/projects/${projectId}/figure-assets`),
   upload: (projectId: number, file: File) => upload<FigureAsset>(`/projects/${projectId}/figure-assets`, file),
+};
+
+export const publication = {
+  venues: () => request<VenueCatalog>("/publication/venues"),
+  check: (value: Publication, used: AiFeature[] = []) => sendJson<PublicationCheck>("/publication/check", "POST", { publication: value, used }),
 };
 
 export const chiral = {

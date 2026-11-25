@@ -14,6 +14,7 @@ import type {
   ChiralSource,
   ChiralStructure,
   Material,
+  Publication,
 } from "@/lib/api/types";
 
 /** 나선 기본값(서버 scene.Helix 기본값과 같다). */
@@ -35,7 +36,13 @@ export function emptyScene(): Scene {
     camera: null,
     graph: { nodes: [], edges: [] },
     animation: emptyAnimation(),
+    publication: emptyPublication(),
   };
+}
+
+/** 제출처 미정 · 허용 기록 없음(서버 기본값과 같다). */
+export function emptyPublication(): Publication {
+  return { venue: null, custom: null, approvals: [] };
 }
 
 /** 빈 타임라인(서버 기본값과 같다). */
@@ -53,7 +60,12 @@ export function emptyAnimation(): Animation {
 
 /** 예전에 저장한 장면(타임라인 · 그래프 없음)에 기본값 채우기. */
 export function normalizeScene(scene: Scene): Scene {
-  return { ...scene, graph: scene.graph ?? { nodes: [], edges: [] }, animation: scene.animation ?? emptyAnimation() };
+  return {
+    ...scene,
+    graph: scene.graph ?? { nodes: [], edges: [] },
+    animation: scene.animation ?? emptyAnimation(),
+    publication: scene.publication ?? emptyPublication(),
+  };
 }
 
 /** 종류별 기본 물체. */

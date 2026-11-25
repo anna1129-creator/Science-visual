@@ -5,6 +5,7 @@ from pydantic import Field, model_validator
 from app.analysis.params import AnalysisParams
 from app.chiral.schemas import MAX_SOURCES, ChiralStructure, ParticleHelix, Source
 from app.projects.graph import Graph
+from app.publication.schemas import Publication
 from app.types import Finite, Size3, Strict, Vec3
 
 MAX_OBJECTS = 2000
@@ -321,6 +322,7 @@ class Scene(Strict):
     camera: Camera | None = None
     graph: Graph = Graph()
     animation: Animation = Animation()
+    publication: Publication = Publication()
 
     @model_validator(mode="after")
     def _check_tree(self):

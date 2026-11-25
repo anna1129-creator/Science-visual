@@ -12,6 +12,7 @@ import { DataPanel } from "./data/DataPanel";
 import { GraphEditor } from "./graph/GraphEditor";
 import { HistoryPanel } from "./history/HistoryPanel";
 import { PresetsPanel } from "./presets/PresetsPanel";
+import { PublicationPanel } from "./publication/PublicationPanel";
 import { SceneHierarchy } from "./hierarchy/SceneHierarchy";
 import { Inspector } from "./inspector/Inspector";
 import { JobPanel } from "./jobs/JobPanel";
@@ -60,7 +61,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const [loadError, setLoadError] = useState<unknown>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [left, setLeft] = useState<"scene" | "data">("scene");
-  const [right, setRight] = useState<"inspector" | "assistant" | "presets" | "versions">("inspector");
+  const [right, setRight] = useState<"inspector" | "assistant" | "presets" | "versions" | "publication">("inspector");
   const [bottom, setBottom] = useState<"jobs" | "nodes" | "history" | "timeline">("jobs");
   const timeline = useEditor((s) => s.timeline);
   const setTimeline = useEditor((s) => s.setTimeline);
@@ -210,6 +211,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
               ["assistant", t("editor.assistant")],
               ["presets", t("editor.presets")],
               ["versions", t("editor.versions")],
+              ["publication", t("editor.publication")],
             ]}
           />
         }
@@ -218,6 +220,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
         {right === "assistant" ? <AssistantPanel projectId={projectId} datasets={data.datasets} /> : null}
         {right === "presets" ? <PresetsPanel datasets={data.datasets} /> : null}
         {right === "versions" ? <VersionPanel projectId={projectId} flush={save} /> : null}
+        {right === "publication" ? <PublicationPanel /> : null}
       </Panel>
 
       <Panel

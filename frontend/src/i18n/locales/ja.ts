@@ -1,3 +1,4 @@
+import { publicationJa } from "./publication/ja";
 import { renderingJa } from "./rendering/ja";
 import { chiralJa } from "./chiral/ja";
 import type { Messages } from "../messages";
@@ -1098,4 +1099,5 @@ export const ja: Messages = {
   "figure.cannotShrink": "後ろのパネルに内容があります。先に空にしてください。",
   ...chiralJa,
   ...renderingJa,
+  ...publicationJa,
 };
