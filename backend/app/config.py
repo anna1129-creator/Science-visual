@@ -6,6 +6,20 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 
 
+def load_env_file(path: Path) -> None:
+    """backend/.env 의 KEY=VALUE 줄을 환경변수로(이미 있는 값은 그대로). 비밀 값(API 키)은 이 파일에만 두고 저장소에 올리지 않는다."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
 def _int(name: str, default: int) -> int:
     """정수 환경변수 읽기."""
     return int(os.getenv(name, str(default)))
@@ -35,6 +49,7 @@ class Settings:
     blender_path: str | None = None
     max_render_frames: int = 18_000
     max_render_triangles: int = 20_000_000
+    paper_model: str = "claude-opus-5-5"
 
     @property
     def max_upload_bytes(self) -> int:
@@ -44,6 +59,7 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         """환경변수로 설정 만들기."""
+        load_env_file(BACKEND_DIR / ".env")
         data_dir = BACKEND_DIR / "data"
         default_db = f"sqlite+aiosqlite:///{(data_dir / 'svs.db').as_posix()}"
         database_url = os.getenv("DATABASE_URL", default_db)
@@ -62,4 +78,5 @@ class Settings:
             blender_path=find_blender(),
             max_render_frames=_int("MAX_RENDER_FRAMES", 18_000),
             max_render_triangles=_int("MAX_RENDER_TRIANGLES", 20_000_000),
+            paper_model=os.getenv("SVS_PAPER_MODEL", "claude-opus-5-5"),
         )

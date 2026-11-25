@@ -1,5 +1,8 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  PaperEstimate,
+  PaperResult,
+  PaperStatus,
   GpuReport,
   AnalysisParams,
   AssistantPlan,
@@ -130,6 +133,21 @@ export const jobs = {
   list: (projectId: number) => request<Job[]>(`/jobs?project_id=${projectId}&limit=50`),
   get: (id: number) => request<Job>(`/jobs/${id}`),
   cancel: (id: number) => request<Job>(`/jobs/${id}/cancel`, { method: "POST" }),
+};
+
+function paperForm(file: File, focus: string): FormData {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("focus", focus);
+  return form;
+}
+
+export const papers = {
+  status: () => request<PaperStatus>("/papers/status"),
+  estimate: (projectId: number, file: File, focus: string) =>
+    request<PaperEstimate>(`/projects/${projectId}/papers/estimate`, { method: "POST", body: paperForm(file, focus) }),
+  extract: (projectId: number, file: File, focus: string) =>
+    request<PaperResult>(`/projects/${projectId}/papers/extract`, { method: "POST", body: paperForm(file, focus) }),
 };
 
 export const renders = {

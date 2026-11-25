@@ -9,6 +9,7 @@ import { NumberField } from "../../inspector/NumberField";
 import { Section } from "../../inspector/sections";
 import { useChiralBuild } from "./build";
 import { applyPreset, checkValue, lookFor, materialAfterChange, modelInfo, sliderRange, sourceState, useChiralCatalog } from "./catalog";
+import { PaperReader } from "./PaperReader";
 import { SourceEditor } from "./SourceEditor";
 
 type Patch = (patch: Partial<SceneObject>) => void;
@@ -102,6 +103,10 @@ export function ChiralStructureSection({ object, patch }: { object: SceneObject;
         </Select>
       </Field>
       {active ? <PresetNotes preset={active} /> : null}
+      <PaperReader
+        structure={structure}
+        onApply={(name, value, source) => setStructure({ ...structure, [name]: value }, { ...sources, [name]: source })}
+      />
 
       {info.fields.map((field) => (
         <FieldRow

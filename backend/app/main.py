@@ -19,6 +19,7 @@ from app.jobs.models import Job  # noqa: F401
 from app.jobs.router import router as jobs_router
 from app.jobs.runner import JobRunner, fail_unfinished
 from app.presets.router import router as presets_router
+from app.papers.router import router as papers_router
 from app.projects.router import router as projects_router
 from app.publication.router import router as publication_router
 from app.render.models import Render
@@ -87,7 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
-        render_router, figures_router, simulations_router, chiral_router, publication_router,
+        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router,
     ):
         app.include_router(router)
     return app

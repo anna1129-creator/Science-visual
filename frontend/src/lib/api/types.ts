@@ -328,6 +328,53 @@ export interface GpuReport {
   error?: string;
 }
 
+/** 논문 읽기(Claude API) 상태. 키 값은 보내지 않고 있는지만. */
+export interface PaperStatus {
+  key_configured: boolean;
+  model: string;
+  priced: boolean;
+}
+
+export interface PaperEstimate {
+  model: string;
+  pages: number;
+  input_tokens: number;
+  max_output_tokens: number;
+  max_cost_usd: number | null;
+}
+
+export interface PaperValue {
+  field: string;
+  value: number | null;
+  unit: string;
+  basis: "stated_in_text" | "measured_from_figure" | "not_reported";
+  page: number | null;
+  figure: string;
+  quote: string;
+  note: string;
+  verified: boolean;
+  verified_page: number | null;
+}
+
+export interface PaperStep {
+  order: number;
+  name: string;
+  conditions: string;
+  page: number | null;
+  quote: string;
+  verified: boolean;
+  verified_page: number | null;
+}
+
+export interface PaperResult {
+  values: PaperValue[];
+  steps: PaperStep[];
+  summary: string;
+  model: string;
+  usage: { input_tokens: number; output_tokens: number; cost_usd: number | null };
+  disclosure: string[];
+}
+
 export type CaptionPlace = "lower_left" | "lower_center" | "upper_left";
 
 /** 자막 · 제목(보기 설정). 렌더 뒤 그림 위에 얹는다. */
