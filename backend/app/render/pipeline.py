@@ -123,7 +123,8 @@ WORKER_README = """SVS cloud render package
    (split long renders: --start 0 --end 239, then --start 240 --end 479 ...)
    Captions are drawn on the frames after rendering when Pillow is installed (pip install pillow);
    otherwise the report says so and the frames have no captions.
-3. Bring back the frames folder and frames/worker_report.json.
+3. Zip the frames folder (zip -r svs_frames.zip frames) and bring it back: SVS editor → Timeline → Final video → choose this package → Bring in.
+   Rented GPU server: cloud/gpu_server.sh in the SVS repository does steps 1–3 in one command.
 
 The package holds meshes, colours, camera and lights only (no papers, no source data files).
 Frames already rendered are skipped; a failed range can simply be run again.

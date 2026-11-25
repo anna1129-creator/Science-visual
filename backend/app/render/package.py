@@ -440,6 +440,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         progress(1.0)
     return {
         "frames": len(times),
+        "frame_offset": round(times[0] * fps) if not settings["still"] else None,  # 전체 영상에서 첫 프레임 번호(부분 렌더 합치기)
         "width": width,
         "height": height,
         "fps": fps,

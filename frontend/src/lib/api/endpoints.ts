@@ -1,5 +1,6 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  FinalStatus,
   Storyboard,
   StoryboardExample,
   PaperEstimate,
@@ -158,6 +159,18 @@ export const storyboard = {
     sendJson<{ duration: number; objects: number; warnings: { code: string; params: Record<string, unknown> }[] }>("/storyboard/preview", "POST", { storyboard: board }),
   project: (board: Storyboard, projectId: number | null) =>
     sendJson<{ project_id: number; duration: number }>("/storyboard/project", "POST", { storyboard: board, project_id: projectId }),
+};
+
+export const finalCut = {
+  status: (projectId: number) => request<FinalStatus>(`/projects/${projectId}/final`),
+  importZip: (projectId: number, renderId: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("render_id", String(renderId));
+    return request<{ imported: number; first: number; last: number }>(`/projects/${projectId}/final/import`, { method: "POST", body: form });
+  },
+  encode: (projectId: number) => request<{ size: number; encoding: string }>(`/projects/${projectId}/final/encode`, { method: "POST" }),
+  clear: (projectId: number) => request<void>(`/projects/${projectId}/final`, { method: "DELETE" }),
 };
 
 export const renders = {

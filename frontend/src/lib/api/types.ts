@@ -378,6 +378,17 @@ export interface PaperResult {
   storyboard_quotes: { name: string; basis: string; verified: boolean; verified_page: number | null }[];
 }
 
+/** 최종 영상(GPU 결과 모음) 상태. missing 은 빠진 프레임 번호 구간 [처음, 끝]. */
+export interface FinalStatus {
+  fps: number | null;
+  width: number | null;
+  height: number | null;
+  count: number;
+  expected: number | null;
+  missing: [number, number][];
+  video: { size: number } | null;
+}
+
 export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness" | "note";
 export type StoryMetal = "Au" | "Ag" | "Pd" | "Pt";
 

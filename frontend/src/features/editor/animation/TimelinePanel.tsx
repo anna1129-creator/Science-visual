@@ -25,6 +25,7 @@ import {
   stepCounts,
 } from "./keys";
 import { CaptionsSection } from "./CaptionsSection";
+import { FinalCutSection } from "./FinalCutSection";
 import { RenderDialog } from "./RenderDialog";
 
 function KeyChips({ times, current, onJump, onRemove }: { times: number[]; current: number; onJump: (t: number) => void; onRemove: (t: number) => void }) {
@@ -264,6 +265,8 @@ export function TimelinePanel({ projectId, datasets, series, capabilities, flush
       </section>
 
       <CaptionsSection anim={anim} time={time} setAnim={setAnim} onJump={jump} />
+
+      <FinalCutSection projectId={projectId} />
 
       {anim.tracks.length ? (
         <section className="flex flex-wrap items-center gap-1">
