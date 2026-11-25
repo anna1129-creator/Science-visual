@@ -1,5 +1,7 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  Storyboard,
+  StoryboardExample,
   PaperEstimate,
   PaperResult,
   PaperStatus,
@@ -148,6 +150,14 @@ export const papers = {
     request<PaperEstimate>(`/projects/${projectId}/papers/estimate`, { method: "POST", body: paperForm(file, focus) }),
   extract: (projectId: number, file: File, focus: string) =>
     request<PaperResult>(`/projects/${projectId}/papers/extract`, { method: "POST", body: paperForm(file, focus) }),
+};
+
+export const storyboard = {
+  examples: () => request<StoryboardExample[]>("/storyboard/examples"),
+  preview: (board: Storyboard) =>
+    sendJson<{ duration: number; objects: number; warnings: { code: string; params: Record<string, unknown> }[] }>("/storyboard/preview", "POST", { storyboard: board }),
+  project: (board: Storyboard, projectId: number | null) =>
+    sendJson<{ project_id: number; duration: number }>("/storyboard/project", "POST", { storyboard: board, project_id: projectId }),
 };
 
 export const renders = {

@@ -317,7 +317,7 @@ export interface ParticleSetting {
   size: number;
 }
 
-export type Interpolation = "linear" | "smooth";
+export type Interpolation = "linear" | "smooth" | "spline";
 
 /** 렌더에 쓸 수 있는 GPU(서버가 Blender 로 찾음). auto = 자동 장치가 고를 종류(없으면 CPU). */
 export interface GpuReport {
@@ -373,6 +373,43 @@ export interface PaperResult {
   model: string;
   usage: { input_tokens: number; output_tokens: number; cost_usd: number | null };
   disclosure: string[];
+  storyboard: Storyboard | null;
+  storyboard_error: string | null;
+  storyboard_quotes: { name: string; basis: string; verified: boolean; verified_page: number | null }[];
+}
+
+export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness" | "note";
+export type StoryMetal = "Au" | "Ag" | "Pd" | "Pt";
+
+/** 줄거리(서버 app/storyboard/schema.py 와 같다). */
+export interface Shot {
+  kind: ShotKind;
+  duration: number;
+  title: string;
+  subtitle: string;
+  metal: StoryMetal | null;
+  metals: StoryMetal[];
+  amount: number | null;
+  page: number | null;
+  quote: string;
+}
+
+export interface Storyboard {
+  title: string;
+  reference: string;
+  subject: {
+    model: "helicoid" | "particle_helix" | "rod_stack" | "gammadion" | "helix_array";
+    material: StoryMetal;
+    handedness: "right" | "left";
+    params: { name: string; value: number; basis: "stated_in_text" | "measured_from_figure" | "assumed"; page: number | null; quote: string }[];
+  };
+  shots: Shot[];
+  note: string;
+}
+
+export interface StoryboardExample {
+  id: string;
+  storyboard: Storyboard;
 }
 
 export type CaptionPlace = "lower_left" | "lower_center" | "upper_left";
@@ -507,6 +544,8 @@ export interface RenderSettings {
   target: "local" | "cloud_package";
   look: "scientific" | "cinematic";
   captions: boolean;
+  profile: "custom" | "preview" | "final";
+  start: number;
 }
 
 export interface RenderOutput {

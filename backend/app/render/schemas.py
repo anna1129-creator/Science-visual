@@ -32,6 +32,8 @@ class RenderSettings(Strict):
     target: Literal["local", "cloud_package"] = "local"
     look: Literal["scientific", "cinematic"] = "scientific"
     captions: bool = True
+    profile: Literal["custom", "preview", "final"] = "custom"
+    start: float = Field(0.0, ge=0, le=3600)
 
     @model_validator(mode="after")
     def _check(self):
@@ -49,6 +51,8 @@ class RenderSettings(Strict):
                 raise ValueError("mp4 needs even width and height")
         if self.transparent and self.output == "mp4":
             raise ValueError("mp4 cannot be transparent")
+        if self.profile == "final" and self.engine != "cycles":
+            raise ValueError("final profile needs cycles")
         return self
 
 

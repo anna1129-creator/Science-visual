@@ -155,6 +155,7 @@ export function TimelinePanel({ projectId, datasets, series, capabilities, flush
             <Select value={anim.interpolation} onChange={(e) => setAnim((a) => ({ ...a, interpolation: e.target.value as Interpolation }))}>
               <option value="smooth">{t("timeline.interp.smooth")}</option>
               <option value="linear">{t("timeline.interp.linear")}</option>
+              <option value="spline">{t("timeline.interp.spline")}</option>
             </Select>
           </Field>
           <p className="text-[11px] text-muted">{t("timeline.interpNote")}</p>

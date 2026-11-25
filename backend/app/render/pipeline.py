@@ -168,13 +168,16 @@ def step_encode(state: dict) -> None:
     elif settings["output"] == "mp4":
         target = state["dir"] / "video.mp4"
         fps = state["report"]["fps"]
+        final = settings.get("profile") == "final"
+        crf, preset = ("14", "slow") if final else ("18", "medium")
         cmd = [_ffmpeg(), "-y", "-loglevel", "error", "-framerate", str(fps), "-i", str(frames_dir / "frame_%05d.png"),
-               "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)]
+               "-c:v", "libx264", "-preset", preset, "-crf", crf, *(["-tune", "film"] if final else []), "-profile:v", "high",
+               "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)]
         code, tail = _run(cmd, state, lambda _line: None)
         if code != 0 or not target.is_file():
             raise DataError("render_encode_failed", message=" | ".join(tail[-5:])[:600])
         outputs.append({"kind": "video", "filename": target.name, "size": target.stat().st_size})
-        state["report"]["encoding"] = "ffmpeg libx264, CRF 18, yuv420p (4:2:0 chroma subsampling), +faststart"
+        state["report"]["encoding"] = f"ffmpeg libx264 high, preset {preset}, CRF {crf}{', tune film' if final else ''}, yuv420p (4:2:0), +faststart"
     else:
         target = state["dir"] / "frames.zip"
         with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_STORED) as zf:

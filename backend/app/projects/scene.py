@@ -323,7 +323,7 @@ class Animation(Strict):
 
     duration: float = Field(10.0, gt=0, le=MAX_DURATION)
     fps: int = Field(30, ge=1, le=120)
-    interpolation: Literal["linear", "smooth"] = "smooth"
+    interpolation: Literal["linear", "smooth", "spline"] = "smooth"
     camera: list[CameraKey] = Field(default_factory=list, max_length=MAX_KEYS)
     tracks: list[ObjectTrack] = Field(default_factory=list, max_length=MAX_OBJECTS)
     data_time: DataTime = DataTime()

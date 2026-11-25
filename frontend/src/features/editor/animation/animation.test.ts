@@ -192,3 +192,14 @@ describe("grow (same values as the server tests)", () => {
     expect(growAt(undefined, 1, "linear")).toBeNull();
   });
 });
+
+describe("spline camera (same values as the server tests)", () => {
+  const keys = [0, 2, 4].map((time, i) => ({ time, position: [i * 10, 0, 0] as [number, number, number], target: [0, 0, 0] as [number, number, number], fov: 30 }));
+  const anim = { ...emptyAnimation(), duration: 4, camera: keys, interpolation: "spline" as const };
+  const x = (t: number) => cameraAt(anim, t, null)!.position[0];
+  it("passes the keys and keeps moving through the middle key", () => {
+    expect(x(2)).toBeCloseTo(10);
+    expect((x(2.001) - x(1.999)) / 0.002).toBeCloseTo(5, 2);
+    expect((x(0.002) - x(0)) / 0.002).toBeLessThan(1);
+  });
+});

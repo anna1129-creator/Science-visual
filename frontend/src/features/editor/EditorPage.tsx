@@ -68,7 +68,9 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const setTimeline = useEditor((s) => s.setTimeline);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("panel") === "timeline") setBottom("timeline");
+    const panel = new URLSearchParams(window.location.search).get("panel");
+    if (panel === "timeline") setBottom("timeline");
+    if (panel === "publication") setRight("publication");
   }, []);
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);

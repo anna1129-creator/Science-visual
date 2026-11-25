@@ -27,6 +27,7 @@ from app.render.router import router as render_router
 from app.series.router import router as series_router
 from app.simulations.models import Simulation
 from app.simulations.router import router as simulations_router
+from app.storyboard.router import router as storyboard_router
 from app.storage.local import LocalStorage
 from app.system.router import router as system_router
 
@@ -88,7 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
-        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router,
+        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, storyboard_router,
     ):
         app.include_router(router)
     return app

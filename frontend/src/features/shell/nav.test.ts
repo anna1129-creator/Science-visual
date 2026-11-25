@@ -6,6 +6,7 @@ describe("navigation", () => {
     expect(NAV_ITEMS.map((n) => n.key)).toEqual([
       "dashboard",
       "projects",
+      "paper",
       "simulation",
       "dataviz",
       "molecular",
@@ -19,7 +20,7 @@ describe("navigation", () => {
 
   it("features that are not built have no link", () => {
     const linked = NAV_ITEMS.filter((n) => n.href).map((n) => n.key);
-    expect(linked).toEqual(["dashboard", "projects", "simulation", "dataviz", "animation", "figure", "render", "settings"]);
+    expect(linked).toEqual(["dashboard", "projects", "paper", "simulation", "dataviz", "animation", "figure", "render", "settings"]);
   });
 
   it("marks the active item", () => {

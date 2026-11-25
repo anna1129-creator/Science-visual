@@ -13,9 +13,14 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.papers import quotes
+from typing import get_args
 
-PROMPT_VERSION = "paper-values-2026-11-25"
+from pydantic import ValidationError
+
+from app.papers import quotes
+from app.storyboard import schema as sb_schema
+
+PROMPT_VERSION = "paper-values-storyboard-2026-11-25"
 FIELDS = ("edge", "gap_width", "gap_depth", "corner_radius", "shell_thickness", "seed_diameter", "other")
 BASES = ("stated_in_text", "measured_from_figure", "not_reported")
 # 1M 토큰당 달러(입력, 출력) — claude-api 문서 2026-11-03 표. 모르는 모델은 요금을 계산하지 않는다.
@@ -33,7 +38,17 @@ Rules:
 - Fields: edge = cube edge length of the particle; gap_width = width of the chiral gaps; gap_depth = depth of the gaps;
   corner_radius = rounding of the cube edges; shell_thickness = thickness of any coating (e.g. silica);
   seed_diameter = diameter of a seed left inside; other = anything else important for the 3D shape (name it in "note").
-- "steps": the synthesis or fabrication steps in order, with conditions (reagents, temperature, time) exactly as reported, each with a verbatim quote."""
+- "steps": the synthesis or fabrication steps in order, with conditions (reagents, temperature, time) exactly as reported, each with a verbatim quote.
+- "storyboard": a short explanatory video plan built ONLY from these parts:
+  subject.model: helicoid (cube-like particle with chiral gaps) | particle_helix (nanoparticles on a helix) | rod_stack (twisted rods)
+  | gammadion (planar metamaterial) | helix_array (array of helices). Pick the closest; if none fits, still pick one and say so in "summary".
+  subject.params: values for the model fields (helicoid: edge, gap_width, gap_depth, corner_radius, shell_thickness;
+  particle_helix: particle_diameter, count, turns, helix_radius, pitch, scaffold_diameter; rod_stack: rods, length, diameter, separation, twist),
+  each with basis stated_in_text | measured_from_figure | assumed and a verbatim quote when not assumed.
+  shots (in order, 3-8 shots, 2-5 s each): intro | coat | etch_to_seed | grow_fill | remove_shell | compare_materials | compare_handedness | note.
+  coat/etch_to_seed/grow_fill/remove_shell are only for helicoid and need the earlier step (etch after coat, grow after etch).
+  coat.amount = shell thickness (nm); etch_to_seed.amount = seed radius (nm); grow_fill.metal = grown metal; compare_materials.metals = 2-4 metals.
+  Use "note" for steps with no shape change. Titles are short; subtitles give conditions and the figure number. Use only what the paper reports."""
 
 SCHEMA = {
     "type": "object",
@@ -72,8 +87,56 @@ SCHEMA = {
             },
         },
         "summary": {"type": "string"},
+        "storyboard": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "reference": {"type": "string"},
+                "subject": {
+                    "type": "object",
+                    "properties": {
+                        "model": {"type": "string", "enum": list(get_args(sb_schema.Model))},
+                        "material": {"type": "string", "enum": list(get_args(sb_schema.Metal))},
+                        "handedness": {"type": "string", "enum": ["right", "left"]},
+                        "params": {"type": "array", "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "value": {"type": "number"},
+                                "basis": {"type": "string", "enum": ["stated_in_text", "measured_from_figure", "assumed"]},
+                                "page": {"type": ["integer", "null"]},
+                                "quote": {"type": "string"},
+                            },
+                            "required": ["name", "value", "basis", "page", "quote"],
+                            "additionalProperties": False,
+                        }},
+                    },
+                    "required": ["model", "material", "handedness", "params"],
+                    "additionalProperties": False,
+                },
+                "shots": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": list(get_args(sb_schema.ShotKind))},
+                        "duration": {"type": "number"},
+                        "title": {"type": "string"},
+                        "subtitle": {"type": "string"},
+                        "metal": {"anyOf": [{"type": "string", "enum": list(get_args(sb_schema.Metal))}, {"type": "null"}]},
+                        "metals": {"type": "array", "items": {"type": "string", "enum": list(get_args(sb_schema.Metal))}},
+                        "amount": {"type": ["number", "null"]},
+                        "page": {"type": ["integer", "null"]},
+                        "quote": {"type": "string"},
+                    },
+                    "required": ["kind", "duration", "title", "subtitle", "metal", "metals", "amount", "page", "quote"],
+                    "additionalProperties": False,
+                }},
+                "note": {"type": "string"},
+            },
+            "required": ["title", "reference", "subject", "shots", "note"],
+            "additionalProperties": False,
+        },
     },
-    "required": ["values", "steps", "summary"],
+    "required": ["values", "steps", "summary", "storyboard"],
     "additionalProperties": False,
 }
 
@@ -129,6 +192,7 @@ async def extract(client, model: str, pdf: bytes, focus: str) -> dict:
         found = quotes.find_quote(item["quote"], pages, item.get("page"))
         item["verified"] = found is not None
         item["verified_page"] = found
+    result["storyboard"], result["storyboard_error"], result["storyboard_quotes"] = check_storyboard(result.get("storyboard"), pages)
     usage = response.usage
     result["usage"] = {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
                        "cost_usd": cost_usd(response.model, usage.input_tokens, usage.output_tokens)}
@@ -136,6 +200,38 @@ async def extract(client, model: str, pdf: bytes, focus: str) -> dict:
     result["request_id"] = getattr(response, "_request_id", None)
     result["prompt_version"] = PROMPT_VERSION
     return result
+
+
+def check_storyboard(raw: dict | None, pages: list[str]) -> tuple[dict | None, str | None, list[dict]]:
+    """AI 줄거리를 서버 형식으로 검사(길이 · 글자 수를 맞추고), 값마다 인용을 원문과 대조."""
+    if not raw:
+        return None, "storyboard_missing", []
+    fixed = json.loads(json.dumps(raw))
+    fixed["title"] = (fixed.get("title") or "Untitled")[:160]
+    fixed["reference"] = (fixed.get("reference") or "")[:300]
+    fixed["note"] = (fixed.get("note") or "Schematic: timing, camera and lighting are not from the paper.")[:240]
+    fixed["shots"] = list(fixed.get("shots") or [])[:20]
+    for shot in fixed["shots"]:
+        shot["duration"] = min(max(float(shot.get("duration") or 3), 1.0), 30.0)
+        shot["title"] = (shot.get("title") or shot.get("kind") or "Step")[:120]
+        shot["subtitle"] = (shot.get("subtitle") or "")[:240]
+        shot["quote"] = (shot.get("quote") or "")[:600]
+        shot["metals"] = list(shot.get("metals") or [])[:4]
+        if shot.get("amount") is not None and shot["amount"] <= 0:
+            shot["amount"] = None
+    subject = fixed.get("subject") or {}
+    subject["params"] = list(subject.get("params") or [])[:30]
+    for param in subject["params"]:
+        param["quote"] = (param.get("quote") or "")[:600]
+    try:
+        board = sb_schema.Storyboard.model_validate(fixed).model_dump()
+    except ValidationError as exc:
+        return None, str(exc)[:500], []
+    checks = []
+    for param in board["subject"]["params"]:
+        found = quotes.find_quote(param["quote"], pages, param["page"]) if param["basis"] != "assumed" else None
+        checks.append({"name": param["name"], "basis": param["basis"], "verified": found is not None, "verified_page": found})
+    return board, None, checks
 
 
 def log_request(path: Path, *, project_id: int, filename: str, pdf: bytes, result: dict) -> None:

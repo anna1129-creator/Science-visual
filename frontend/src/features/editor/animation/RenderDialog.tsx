@@ -44,6 +44,8 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
     target: "local",
     look: "scientific",
     captions: true,
+    profile: "custom",
+    start: 0,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -98,7 +100,22 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
           <Button disabled={gpu === "checking"} onClick={() => void checkGpu()}>
             {t("render.gpuCheck")}
           </Button>
-          <Button onClick={() => set({ engine: "cycles", device: "auto", look: "cinematic", resolution: "1080p", samples: 1024 })}>{t("render.finalPreset")}</Button>
+          <Select
+            value={settings.profile}
+            aria-label={t("render.profile")}
+            onChange={(e) => {
+              const profile = e.target.value as RenderSettings["profile"];
+              if (profile === "preview")
+                set({ profile, engine: "cycles", device: "auto", look: "cinematic", target: "local", resolution: "custom", width: 640, height: 360, samples: 24, denoise: true, fps: 12 });
+              else if (profile === "final")
+                set({ profile, engine: "cycles", device: "auto", look: "cinematic", target: "cloud_package", resolution: "4k", samples: 1024, denoise: false, fps: null });
+              else set({ profile });
+            }}
+          >
+            <option value="custom">{t("render.profileCustom")}</option>
+            <option value="preview">{t("render.profilePreview")}</option>
+            <option value="final">{t("render.profileFinal")}</option>
+          </Select>
           {gpuText ? <span className="text-[11px] text-muted">{gpuText}</span> : null}
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -195,7 +212,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             checked={settings.denoise}
             disabled={settings.engine === "eevee"}
             onChange={(denoise) => {
-              if (denoise && processing && processing.state !== "confirmed") setAsking(true);
+              if (denoise && settings.profile !== "preview" && processing && processing.state !== "confirmed") setAsking(true);
               else set({ denoise });
             }}
           />
@@ -218,6 +235,13 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
           />
         ) : null}
         {anim.captions?.length ? <Toggle label={t("render.captions")} checked={settings.captions} onChange={(captions) => set({ captions })} /> : null}
+        {settings.still ? null : (
+          <Field label={t("render.startAt")} hint={t("render.startHint")}>
+            <TextInput type="number" min={0} max={anim.duration} step={0.5} value={settings.start}
+              onChange={(e) => set({ start: Math.max(0, Number(e.target.value) || 0) })} />
+          </Field>
+        )}
+        {settings.profile !== "custom" ? <Notice tone="info">{t(settings.profile === "preview" ? "render.profilePreviewNote" : "render.profileFinalNote")}</Notice> : null}
         <Toggle label={t("render.transparent")} checked={settings.transparent} disabled={settings.output === "mp4"} onChange={(transparent) => set({ transparent })} />
         <p className="text-[11px] text-muted">
           {settings.still

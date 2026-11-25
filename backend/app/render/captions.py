@@ -81,25 +81,25 @@ def burn(path: Path, items: list[dict]) -> None:
     gap = round(12 * unit)
     layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    stack = {"lower_left": 0, "lower_center": 0, "upper_left": 0}
+    stack = {"lower_left": 0, "lower_center": 0, "upper_left": 0, "upper_right": 0}
     for item in items:
         a = item["alpha"]
         lines = [(item["title"], title_font, (255, 255, 255)), *([(item["subtitle"], sub_font, (196, 214, 240))] if item["subtitle"] else [])]
         sizes = [draw.textbbox((0, 0), text, font=font) for text, font, _ in lines]
         block_h = sum(b[3] - b[1] for b in sizes) + gap * (len(lines) - 1)
         place = item["place"]
-        if place == "upper_left":
+        if place in ("upper_left", "upper_right"):
             y = margin_y + stack[place]
         else:
             y = h - margin_y - block_h - stack[place]
         stack[place] += block_h + 3 * gap
-        if place != "lower_center":
+        if place in ("lower_left", "upper_left"):
             bar_h = block_h
             draw.rectangle([margin_x - round(22 * unit), y + round(4 * unit), margin_x - round(16 * unit), y + bar_h],
                            fill=(122, 176, 255, round(230 * a)))
         for (text, font, color), box in zip(lines, sizes):
             tw = box[2] - box[0]
-            x = (w - tw) / 2 if place == "lower_center" else margin_x
+            x = (w - tw) / 2 if place == "lower_center" else (w - margin_x - tw) if place == "upper_right" else margin_x
             shadow = max(1, round(2 * unit))
             draw.text((x + shadow, y + shadow - box[1]), text, font=font, fill=(0, 0, 0, round(150 * a)))
             draw.text((x, y - box[1]), text, font=font, fill=(*color, round(255 * a)))

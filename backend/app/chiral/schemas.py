@@ -48,6 +48,8 @@ class Helicoid(Strict):
     - reach ≥ 1: 틈이 모서리에 닿는 곳에서 비스듬한 틈이 모서리를 건너 옆면 틈과 이어진다(논문의 '모서리마다 기울어진 틈').
     - twist(휨) · tilt(깊이 따라 도는 각)는 기본 0(그림 1 처럼 곧게). SEM 처럼 휘게 하려면 twist 를 올린다.
     - 여섯 면은 정육면체 회전으로만 옮겨 432(O) 점군을 가진다(거울 대칭 없음). 실제 입자의 고지수 면은 재현하지 않는다.
+    - shell_shape: rounded = 바깥이 둥근 덩어리(논문 TEM 그림 2d · 3a 처럼 두꺼운 실리카), conformal = 입자 겉을 따라 같은 두께.
+      어느 쪽이든 안쪽(입자와 닿는 면)은 입자 모양 그대로다.
     - core = hollow: 금속을 녹여 낸 실리카 주형(껍질 바깥면 + 입자 모양의 빈 속). 껍질 두께가 있어야 한다.
     """
 
@@ -63,6 +65,7 @@ class Helicoid(Strict):
     offset: float = Field(0.14, ge=0, le=0.6, allow_inf_nan=False, json_schema_extra={"unit": "half_edge"})
     corner_radius: float = nm(14, 1000, allow_zero=True)
     shell_thickness: float = nm(0, 500, allow_zero=True)
+    shell_shape: Literal["rounded", "conformal"] = "rounded"
     core: Literal["filled", "hollow"] = "filled"
     resolution: int = Field(80, ge=24, le=160)
 

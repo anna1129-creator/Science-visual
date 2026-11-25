@@ -28,6 +28,7 @@ from mathutils import Matrix, Vector  # noqa: E402
 AMBIENT_SCALE = 1 / math.pi
 SHADOW_ANGLE = {"none": 0.0, "hard": 0.0, "soft": math.radians(3.0)}
 FILTER_WIDTH = {"off": 0.01, "standard": 1.5, "high": 2.0}
+ADAPTIVE = {"preview": 0.03, "custom": 0.01, "final": 0.005}  # 남은 잡음 기준(낮을수록 깨끗, 오래 걸림)
 
 
 def srgb_to_linear(c):
@@ -227,8 +228,21 @@ def setup_render(scene, settings, frames_dir, device_request):
         scene.cycles.samples = int(settings["samples"])
         scene.cycles.use_denoising = bool(settings.get("denoise"))
         scene.cycles.filter_width = FILTER_WIDTH[settings["anti_aliasing"]]
+        profile = settings.get("profile", "custom")
         scene.cycles.use_adaptive_sampling = True  # 잡음이 기준보다 작아진 픽셀은 일찍 멈춤(표본 수는 최대값)
-        scene.cycles.adaptive_threshold = 0.01
+        scene.cycles.adaptive_threshold = ADAPTIVE[profile]
+        scene.cycles.adaptive_min_samples = 0
+        scene.cycles.blur_glossy = 0.5  # 반사의 반사에서 생기는 밝은 점(파이어플라이) 줄이기, 모양 · 색은 그대로
+        scene.cycles.use_light_tree = True
+        render.use_persistent_data = True  # 프레임마다 장면 · BVH 를 다시 만들지 않음(애니메이션이 빨라짐)
+        if scene.cycles.use_denoising:
+            scene.cycles.denoiser = "OPENIMAGEDENOISE"
+            scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+            scene.cycles.denoising_prefilter = "ACCURATE"
+            try:
+                scene.cycles.denoising_use_gpu = kind != "CPU"
+            except AttributeError:
+                pass
         if settings.get("look") == "cinematic":
             # 실리카 유리 안쪽 금속이 보이려면 투과 · 반사가 여러 번 튀어야 한다(기본 12 → 16, 투과 12)
             scene.cycles.max_bounces = 16
@@ -539,8 +553,8 @@ def setup_cinematic(scene, pkg, camera):
     glare = ct.nodes.new("CompositorNodeGlare")
     glare.glare_type = "BLOOM"
     try:
-        glare.threshold = 0.9
-        glare.mix = -0.6
+        glare.threshold = 1.2
+        glare.mix = -0.8
     except AttributeError:
         pass
     ct.links.new(haze.outputs[0], glare.inputs["Image"])

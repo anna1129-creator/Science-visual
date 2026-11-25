@@ -101,7 +101,8 @@ async def start_render(
     if frames > settings.max_render_frames:
         raise api_error(422, "render_too_many_frames", frames=frames, limit=settings.max_render_frames)
     publication = Scene.model_validate(project.scene).publication.model_dump()
-    used = ["ai_processing"] if options["denoise"] and options["engine"] == "cycles" else []
+    # 미리 보기 프로필의 잡음 제거는 확인용(화면에 PREVIEW 표시, 제출용 아님)이라 제출처 확인을 묻지 않는다
+    used = ["ai_processing"] if options["denoise"] and options["engine"] == "cycles" and options["profile"] != "preview" else []
     for feature in used:
         try:
             publication_rules.require(publication, feature)

@@ -9,6 +9,7 @@ export const ko: Messages = {
 
   "nav.dashboard": "대시보드",
   "nav.projects": "프로젝트 라이브러리",
+  "nav.paper": "논문 → 영상",
   "nav.simulation": "과학 시뮬레이션 랩",
   "nav.dataviz": "데이터 시각화 스튜디오",
   "nav.molecular": "분자 시각화 스튜디오",
@@ -878,6 +879,7 @@ export const ko: Messages = {
   "timeline.interpolation": "키 사이",
   "timeline.interp.smooth": "부드럽게(천천히 시작 · 끝)",
   "timeline.interp.linear": "일정한 속도",
+  "timeline.interp.spline": "곡선 (카메라가 키에서 멈추지 않음)",
   "timeline.interpNote": "보임 여부는 섞지 않고 앞 키 값을 유지해요.",
   "timeline.camera": "카메라 키",
   "timeline.addCameraKey": "지금 보기를 이 시각에 키로",

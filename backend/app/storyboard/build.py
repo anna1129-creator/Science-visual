@@ -1,0 +1,246 @@
+"""줄거리 → 장면(물체 · 키 · 자라나기 · 자막 · 카메라). 같은 줄거리는 늘 같은 장면이 된다(무작위 없음).
+
+정해진 동작만 만든다:
+- intro: 주인공을 보여 줌
+- coat: 둥근 껍질(실리카, 굴절률 1.45)이 나타남. 안쪽 면은 입자 모양 그대로(core = hollow 주형)
+- etch_to_seed: 안의 금속을 바깥부터 줄어드는 구와의 교집합으로 깎아 둥근 씨앗만 남김
+- grow_fill: 씨앗에서 커지는 구와 최종 모양의 교집합 → 처음엔 둥글다가 주형을 채움
+- remove_shell: 껍질이 사라짐
+- compare_materials · compare_handedness: 같은 모양을 금속별 · 손잡이별로 나란히
+- note: 자막만
+시간 · 카메라는 모식도다(줄거리 note 를 마지막 자막에 넣는다).
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from app.chiral import builders as chiral_builders
+from app.chiral import optics
+from app.chiral.router import BuildIn as ChiralBuild
+from app.storyboard.schema import SHELL_SHOTS, Storyboard
+
+FPS = 24
+FOV = 30.0
+ASPECT = 16 / 9
+MARGIN = 1.3          # 담을 반지름에 곱하는 여유(자막 자리)
+CORE = 0.99           # 주형 안쪽 면과 겹쳐 그려지지 않게 금속은 1 % 작게
+MOULD_SEE = 0.4       # 녹이기 · 채우기 동안 주형 불투명도(속이 보이게)
+DEFAULT_SHELL = 40.0  # 줄거리에 두께가 없을 때(nm)
+DEFAULT_SEED = 0.12   # 씨앗 반지름 = 입자 반지름 × 0.12 (줄거리에 없을 때)
+GLASS = {"base_color": "#eef6ff", "roughness": 0.05, "metalness": 0.0}
+DETAIL = {"helicoid": {"resolution": 110}}
+
+
+class StoryboardError(ValueError):
+    """만들 수 없는 줄거리. code 는 화면 번역 코드, params 는 값."""
+
+    def __init__(self, code: str, **params):
+        super().__init__(code)
+        self.code, self.params = code, params
+
+
+def metal_look(metal: str) -> dict:
+    """측정 반사율 색(화면용). 렌더는 측정 n, k 를 쓴다."""
+    return {"base_color": optics.conductor(metal)["srgb"], "roughness": 0.28, "metalness": 1.0}
+
+
+def structure_for(sb: Storyboard, warnings: list[dict], **override) -> dict:
+    """주인공 구조(모형 기본값 + 줄거리 값). 모형에 없는 이름은 무시하고 알린다."""
+    base = {"model": sb.subject.model, "material": sb.subject.material, "handedness": sb.subject.handedness, **DETAIL.get(sb.subject.model, {})}
+    probe = ChiralBuild.model_validate({"structure": {"model": sb.subject.model}}).structure
+    fields = set(type(probe).model_fields)
+    for p in sb.subject.params:
+        if p.name in fields and p.name not in ("model", "material", "handedness"):
+            base[p.name] = p.value
+        elif not override.get("_quiet"):
+            warnings.append({"code": "storyboard_param_ignored", "params": {"name": p.name}})
+    base.update({k: v for k, v in override.items() if not k.startswith("_")})
+    try:
+        return ChiralBuild.model_validate({"structure": base}).structure.model_dump()
+    except ValueError as exc:
+        raise StoryboardError("storyboard_bad_structure", message=str(exc)[:300]) from exc
+
+
+def radius_of(structure: dict) -> float:
+    """만든 모양을 덮는 구의 반지름(원점 기준)."""
+    coarse = {**structure, "resolution": 48} if structure.get("model") == "helicoid" else structure  # 크기만 재므로 거칠게
+    built = chiral_builders.build(ChiralBuild.model_validate({"structure": coarse}).structure)
+    pts = np.concatenate([p[1] for p in built.parts])
+    return float(np.linalg.norm(pts, axis=1).max())
+
+
+def check_order(sb: Storyboard) -> None:
+    """동작 순서 · 지원 확인."""
+    seen = set()
+    for i, shot in enumerate(sb.shots):
+        if shot.kind in SHELL_SHOTS and sb.subject.model != "helicoid":
+            raise StoryboardError("storyboard_shot_unsupported", index=i + 1, kind=shot.kind, model=sb.subject.model)
+        need = {"etch_to_seed": "coat", "grow_fill": "etch_to_seed", "remove_shell": "coat"}.get(shot.kind)
+        if need and need not in seen:
+            raise StoryboardError("storyboard_shot_order", index=i + 1, kind=shot.kind, needs=need)
+        if shot.kind == "grow_fill" and shot.metal is None:
+            raise StoryboardError("storyboard_shot_needs_metal", index=i + 1)
+        if shot.kind == "compare_materials" and len(shot.metals) < 2:
+            raise StoryboardError("storyboard_shot_needs_metals", index=i + 1)
+        if shot.kind == "remove_shell" and "remove_shell" in seen:
+            raise StoryboardError("storyboard_shot_order", index=i + 1, kind=shot.kind, needs="coat")
+        seen.add(shot.kind)
+
+
+class Track:
+    """물체 하나의 키(시각마다 전체 상태). 앞 상태를 이어받아 바꾼 칸만 적는다."""
+
+    def __init__(self, position=(0.0, 0.0, 0.0), visible=False, opacity=0.0, scale=1.0):
+        self.state = {"position": list(position), "visible": visible, "opacity": opacity, "scale": scale}
+        self.keys: dict[float, dict] = {0.0: dict(self.state)}
+        self.grow: dict[float, float] = {}
+
+    def at(self, t: float, **change) -> None:
+        t = round(max(0.0, t), 3)
+        later = [k for k in self.keys if k > t]
+        if later:  # 시간 순서로만 쓴다
+            raise ValueError("keys must be added in time order")
+        self.state.update(change)
+        self.keys[t] = dict(self.state)
+
+    def show(self, t0: float, t1: float, opacity: float = 1.0) -> None:
+        self.at(t0, visible=True, opacity=self.state["opacity"] if self.state["visible"] else 0.0)
+        self.at(t1, visible=True, opacity=opacity)
+
+    def hide(self, t0: float, t1: float) -> None:
+        self.at(t0)
+        self.at(t1, opacity=0.0)
+        self.at(t1 + 0.04, visible=False)
+
+    def dump(self, object_id: str, rotation: list[float]) -> dict:
+        keys = [{"time": t, "position": s["position"], "rotation": rotation, "scale": [s["scale"]] * 3, "opacity": round(s["opacity"], 4),
+                 "visible": s["visible"]} for t, s in sorted(self.keys.items())]
+        grow = [{"time": t, "radius": r} for t, r in sorted(self.grow.items())]
+        return {"object_id": object_id, "transform": keys, "color_range": [], "grow": grow}
+
+
+def build(sb: Storyboard) -> tuple[dict, list[dict]]:
+    """줄거리 → (장면 dict, 알림 목록)."""
+    check_order(sb)
+    warnings: list[dict] = []
+    subject = structure_for(sb, warnings)
+    r0 = radius_of(subject)
+    rotation = [15.0, 30.0, 0.0]
+    objects: list[dict] = []
+    tracks: dict[str, Track] = {}
+
+    def add(oid: str, name: str, structure: dict, material: dict, position=(0.0, 0.0, 0.0), visible=False) -> Track:
+        objects.append({"id": oid, "name": name, "type": "geometry", "visible": True, "opacity": 1.0,
+                        "transform": {"position": list(position), "rotation": rotation, "scale": [1.0, 1.0, 1.0]},
+                        "material": material, "shape": {"kind": "chiral", "chiral": structure}})
+        tracks[oid] = Track(position, visible=visible, opacity=1.0 if visible else 0.0)
+        return tracks[oid]
+
+    has_shell = any(s.kind == "coat" for s in sb.shots)
+    shell_t = next((s.amount for s in sb.shots if s.kind == "coat" and s.amount), None)
+    shell_t = shell_t or next((p.value for p in sb.subject.params if p.name == "shell_thickness"), None) or DEFAULT_SHELL
+    full = r0 * 1.04
+    seed = next((s.amount for s in sb.shots if s.kind == "etch_to_seed" and s.amount), None) or r0 * DEFAULT_SEED
+
+    core = add("subject", f"{sb.subject.material} {sb.subject.model}", structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled")
+               if sb.subject.model == "helicoid" else subject, metal_look(sb.subject.material), visible=True)
+    core.state["scale"] = CORE if has_shell else 1.0
+    core.keys[0.0] = dict(core.state)
+    mould = None
+    r1 = r0
+    if has_shell:
+        mould_structure = structure_for(sb, warnings, _quiet=True, shell_thickness=shell_t, shell_shape="rounded", core="hollow")
+        mould = add("shell", "Silica shell (mould)", mould_structure, dict(GLASS))
+        r1 = radius_of(mould_structure)
+
+    current = core          # 지금 보이는 '결과' 물체
+    current_metal = sb.subject.material
+    frame_r = r0            # 카메라가 담을 반지름
+    camera_plan: list[tuple[float, float, float]] = [(0.0, r0, 0.0)]  # (시각, 담을 반지름, 가운데 x)
+    captions: list[dict] = []
+    t = 0.0
+    fill_count = 0
+    for i, shot in enumerate(sb.shots):
+        s, e = t, t + shot.duration
+        d = shot.duration
+        if shot.kind == "coat":
+            mould.show(s + 0.1 * d, s + 0.6 * d)
+            frame_r = r1
+        elif shot.kind == "etch_to_seed":
+            mould.at(s)
+            mould.at(min(e, s + 0.6), opacity=MOULD_SEE)
+            core.grow[round(s, 3)] = full
+            core.grow[round(e - 0.2 * d, 3)] = seed
+        elif shot.kind == "grow_fill":
+            fill_count += 1
+            structure = structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled", material=shot.metal)
+            fill = add(f"fill{fill_count}", f"{shot.metal} grown in the mould", structure, metal_look(shot.metal))
+            fill.state["scale"] = CORE
+            fill.keys[0.0] = dict(fill.state)
+            fill.show(s, s + 0.15)
+            fill.grow[round(s, 3)] = seed
+            fill.grow[round(e - 0.15 * d, 3)] = full
+            if current is not core and current is not fill:
+                current.hide(s, s + 0.3)
+            current, current_metal = fill, shot.metal
+        elif shot.kind == "remove_shell":
+            mould.hide(s, s + 0.6 * d)
+            if core is not current:
+                core.at(s + 0.6 * d)
+                core.at(s + 0.6 * d + 0.04, visible=False, opacity=0.0)
+            current.at(s + 0.6 * d)
+            current.at(e, scale=1.0)
+            frame_r = r0
+        elif shot.kind in ("compare_materials", "compare_handedness"):
+            variants = ([{"material": m} for m in shot.metals] if shot.kind == "compare_materials"
+                        else [{"handedness": "right", "material": current_metal}, {"handedness": "left", "material": current_metal}])
+            gap = 2.3 * r0
+            xs = [(k - (len(variants) - 1) / 2) * gap for k in range(len(variants))]
+            if mould is not None and mould.state["visible"]:
+                mould.hide(s, s + 0.5)
+            for obj_track in (core, current):
+                if obj_track.state["visible"]:
+                    obj_track.at(s)
+                    obj_track.at(s + 0.5, opacity=0.0)
+                    obj_track.at(s + 0.54, visible=False)
+            for k, (variant, x) in enumerate(zip(variants, xs)):
+                metal = variant["material"]
+                structure = structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled", **variant) if sb.subject.model == "helicoid" \
+                    else structure_for(sb, warnings, _quiet=True, **variant)
+                label = metal if shot.kind == "compare_materials" else f"{variant['handedness']}-handed {metal}"
+                cmp = add(f"cmp{i + 1}_{k + 1}", label, structure, metal_look(metal), position=(x, 0.0, 0.0))
+                cmp.show(s + 0.3, s + 1.2)
+            frame_r = (abs(xs[0]) + r0) / ASPECT  # 나란히 놓은 것은 가로로 담는다(16:9)
+        t = e
+        camera_plan.append((s, frame_r, 0.0))
+        captions.append({"start": round(s, 3), "end": round(e, 3), "title": shot.title, "subtitle": shot.subtitle, "place": "lower_left"})
+    duration = round(t, 3)
+    captions.insert(0, {"start": 0.0, "end": round(min(sb.shots[0].duration, 4.0), 3), "title": sb.title,
+                        "subtitle": sb.reference, "place": "upper_left"})
+    last = sb.shots[-1]
+    captions.append({"start": round(duration - last.duration, 3), "end": duration, "title": "Schematic", "subtitle": sb.note, "place": "upper_left"})
+
+    camera = []
+    tan = math.tan(math.radians(FOV / 2))
+    for k, (time, radius, cx) in enumerate(camera_plan + [(duration, camera_plan[-1][1], 0.0)]):
+        dist = radius * MARGIN / tan
+        angle = math.radians(-40 + 60 * (time / duration if duration else 0))
+        camera.append({"time": round(time, 3), "position": [cx + dist * math.sin(angle), dist * 0.25, dist * math.cos(angle)],
+                       "target": [cx, -0.18 * radius, 0.0], "fov": FOV})
+    dedup: dict[float, dict] = {}
+    for key in camera:
+        dedup[key["time"]] = key
+    camera = list(dedup.values())
+
+    scene = {
+        "objects": objects,
+        "view": {"grid": False, "axes": False, "up_axis": "y", "background": "#05080e"},
+        "camera": {k: camera[0][k] for k in ("position", "target", "fov")},
+        "animation": {"duration": duration, "fps": FPS, "interpolation": "spline", "camera": camera,
+                      "tracks": [tracks[o["id"]].dump(o["id"], rotation) for o in objects], "captions": captions},
+    }
+    unique = {w["params"].get("name"): w for w in warnings}
+    return scene, list(unique.values())

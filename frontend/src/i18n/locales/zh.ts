@@ -9,6 +9,7 @@ export const zh: Messages = {
 
   "nav.dashboard": "仪表板",
   "nav.projects": "项目库",
+  "nav.paper": "论文 → 视频",
   "nav.simulation": "科学模拟实验室",
   "nav.dataviz": "数据可视化工作室",
   "nav.molecular": "分子可视化工作室",
@@ -878,6 +879,7 @@ export const zh: Messages = {
   "timeline.interpolation": "关键帧之间",
   "timeline.interp.smooth": "平滑（缓入缓出）",
   "timeline.interp.linear": "线性",
+  "timeline.interp.spline": "曲线（相机在关键帧处不停顿）",
   "timeline.interpNote": "可见性不混合：保持前一个关键帧的值。",
   "timeline.camera": "相机关键帧",
   "timeline.addCameraKey": "在此时刻记录当前视图",

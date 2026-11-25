@@ -1,0 +1,65 @@
+"""줄거리(storyboard): 논문 한 편을 영상으로 옮기는 공통 형식. Claude 가 PDF 를 읽고 이 형식으로 내놓고, 사람이 고친 뒤 장면을 만든다.
+
+- subject: 주인공 구조(카이랄 모형 · 금속 · 손잡이 · 값들). 값마다 근거(쪽 · 인용 · 종류)를 함께 적는다.
+- shots: 장면 순서. 종류(kind)는 정해진 동작만 쓴다 — 지어낸 동작은 받지 않는다.
+- 시간 · 카메라 · 연출은 모식도이고, 모양 값만 논문에서 온다(note 에 적어 영상 마지막 자막에 넣는다).
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Model = Literal["helicoid", "particle_helix", "rod_stack", "gammadion", "helix_array"]
+Metal = Literal["Au", "Ag", "Pd", "Pt"]
+ShotKind = Literal[
+    "intro",               # 주인공 구조를 보여 줌
+    "coat",                # 껍질(실리카 등)이 덮임 — 헬리코이드만
+    "etch_to_seed",        # 안의 금속이 바깥부터 녹아 둥근 씨앗만 남음 — coat 뒤
+    "grow_fill",           # 씨앗에서 금속이 자라 주형 안을 채움 — etch_to_seed 뒤
+    "remove_shell",        # 껍질 제거 — coat 뒤
+    "compare_materials",   # 같은 모양을 여러 금속으로 나란히
+    "compare_handedness",  # 오른손 · 왼손을 나란히(거울상)
+    "note",                # 모양 변화 없이 자막만(예: 다공화, 측정 결과 설명)
+]
+SHELL_SHOTS = ("coat", "etch_to_seed", "grow_fill", "remove_shell")
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Param(Strict):
+    """구조 값 하나와 근거."""
+
+    name: str = Field(min_length=1, max_length=40)
+    value: float
+    basis: Literal["stated_in_text", "measured_from_figure", "assumed"] = "assumed"
+    page: int | None = Field(None, ge=1, le=10000)
+    quote: str = Field("", max_length=600)
+
+
+class Subject(Strict):
+    model: Model
+    material: Metal = "Au"
+    handedness: Literal["right", "left"] = "right"
+    params: list[Param] = Field(default_factory=list, max_length=30)
+
+
+class Shot(Strict):
+    kind: ShotKind
+    duration: float = Field(3.0, ge=1.0, le=30.0)
+    title: str = Field(min_length=1, max_length=120)
+    subtitle: str = Field("", max_length=240)
+    metal: Metal | None = None          # grow_fill 의 금속
+    metals: list[Metal] = Field(default_factory=list, max_length=4)  # compare_materials
+    amount: float | None = Field(None, gt=0, le=5000)  # coat: 껍질 두께(nm), etch_to_seed: 씨앗 반지름(nm)
+    page: int | None = Field(None, ge=1, le=10000)
+    quote: str = Field("", max_length=600)
+
+
+class Storyboard(Strict):
+    title: str = Field(min_length=1, max_length=160)
+    reference: str = Field("", max_length=300)
+    subject: Subject
+    shots: list[Shot] = Field(min_length=1, max_length=20)
+    note: str = Field("Schematic: timing, camera and lighting are not from the paper.", max_length=240)

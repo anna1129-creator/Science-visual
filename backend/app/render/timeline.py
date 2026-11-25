@@ -18,9 +18,43 @@ def frame_times(duration: float, fps: int) -> list[float]:
 
 
 def ease(u: float, mode: str) -> float:
-    """보간 비율. smooth 는 smoothstep(양 끝에서 천천히)."""
+    """보간 비율. smooth 는 smoothstep(양 끝에서 천천히). spline 은 카메라만 곡선이고 나머지는 smooth 와 같다."""
     u = min(1.0, max(0.0, u))
-    return u * u * (3 - 2 * u) if mode == "smooth" else u
+    return u * u * (3 - 2 * u) if mode in ("smooth", "spline") else u
+
+
+def hermite(p0: float, p1: float, m0: float, m1: float, h: float, u: float) -> float:
+    """3차 에르미트: 두 키 값 p0 · p1, 기울기(초당) m0 · m1, 구간 길이 h, 비율 u."""
+    u2, u3 = u * u, u * u * u
+    return (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * p1 + (u3 - u2) * h * m1
+
+
+def spline_at(keys: list[dict], t: float, field: str) -> list[float] | float:
+    """시간 간격이 고르지 않은 캣멀-롬 곡선. 가운데 키의 기울기 = (다음 − 앞)/(시간 차), 처음 · 끝 키는 기울기 0(천천히 출발 · 도착)."""
+    ordered = sorted(keys, key=lambda k: k["time"])
+    if t <= ordered[0]["time"]:
+        return ordered[0][field]
+    if t >= ordered[-1]["time"]:
+        return ordered[-1][field]
+    i = next(j for j in range(len(ordered) - 1) if ordered[j]["time"] <= t < ordered[j + 1]["time"])
+
+    def slope(j: int):
+        if j == 0 or j == len(ordered) - 1:
+            return None
+        a, b = ordered[j - 1], ordered[j + 1]
+        return [(y - x) / (b["time"] - a["time"]) for x, y in zip(_vec(a[field]), _vec(b[field]))]
+
+    a, b = ordered[i], ordered[i + 1]
+    h = b["time"] - a["time"]
+    u = (t - a["time"]) / h
+    pa, pb = _vec(a[field]), _vec(b[field])
+    ma, mb = slope(i) or [0.0] * len(pa), slope(i + 1) or [0.0] * len(pa)
+    out = [hermite(x0, x1, s0, s1, h, u) for x0, x1, s0, s1 in zip(pa, pb, ma, mb)]
+    return out if isinstance(a[field], list) else out[0]
+
+
+def _vec(value) -> list[float]:
+    return list(value) if isinstance(value, list) else [value]
 
 
 def bracket(keys: list[dict], t: float) -> tuple[dict, dict, float] | None:
@@ -53,6 +87,9 @@ def camera_at(animation: dict, t: float, fallback: dict | None) -> dict | None:
     found = bracket(animation.get("camera", []), t)
     if found is None:
         return fallback
+    if animation.get("interpolation") == "spline" and len(animation["camera"]) > 2:
+        keys = animation["camera"]
+        return {"position": spline_at(keys, t, "position"), "target": spline_at(keys, t, "target"), "fov": spline_at(keys, t, "fov")}
     a, b, u = found
     u = ease(u, animation.get("interpolation", "smooth"))
     return {"position": lerp3(a["position"], b["position"], u), "target": lerp3(a["target"], b["target"], u), "fov": lerp(a["fov"], b["fov"], u)}

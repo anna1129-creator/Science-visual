@@ -26,7 +26,7 @@ export function snapTime(t: number, fps: number): number {
 
 export function ease(u: number, mode: Interpolation): number {
   const v = Math.min(1, Math.max(0, u));
-  return mode === "smooth" ? v * v * (3 - 2 * v) : v;
+  return mode === "smooth" || mode === "spline" ? v * v * (3 - 2 * v) : v;
 }
 
 /** t 를 감싸는 두 키와 비율. 처음 앞 · 끝 뒤는 끝 키 그대로. */
@@ -48,9 +48,49 @@ export function bracket<T extends { time: number }>(keys: T[], t: number): [T, T
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 const lerp3 = (a: Vec3, b: Vec3, u: number): Vec3 => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
 
+/** 3차 에르미트(서버 timeline.hermite 와 같다). */
+export function hermite(p0: number, p1: number, m0: number, m1: number, h: number, u: number): number {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * p1 + (u3 - u2) * h * m1;
+}
+
+/** 시간 간격이 고르지 않은 캣멀-롬 곡선(서버 timeline.spline_at 과 같다). 처음 · 끝 키는 기울기 0. */
+export function splineAt(keys: CameraKey[], t: number, pick: (k: CameraKey) => number[]): number[] {
+  const ordered = [...keys].sort((a, b) => a.time - b.time);
+  if (t <= ordered[0].time) return pick(ordered[0]);
+  if (t >= ordered[ordered.length - 1].time) return pick(ordered[ordered.length - 1]);
+  let i = 0;
+  while (!(ordered[i].time <= t && t < ordered[i + 1].time)) i++;
+  const slope = (j: number) => {
+    if (j === 0 || j === ordered.length - 1) return null;
+    const a = pick(ordered[j - 1]);
+    const b = pick(ordered[j + 1]);
+    const dt = ordered[j + 1].time - ordered[j - 1].time;
+    return a.map((x, k) => (b[k] - x) / dt);
+  };
+  const a = ordered[i];
+  const b = ordered[i + 1];
+  const h = b.time - a.time;
+  const u = (t - a.time) / h;
+  const pa = pick(a);
+  const pb = pick(b);
+  const ma = slope(i) ?? pa.map(() => 0);
+  const mb = slope(i + 1) ?? pa.map(() => 0);
+  return pa.map((x, k) => hermite(x, pb[k], ma[k], mb[k], h, u));
+}
+
 export function cameraAt(animation: Animation, t: number, fallback: CameraState | null): CameraState | null {
   const found = bracket<CameraKey>(animation.camera, t);
   if (!found) return fallback;
+  if (animation.interpolation === "spline" && animation.camera.length > 2) {
+    const keys = animation.camera;
+    return {
+      position: splineAt(keys, t, (k) => k.position) as Vec3,
+      target: splineAt(keys, t, (k) => k.target) as Vec3,
+      fov: splineAt(keys, t, (k) => [k.fov])[0],
+    };
+  }
   const [a, b, raw] = found;
   const u = ease(raw, animation.interpolation);
   return { position: lerp3(a.position, b.position, u), target: lerp3(a.target, b.target, u), fov: lerp(a.fov, b.fov, u) };

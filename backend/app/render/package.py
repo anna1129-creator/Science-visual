@@ -112,6 +112,7 @@ class Builder:
     """조각 파일 쓰기 · 개수 세기."""
 
     def __init__(self, out: Path, triangle_limit: int):
+        self.detail = False  # 최종 프로필: 모양을 더 촘촘히 계산
         self.out = out
         self.pieces: list[dict] = []
         self.triangles = 0
@@ -281,7 +282,10 @@ def _chiral(b: Builder, obj: dict) -> None:
     주 부분: 금속이면 측정 굴절률(n, k)로 물리 도체 재질(optics.conductor), 아니면 물체 재질.
     실리카 껍질: 유리(굴절률 1.45). 나머지는 역할 색 · 불투명도.
     """
-    structure = ChiralBuild.model_validate({"structure": obj["shape"]["chiral"]}).structure
+    raw = obj["shape"]["chiral"]
+    if b.detail and raw.get("model") == "helicoid":
+        raw = {**raw, "resolution": max(int(raw.get("resolution", 80)), FINAL_HELICOID_RESOLUTION)}  # 4K 가까이서 면 계단이 안 보이게
+    structure = ChiralBuild.model_validate({"structure": raw}).structure
     built = chiral_builders.build(structure)
     metal = getattr(structure, "material", None)
     for role, verts, faces in built.parts:
@@ -332,13 +336,18 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
     if settings["still"]:
         times = [float(settings["time"])]
     else:
-        times = timeline.frame_times(settings.get("duration") or anim["duration"], fps)
+        start = float(settings.get("start") or 0.0)
+        if start >= anim["duration"]:
+            raise DataError("render_start_beyond_end")
+        length = min(settings.get("duration") or anim["duration"] - start, anim["duration"] - start)
+        times = [round(start + t, 6) for t in timeline.frame_times(length, fps)]
     first_camera = timeline.camera_at(anim, times[0], scene.get("camera"))
     if first_camera is None:
         raise DataError("render_needs_camera")
     pixel = _camera_scale(first_camera, height)
     radii = {"point": pixel, "line": pixel}
     b = Builder(out, triangle_limit)
+    b.detail = settings.get("profile") == "final"
     objects = {o["id"]: o for o in scene["objects"]}
     steps: dict[str, int] = {}
     ranges: dict[str, dict[int, tuple[float, float]]] = {}
@@ -405,8 +414,11 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
 
     frames = [_frame(scene, anim, t, objects, steps, ranges) for t in times]
     caption_list = anim.get("captions", []) if settings.get("captions", True) else []
+    preview_mark = settings.get("profile") == "preview"
     for f in frames:
         f["captions"] = captions.active(caption_list, f["time"])
+        if preview_mark:
+            f["captions"].append({"title": "PREVIEW", "subtitle": "denoised, not for publication", "place": "upper_right", "alpha": 0.55})
     look = settings.get("look", "scientific")
     if look == "cinematic" and any(p["material"]["kind"] == "map" for p in b.pieces):
         raise DataError("render_look_data_colors")
@@ -445,6 +457,8 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
                  "view_transform": "AgX" if look == "cinematic" else "Standard"},
     }
 
+
+FINAL_HELICOID_RESOLUTION = 160  # 격자 160 칸 ≈ 1.8 nm(한 변 190 nm + 껍질), 4K 가까이서도 계단이 안 보임
 
 CINEMATIC_DECOR = ["background gradient", "glossy floor", "out-of-focus light dots", "haze (mist pass)", "bloom", "vignette",
                    "depth of field"]

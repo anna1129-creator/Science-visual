@@ -8,6 +8,7 @@ export const en = {
 
   "nav.dashboard": "Dashboard",
   "nav.projects": "Project Library",
+  "nav.paper": "Paper → video",
   "nav.simulation": "Scientific Simulation Lab",
   "nav.dataviz": "Data Visualization Studio",
   "nav.molecular": "Molecular Visualization Studio",
@@ -877,6 +878,7 @@ export const en = {
   "timeline.interpolation": "Between keys",
   "timeline.interp.smooth": "Smooth (ease in and out)",
   "timeline.interp.linear": "Linear",
+  "timeline.interp.spline": "Curve (camera flows through keys)",
   "timeline.interpNote": "Visibility does not blend: it keeps the earlier key's value.",
   "timeline.camera": "Camera keys",
   "timeline.addCameraKey": "Key the current view here",

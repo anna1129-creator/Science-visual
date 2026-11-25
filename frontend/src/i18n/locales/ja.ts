@@ -9,6 +9,7 @@ export const ja: Messages = {
 
   "nav.dashboard": "ダッシュボード",
   "nav.projects": "プロジェクトライブラリ",
+  "nav.paper": "論文 → 動画",
   "nav.simulation": "科学シミュレーションラボ",
   "nav.dataviz": "データ可視化スタジオ",
   "nav.molecular": "分子可視化スタジオ",
@@ -878,6 +879,7 @@ export const ja: Messages = {
   "timeline.interpolation": "キーの間",
   "timeline.interp.smooth": "なめらか（ゆっくり開始・終了）",
   "timeline.interp.linear": "一定の速さ",
+  "timeline.interp.spline": "曲線（カメラがキーで止まらない）",
   "timeline.interpNote": "表示・非表示は混ぜず、前のキーの値を保ちます。",
   "timeline.camera": "カメラのキー",
   "timeline.addCameraKey": "今のビューをこの時刻のキーに",

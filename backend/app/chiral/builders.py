@@ -252,6 +252,7 @@ FACE_FRAMES = [
 ]
 ARM_SEGMENTS = 16
 CENTRE_OVERLAP = 0.12
+SHELL_ROUND = 0.6  # 둥근 껍질의 모서리 반지름 비율(1 이면 공)
 GAP_TIP = 0.6  # 틈 폭: 모서리 쪽 끝 gap_width, 가운데 쪽 끝 gap_width·0.6 — 가운데에서 네 틈이 만나는 곳이 뭉개지지 않게
 
 
@@ -394,7 +395,7 @@ def helicoid(c: s.Helicoid) -> Built:
         "(centre line k = t·d_k + offset·d_(k+1), width narrowing to 60 % at the centre, bent by twist, turned by −tilt·depth/a), "
         "slanted edge grooves joining the groove ends of neighbouring faces (Ha et al., JACS 2024, Figure 1), "
         "faces placed by proper rotations only (point group O); surface by VTK flying edges + Taubin smoothing; "
-        "silica shell (if set) = level set at +thickness of the same field (fills the gaps), glass IOR 1.45; "
+        "silica shell (if set): rounded = rounded cube of half edge a+thickness (corner radius 0.6·(a+thickness)), conformal = level set at +thickness of the same field; glass IOR 1.45; "
         "hollow core = shell outer surface + particle surface with reversed normals (the mould after metal etching)"
     ))
     import pyvista as pv
@@ -403,7 +404,7 @@ def helicoid(c: s.Helicoid) -> Built:
     if c.corner_radius > 0.95 * a:
         b.issue("warning", "chiral_corner_clamped", used=0.95 * a)
     n = c.resolution
-    margin = c.shell_thickness * 1.1 if c.shell_thickness > 0 else 0.0
+    margin = c.shell_thickness * 1.15 + 2.0 if c.shell_thickness > 0 else 0.0
     values, coords = helicoid_sdf(c, n, margin)
     half_span = float(-coords[0])
     spacing = float(coords[1] - coords[0])
@@ -425,7 +426,14 @@ def helicoid(c: s.Helicoid) -> Built:
     if not hollow:
         b.add("main", (verts, faces))
     if c.shell_thickness > 0:
-        shell = grid.contour([c.shell_thickness], scalars="sdf", method="flying_edges").triangulate().clean()
+        if c.shell_shape == "rounded":
+            # 바깥면: 반 변 a+두께, 모서리 반지름 (a+두께)·SHELL_ROUND 인 둥근 정육면체(구에 가까움)
+            X, Y, Z = np.meshgrid(coords, coords, coords, indexing="ij")
+            outer = c.edge / 2 + c.shell_thickness
+            grid.point_data["shell"] = _rounded_box_sdf(np.stack([X, Y, Z], axis=-1), outer, outer * SHELL_ROUND).ravel(order="F")
+            shell = grid.contour([0.0], scalars="shell", method="flying_edges").triangulate().clean()
+        else:
+            shell = grid.contour([c.shell_thickness], scalars="sdf", method="flying_edges").triangulate().clean()
         shell = shell.smooth_taubin(n_iter=30, pass_band=0.05)
         sv = np.asarray(shell.points, np.float64)
         sf = np.asarray(shell.faces).reshape(-1, 4)[:, 1:].astype(np.int64)
