@@ -342,10 +342,13 @@ export interface RenderSettings {
   denoise: boolean;
   transparent: boolean;
   projection: "perspective" | "orthographic";
+  engine: "cycles" | "eevee";
+  device: "auto" | "cpu" | "cuda" | "optix";
+  target: "local" | "cloud_package";
 }
 
 export interface RenderOutput {
-  kind: "video" | "frames" | "image";
+  kind: "video" | "frames" | "image" | "package";
   filename: string;
   size: number;
 }
@@ -359,6 +362,16 @@ export interface RenderColorbar {
   colormap: ColorMapName;
   range: [number, number];
   range_mode: "auto" | "custom";
+}
+
+/** 렌더 측정: 쓴 엔진 · 장치, 프레임당 시간(첫 프레임은 따로), Blender 가 알린 최대 메모리. */
+export interface RenderStats {
+  engine: "cycles" | "eevee";
+  device: "CPU" | "CUDA" | "OPTIX" | "GPU_OPENGL" | null;
+  devices: string[];
+  frame_seconds: { count: number; first: number; rest_mean: number | null; max: number; total: number } | null;
+  peak_memory_mb: number | null;
+  peak_memory_source: string;
 }
 
 export interface Render {
@@ -381,6 +394,8 @@ export interface Render {
     projection?: "perspective" | "orthographic";
     length_unit?: string | null;
     colorbars?: RenderColorbar[];
+    render_stats?: RenderStats;
+    cloud?: { files: string[]; command: string };
   } | null;
   outputs: RenderOutput[];
   error: { code: string; params: Record<string, unknown> } | null;

@@ -85,11 +85,14 @@ async def start_render(
     runner: JobRunner = Depends(get_runner),
     settings: Settings = Depends(get_settings),
 ):
-    """저장된 장면을 Blender 로 렌더(서버 최종 렌더). 화면 미리 보기와 따로다."""
-    if not settings.blender_path:
+    """저장된 장면을 Blender 로 렌더(서버 최종 렌더). 화면 미리 보기와 따로다.
+
+    target=cloud_package 이면 그리지 않고 GPU 서버용 꾸러미만 만든다(이 컴퓨터에 Blender 가 없어도 됨).
+    """
+    options = body.settings.model_dump()
+    if options["target"] == "local" and not settings.blender_path:
         raise api_error(503, "render_unavailable")
     project = await _project(session, project_id)
-    options = body.settings.model_dump()
     anim = (project.scene or {}).get("animation") or {}
     fps = options["fps"] or anim.get("fps", 30)
     frames = 1 if options["still"] else max(1, round((options["duration"] or anim.get("duration", 10.0)) * fps))
@@ -99,7 +102,8 @@ async def start_render(
     render = Render(project_id=project.id, settings=options, scene_revision=project.scene_revision, outputs=[])
     session.add(render)
     await session.flush()
-    job = await runner.create(session, "render", pipeline.STEPS, project_id=project.id)
+    steps = pipeline.steps_for(options)
+    job = await runner.create(session, "render", steps, project_id=project.id)
     render.job_id = job.id
     await session.commit()
     width, height = resolution(options)
@@ -112,7 +116,7 @@ async def start_render(
         "triangle_limit": settings.max_render_triangles,
         "size": (width, height),
     }
-    runner.start(job.id, pipeline.STEPS, state, pipeline.hooks_for(runner.db, render.id))
+    runner.start(job.id, steps, state, pipeline.hooks_for(runner.db, render.id))
     return {"render": render, "job": job}
 
 

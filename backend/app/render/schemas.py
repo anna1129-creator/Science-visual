@@ -27,10 +27,17 @@ class RenderSettings(Strict):
     denoise: bool = False
     transparent: bool = False
     projection: Literal["perspective", "orthographic"] = "perspective"
+    engine: Literal["cycles", "eevee"] = "cycles"
+    device: Literal["auto", "cpu", "cuda", "optix"] = "auto"
+    target: Literal["local", "cloud_package"] = "local"
 
     @model_validator(mode="after")
     def _check(self):
-        """MP4 는 여러 프레임 · 짝수 크기(H.264 4:2:0), 투명 배경은 PNG · TIFF 만."""
+        """MP4 는 여러 프레임 · 짝수 크기(H.264 4:2:0), 투명 배경은 PNG · TIFF 만.
+
+        engine: cycles(최종, 물리 기반 경로 추적) · eevee(미리 보기). device 는 Cycles 에만 쓴다(auto 만 CPU 로 대신함).
+        target: local(이 컴퓨터에서 그림) · cloud_package(그리지 않고 GPU 서버용 꾸러미 zip 만 만듦).
+        """
         if self.output == "mp4" and self.still:
             raise ValueError("mp4 needs an animation, not a still")
         if self.resolution == "custom":

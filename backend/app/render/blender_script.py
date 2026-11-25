@@ -1,21 +1,29 @@
-"""Blender 안에서 도는 렌더 스크립트(서버 모듈을 쓰지 않는다).
+"""Blender 안에서 도는 렌더 스크립트(서버 모듈을 쓰지 않는다. 같은 폴더의 blender_lib.py 만 쓴다).
 
-실행: blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender_script.py -- <꾸러미 폴더> <프레임 폴더>
+실행: blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender_script.py --
+      <꾸러미 폴더> <프레임 폴더> [--start i] [--end j] [--device auto|cpu|cuda|optix] [--skip-existing]
 
 - 색: 값 → (Map Range: 프레임마다 범위) → 색표 이미지(화면과 같은 색 지도, sRGB) → 셰이더. 화면 톤 매핑 없이(Standard) 내보낸다.
 - 'flat' 은 발광(Emission)으로 그려 색 지도 색이 그대로 나온다. 'lit' 은 조명을 받아 밝기가 바뀐다.
-- 진행: 프레임마다 "SVS_FRAME i n" 을 출력한다.
+- 장치: 쓴 장치를 "SVS_DEVICE {json}" 으로, 프레임마다 "SVS_FRAME 끝낸수 전체 번호 초" 를 출력한다.
+- 프레임은 tmp_ 이름으로 그린 뒤 이름을 바꿔, 도중에 꺼져도 깨진 프레임이 '다 그린 것'으로 남지 않는다.
 """
 
+import argparse
 import json
 import math
+import os
 import sys
+import time
 import traceback
 from pathlib import Path
 
-import bpy
-import numpy as np
-from mathutils import Matrix, Vector
+sys.path.append(str(Path(__file__).resolve().parent))
+
+import blender_lib  # noqa: E402
+import bpy  # noqa: E402
+import numpy as np  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 AMBIENT_SCALE = 1 / math.pi
 SHADOW_ANGLE = {"none": 0.0, "hard": 0.0, "soft": math.radians(3.0)}
@@ -136,14 +144,59 @@ def material_for(name, spec, flat):
     return mat, range_node, opacity
 
 
-def setup_render(scene, settings, frames_dir):
-    """렌더 설정: Cycles(CPU) · 표본 · 해상도 · 색 관리 · 출력 형식."""
+def available_gpus():
+    """Cycles 가 보는 GPU: {"OPTIX": [이름…], "CUDA": [이름…]} (CPU 는 빼고)."""
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    found = {}
+    for kind in blender_lib.GPU_ORDER:
+        try:
+            prefs.compute_device_type = kind
+            prefs.refresh_devices()
+        except (TypeError, RuntimeError):
+            continue
+        found[kind] = [d.name for d in prefs.devices if d.type == kind]
+    prefs.compute_device_type = "NONE"
+    return found
+
+
+def use_device(kind):
+    """고른 종류의 GPU 만 켠다(CPU 를 같이 켜면 오히려 느려질 수 있다)."""
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.compute_device_type = kind
+    prefs.refresh_devices()
+    for d in prefs.devices:
+        d.use = d.type == kind
+
+
+def eevee_engine_id():
+    """Blender 판마다 다른 Eevee 이름(4.2 ~ 4.5: BLENDER_EEVEE_NEXT, 그 밖: BLENDER_EEVEE)."""
+    items = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+    for name in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        if name in items:
+            return name
+    raise RuntimeError("Eevee is not available in this Blender")
+
+
+def setup_render(scene, settings, frames_dir, device_request):
+    """렌더 설정: 엔진(Cycles · Eevee) · 장치 · 표본 · 해상도 · 색 관리 · 출력 형식. 쓴 장치를 SVS_DEVICE 줄로 알린다."""
     render = scene.render
-    render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
-    scene.cycles.samples = int(settings["samples"])
-    scene.cycles.use_denoising = bool(settings.get("denoise"))
-    scene.cycles.filter_width = FILTER_WIDTH[settings["anti_aliasing"]]
+    engine = settings.get("engine", "cycles")
+    if engine == "eevee":
+        render.engine = eevee_engine_id()
+        scene.eevee.taa_render_samples = int(settings["samples"])
+        print(blender_lib.device_line("GPU_OPENGL", [], render.engine), flush=True)
+    else:
+        render.engine = "CYCLES"
+        kind, names = blender_lib.choose_device(device_request, available_gpus())
+        if kind == "CPU":
+            scene.cycles.device = "CPU"
+        else:
+            use_device(kind)
+            scene.cycles.device = "GPU"
+        scene.cycles.samples = int(settings["samples"])
+        scene.cycles.use_denoising = bool(settings.get("denoise"))
+        scene.cycles.filter_width = FILTER_WIDTH[settings["anti_aliasing"]]
+        print(blender_lib.device_line(kind, names, "CYCLES"), flush=True)
     render.resolution_x = int(settings["width"])
     render.resolution_y = int(settings["height"])
     render.resolution_percentage = 100
@@ -237,16 +290,31 @@ def look_at(position, target, up):
     return Matrix.Translation(p) @ rot.to_4x4()
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(prog="blender_script.py")
+    parser.add_argument("package_dir", type=Path)
+    parser.add_argument("frames_dir", type=Path)
+    parser.add_argument("--start", type=int, default=None)
+    parser.add_argument("--end", type=int, default=None)
+    parser.add_argument("--device", default=None, choices=["auto", "cpu", "cuda", "optix"])
+    parser.add_argument("--skip-existing", action="store_true")
+    return parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+
+
 def main():
-    args = sys.argv[sys.argv.index("--") + 1 :]
-    package_dir, frames_dir = Path(args[0]), Path(args[1])
+    args = parse_args()
+    package_dir, frames_dir = args.package_dir, args.frames_dir
     frames_dir.mkdir(parents=True, exist_ok=True)
     pkg = json.loads((package_dir / "package.json").read_text(encoding="utf-8"))
     settings = pkg["settings"]
     flat = settings["shading"] == "flat"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    setup_render(scene, settings, frames_dir)
+    try:
+        setup_render(scene, settings, frames_dir, args.device or settings.get("device", "auto"))
+    except blender_lib.DeviceUnavailable as exc:
+        print(f"SVS_DEVICE_UNAVAILABLE {exc}", flush=True)
+        sys.exit(3)
     setup_world(scene, pkg)
     if not flat:
         setup_suns(scene, pkg, settings["shadows"])
@@ -309,8 +377,14 @@ def main():
     scene.collection.objects.link(camera)
     scene.camera = camera
 
-    total = len(pkg["frames"])
-    for index, frame in enumerate(pkg["frames"]):
+    indices = blender_lib.frame_range(len(pkg["frames"]), args.start, args.end)
+    done = 0
+    for index in indices:
+        frame = pkg["frames"][index]
+        if args.skip_existing and blender_lib.frame_done(frames_dir, index):
+            done += 1
+            print(f"SVS_SKIP {index}", flush=True)
+            continue
         cam = frame["camera"]
         camera.matrix_world = look_at(cam["position"], cam["target"], pkg["up"])
         cam_data.angle_y = math.radians(cam["fov"])
@@ -341,9 +415,15 @@ def main():
             obj.data.vertices.foreach_set("co", np.ascontiguousarray(verts, dtype=np.float32))
             obj.data.update()
             obj.hide_render = not states[item["object"]]["visible"]
-        scene.render.filepath = str(frames_dir / f"frame_{index:05d}")
+        stem = blender_lib.FRAME_PATTERN.format(index=index)
+        scene.render.filepath = str(frames_dir / f"tmp_{stem}")
+        start = time.perf_counter()
         bpy.ops.render.render(write_still=True)
-        print(f"SVS_FRAME {index + 1} {total}", flush=True)
+        seconds = time.perf_counter() - start
+        for written in frames_dir.glob(f"tmp_{stem}.*"):
+            os.replace(written, frames_dir / f"{stem}{written.suffix}")
+        done += 1
+        print(blender_lib.frame_line(done, len(indices), index, seconds), flush=True)
 
 
 try:

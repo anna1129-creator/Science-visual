@@ -147,6 +147,21 @@ python svs_worker.py package.zip --start 1 --end 24 --device optix --out frames/
 - Blender 실제 테스트: `device=auto` 가 이 노트북에서 CPU 로 떨어지고 보고서에 `CPU` 가 적히는지.
 - 클라우드: 같은 꾸러미의 GPU 결과와 CPU 결과 픽셀 차이(평면 음영은 같아야 함), 초/프레임 · VRAM 표.
 
+#### 2단계 결과 (2026-11-25, 이 노트북 부분 완료 · 클라우드 시험은 GPU 대여 뒤)
+
+구현한 것
+- `RenderSettings` 에 `engine`(cycles · eevee) · `device`(auto · cpu · cuda · optix) · `target`(local · cloud_package).
+- `blender_lib.py`(새, 표준 라이브러리만): 장치 고르기(auto = OptiX → CUDA → CPU, **직접 고른 GPU 가 없으면 CPU 로 대신하지 않고 멈춤**), Blender 렌더 줄의 최대 메모리(Peak) 읽기, 프레임 구간, 다 그린 프레임 판단, 프레임 시간 요약(첫 프레임 따로).
+- `blender_script.py`: Eevee 엔진(판마다 다른 이름 자동), GPU 켜기, `--start · --end · --device · --skip-existing`, 프레임을 `tmp_` 이름으로 그린 뒤 이름 바꾸기(도중에 꺼져도 깨진 프레임이 남지 않음), 프레임마다 걸린 초.
+- 렌더 보고서 `render_stats`: 엔진 · 실제 쓴 장치 · 장치 이름 · 첫 프레임 · 다음 프레임 평균 · 최대 메모리(Blender 기준).
+- 클라우드 꾸러미(`target=cloud_package`): 그리지 않고 `cloud_package.zip`(package/ + blender_script.py + blender_lib.py + svs_worker.py + README). 이 컴퓨터에 Blender 가 없어도 만들어짐. 논문 · 원본 데이터 파일은 들어가지 않음.
+- `svs_worker.py`(새, 표준 라이브러리만, GPU 서버에서 실행): zip 안전하게 풀기(절대 경로 · `..` 거부), 구간 렌더, 이미 그린 프레임 건너뛰기, 실패 시 다시 돌기(`--retries`, 다 그린 프레임은 그대로), 장치가 없으면 다시 돌지 않고 멈춤, `nvidia-smi` 로 1초마다 GPU 메모리 최댓값, `worker_report.json`.
+- 화면: 렌더 창에 그릴 곳 · 엔진 · 장치, 렌더 대기열에 측정 한 줄과 클라우드 실행 명령, 꾸러미 내려받기.
+
+테스트(서버 15개 추가): 장치 고르기 규칙, 메모리 줄 형식 3가지, 프레임 구간 · 빈 파일 · tmp 파일, 설정 검사, 가짜 Blender 로 작업자(구간 · 보고서 · 한 번 실패 뒤 빠진 프레임만 다시 · 장치 없음이면 멈춤 · 가짜 nvidia-smi 로 GPU 메모리 · 위험한 zip 거부), 클라우드 꾸러미 API(파일 목록 · 4K · 장치 값), **실제 Blender**: 자동 장치 → CPU 와 프레임 2개 시간, OptiX 직접 선택 → `render_device_unavailable`, Eevee 렌더, 꾸러미를 작업자로 실제 그린 뒤 프레임 하나를 지우고 다시 돌리면 그 프레임만 그림.
+
+클라우드에서 할 일(GPU 를 빌린 뒤): 같은 꾸러미를 RTX 4090 에서 `--device optix` 로 그려 `worker_report.json` 의 초/프레임 · GPU 메모리를 이 표에 채운다.
+
 ### 3단계 대표 장면 1개 4K (★ 최종 4K 만)
 
 - 장면: Kuzyk 2012 금 나노입자 나선(오른손 · 왼손 나란히) + 원편광 빛. 근거: Nature 483, 311, Fig. 1a, p.312(6-1 견본).

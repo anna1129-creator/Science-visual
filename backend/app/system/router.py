@@ -75,7 +75,15 @@ async def capabilities(settings: Settings = Depends(get_settings)):
         "analyses": ANALYSES,
         "processing": PROCESSING,
         "assistant": {"planner": "rules", "external_requests": False},
-        "render": {**(await tool_versions(settings)), "engine": "cycles", "device": "cpu", "outputs": ["mp4", "png", "tiff"]},
+        "render": {
+            **(await tool_versions(settings)),
+            "engine": "cycles",
+            "engines": ["cycles", "eevee"],
+            "device": "auto",
+            "devices": ["auto", "cpu", "cuda", "optix"],
+            "targets": ["local", "cloud_package"],
+            "outputs": ["mp4", "png", "tiff"],
+        },
         "simulation": {**(await engine_status()), "cases": ["cavity"]},
         "limits": {
             "max_upload_mb": settings.max_upload_mb,

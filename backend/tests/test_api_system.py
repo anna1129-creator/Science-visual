@@ -94,6 +94,8 @@ async def test_unknown_routes_404(client):
 async def test_capabilities_render_tools(client):
     render = (await client.get("/capabilities")).json()["render"]
     assert render["engine"] == "cycles" and render["outputs"] == ["mp4", "png", "tiff"]
+    assert render["engines"] == ["cycles", "eevee"] and render["devices"] == ["auto", "cpu", "cuda", "optix"]
+    assert render["targets"] == ["local", "cloud_package"]
     assert render["available"] is False
     assert render["ffmpeg"].startswith("ffmpeg version")
 

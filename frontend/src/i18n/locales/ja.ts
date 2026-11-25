@@ -1,3 +1,4 @@
+import { renderingJa } from "./rendering/ja";
 import { chiralJa } from "./chiral/ja";
 import type { Messages } from "../messages";
 
@@ -1096,4 +1097,5 @@ export const ja: Messages = {
   "error.simulation_not_found": "シミュレーションがありません。",
   "figure.cannotShrink": "後ろのパネルに内容があります。先に空にしてください。",
   ...chiralJa,
+  ...renderingJa,
 };

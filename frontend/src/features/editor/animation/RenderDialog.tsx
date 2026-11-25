@@ -32,6 +32,9 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
     denoise: false,
     transparent: false,
     projection: "perspective",
+    engine: "cycles",
+    device: "auto",
+    target: "local",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -64,6 +67,26 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         <h2 className="text-[14px] font-semibold">{t("render.title")}</h2>
         <p className="text-[11px] text-muted">{t("render.serverNote")}</p>
         <div className="grid grid-cols-2 gap-2">
+          <Field label={t("render.target")}>
+            <Select value={settings.target} onChange={(e) => set({ target: e.target.value as RenderSettings["target"] })}>
+              <option value="local">{t("render.targetLocal")}</option>
+              <option value="cloud_package">{t("render.targetCloud")}</option>
+            </Select>
+          </Field>
+          <Field label={t("render.engine")}>
+            <Select value={settings.engine} onChange={(e) => set({ engine: e.target.value as RenderSettings["engine"] })}>
+              <option value="cycles">{t("render.engineCycles")}</option>
+              <option value="eevee">{t("render.engineEevee")}</option>
+            </Select>
+          </Field>
+          <Field label={t("render.device")}>
+            <Select value={settings.device} disabled={settings.engine === "eevee"} onChange={(e) => set({ device: e.target.value as RenderSettings["device"] })}>
+              <option value="auto">{t("render.deviceAuto")}</option>
+              <option value="cpu">CPU</option>
+              <option value="cuda">NVIDIA CUDA</option>
+              <option value="optix">NVIDIA OptiX</option>
+            </Select>
+          </Field>
           <Field label={t("render.resolution")}>
             <Select value={settings.resolution} onChange={(e) => set({ resolution: e.target.value as RenderSettings["resolution"] })}>
               <option value="1080p">1080p (1920 × 1080)</option>
@@ -133,6 +156,11 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
             : t("render.frames", { frames, fps: anim.fps, duration: formatNumber(anim.duration, 4) })}
         </p>
         <p className="text-[11px] text-muted">{t("render.colorNote")}</p>
+        {settings.engine === "eevee" ? <Notice tone="info">{t("render.eeveeNote")}</Notice> : null}
+        {settings.engine === "cycles" && (settings.device === "cuda" || settings.device === "optix") ? (
+          <p className="text-[11px] text-muted">{t("render.deviceNote")}</p>
+        ) : null}
+        {settings.target === "cloud_package" ? <Notice tone="info">{t("render.cloudNote")}</Notice> : null}
         {settings.projection === "orthographic" ? <p className="text-[11px] text-muted">{t("render.orthoNote")}</p> : null}
         {settings.denoise ? <Notice tone="warning">{t("render.denoiseNote")}</Notice> : null}
         {oddForMp4 ? <Notice tone="warning">{t("render.evenSize")}</Notice> : null}
@@ -148,7 +176,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>{t("common.close")}</Button>
           <Button variant="primary" disabled={busy || oddForMp4 || Boolean(started)} onClick={() => void start()}>
-            {t("render.start")}
+            {settings.target === "cloud_package" ? t("render.makePackage") : t("render.start")}
           </Button>
         </div>
       </div>

@@ -12,7 +12,7 @@ from pathlib import Path
 from app.datasets.issues import DataError
 from app.db import Database, utcnow
 from app.jobs.runner import Hooks, JobCancelled, Step
-from app.render import package
+from app.render import blender_lib, package
 from app.render.models import Render
 
 SCRIPT = Path(__file__).with_name("blender_script.py")
@@ -69,18 +69,39 @@ def _run(cmd: list[str], state: dict, on_line) -> tuple[int, list[str]]:
 
 
 def step_render(state: dict) -> None:
-    """2 Blender 렌더: 프레임마다 진행률을 올린다."""
+    """2 Blender 렌더: 프레임마다 진행률 · 걸린 시간, 쓴 장치, Blender 가 알린 최대 메모리를 보고서에 남긴다."""
     frames_dir = state["dir"] / "frames"
     shutil.rmtree(frames_dir, ignore_errors=True)
+    settings = state["settings"]
     cmd = [state["blender"], "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
-           "-P", str(SCRIPT), "--", str(state["dir"] / "package"), str(frames_dir)]
+           "-P", str(SCRIPT), "--", str(state["dir"] / "package"), str(frames_dir), "--device", settings.get("device", "auto")]
+    stats = {"engine": settings.get("engine", "cycles"), "device": None, "devices": [], "seconds": [], "peak_memory_mb": None}
 
     def on_line(line: str) -> None:
-        if line.startswith("SVS_FRAME "):
-            done, total = (int(v) for v in line.split()[1:3])
-            state["progress"](done / total, f"frame {done}/{total}")
+        frame = blender_lib.parse_frame_line(line)
+        if frame:
+            state["progress"](frame["done"] / frame["total"], f"frame {frame['done']}/{frame['total']}")
+            if "seconds" in frame:
+                stats["seconds"].append(frame["seconds"])
+        device = blender_lib.parse_device_line(line)
+        if device:
+            stats["device"], stats["devices"] = device["kind"], device["devices"]
+        peak = blender_lib.peak_memory_mb(line)
+        if peak is not None:
+            stats["peak_memory_mb"] = max(peak, stats["peak_memory_mb"] or 0.0)
 
     code, tail = _run(cmd, state, on_line)
+    state["report"]["render_stats"] = {
+        "engine": stats["engine"],
+        "device": stats["device"],
+        "devices": stats["devices"],
+        "frame_seconds": blender_lib.summarize_times(stats["seconds"]),
+        "peak_memory_mb": round(stats["peak_memory_mb"], 1) if stats["peak_memory_mb"] is not None else None,
+        "peak_memory_source": "Blender render statistics (Peak)",
+    }
+    unavailable = next((l.split()[1] for l in tail if l.startswith("SVS_DEVICE_UNAVAILABLE ")), None)
+    if unavailable:
+        raise DataError("render_device_unavailable", device=unavailable)
     if code != 0:
         message = next((l[len("SVS_ERROR "):] for l in reversed(tail) if l.startswith("SVS_ERROR ")), " | ".join(tail[-5:]))
         raise DataError("render_failed", message=message[:600])
@@ -88,6 +109,39 @@ def step_render(state: dict) -> None:
     written = sorted(frames_dir.glob("frame_*.*"))
     if len(written) != expected:
         raise DataError("render_frames_missing", written=len(written), expected=expected)
+
+
+WORKER_FILES = ("blender_script.py", "blender_lib.py", "svs_worker.py")
+WORKER_README = """SVS cloud render package
+
+1. Copy this zip to the GPU server (Blender 4.5 LTS installed, Python 3.10+).
+2. Run:
+   python svs_cloud/svs_worker.py cloud_package.zip --blender /path/to/blender --device optix --out frames
+   (split long renders: --start 0 --end 239, then --start 240 --end 479 ...)
+3. Bring back the frames folder and frames/worker_report.json.
+
+The package holds meshes, colours, camera and lights only (no papers, no source data files).
+Frames already rendered are skipped; a failed range can simply be run again.
+"""
+
+
+def step_bundle(state: dict) -> None:
+    """2' 클라우드 꾸러미: package/ + Blender 스크립트 + 작업자 → cloud_package.zip (여기서는 그리지 않는다)."""
+    target = state["dir"] / "cloud_package.zip"
+    package_dir = state["dir"] / "package"
+    here = Path(__file__).parent
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(package_dir.iterdir()):
+            zf.write(path, f"svs_cloud/package/{path.name}")
+        for name in WORKER_FILES:
+            zf.write(here / name, f"svs_cloud/{name}")
+        zf.writestr("svs_cloud/README.txt", WORKER_README)
+    shutil.rmtree(package_dir, ignore_errors=True)
+    state["outputs"] = [{"kind": "package", "filename": target.name, "size": target.stat().st_size}]
+    state["report"]["cloud"] = {
+        "files": list(WORKER_FILES),
+        "command": "python svs_cloud/svs_worker.py cloud_package.zip --blender <path> --device optix --out frames",
+    }
 
 
 def step_encode(state: dict) -> None:
@@ -124,6 +178,12 @@ def step_encode(state: dict) -> None:
 
 
 STEPS = [Step("package", step_package), Step("render", step_render), Step("encode", step_encode)]
+CLOUD_STEPS = [Step("package", step_package), Step("bundle", step_bundle)]
+
+
+def steps_for(settings: dict) -> list[Step]:
+    """이 컴퓨터에서 그리면 꾸러미 → 렌더 → 영상, 클라우드 꾸러미면 꾸러미 → 묶기(그리지 않음)."""
+    return CLOUD_STEPS if settings.get("target") == "cloud_package" else STEPS
 
 
 def hooks_for(db: Database, render_id: int) -> Hooks:

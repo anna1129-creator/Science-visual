@@ -7,7 +7,7 @@ import { Badge, Button, Notice } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { jobs as jobApi, projects as projectApi, renders as renderApi, system } from "@/lib/api/endpoints";
-import type { Capabilities, Job, ProjectSummary, Render } from "@/lib/api/types";
+import type { Capabilities, Job, ProjectSummary, Render, RenderStats } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 
 const POLL_MS = 1500;
@@ -16,6 +16,25 @@ const TONE = { processing: "info", ready: "ok", failed: "err", cancelled: "muted
 function bytes(n: number): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 렌더 측정 한 줄: 엔진 · 장치 · 프레임당 시간(첫 프레임 따로) · 최대 메모리. */
+function StatsLine({ stats }: { stats: RenderStats }) {
+  const { t } = useI18n();
+  const f = stats.frame_seconds;
+  const device = stats.device === "GPU_OPENGL" ? "GPU (OpenGL)" : (stats.device ?? "—");
+  const names = stats.devices.length ? ` (${stats.devices.join(", ")})` : "";
+  return (
+    <p className="num text-[11px] text-muted">
+      {t("render.stats", {
+        engine: stats.engine === "eevee" ? "Eevee" : "Cycles",
+        device: `${device}${names}`,
+        first: f ? f.first.toFixed(2) : "—",
+        rest: f?.rest_mean != null ? f.rest_mean.toFixed(2) : "—",
+        peak: stats.peak_memory_mb != null ? stats.peak_memory_mb.toFixed(0) : "—",
+      })}
+    </p>
+  );
 }
 
 /** 렌더 대기열: 서버 렌더(Blender) 목록 · 진행률 · 결과 내려받기 · 취소 · 지우기. */
@@ -124,6 +143,13 @@ export function RenderQueue() {
                       ⤓ {t(`render.output.${o.kind}` as MessageKey)} · {o.filename} · {bytes(o.size)}
                     </a>
                   ))}
+                </div>
+              ) : null}
+              {r.report?.render_stats ? <StatsLine stats={r.report.render_stats} /> : null}
+              {r.report?.cloud ? (
+                <div className="text-[11px] text-muted">
+                  {t("render.cloudRun")}
+                  <code className="mt-0.5 block rounded bg-bg px-1.5 py-1 font-mono break-all text-ink">{r.report.cloud.command}</code>
                 </div>
               ) : null}
               {r.report ? (

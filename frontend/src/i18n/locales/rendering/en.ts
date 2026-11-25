@@ -1,0 +1,20 @@
+/** 렌더 2단계(엔진 · 장치 · 클라우드 꾸러미) 화면 글(영어, 기준). */
+export const renderingEn = {
+  "render.target": "Where to render",
+  "render.targetLocal": "This computer",
+  "render.targetCloud": "Package for a cloud GPU",
+  "render.engine": "Engine",
+  "render.engineCycles": "Cycles (final, path tracing)",
+  "render.engineEevee": "Eevee (preview)",
+  "render.device": "Device",
+  "render.deviceAuto": "Auto (OptiX → CUDA → CPU)",
+  "render.eeveeNote": "Eevee is for quick previews. The first frame takes about a minute here while shaders are prepared; later frames are fast. Use Cycles for the final render.",
+  "render.deviceNote": "If the chosen GPU type is not found, the render stops instead of quietly using the CPU.",
+  "render.cloudNote": "Nothing is rendered here. A zip with the scene meshes, camera, lights and the worker script is made for a GPU server. Papers and source data files are not included.",
+  "render.makePackage": "Make package",
+  "render.cloudRun": "On the GPU server, run:",
+  "render.stats": "{engine} · device {device} · first frame {first} s · later frames {rest} s each · peak memory {peak} MB (Blender)",
+  "render.output.package": "Cloud package",
+  "step.bundle": "Make cloud package",
+  "issue.render_device_unavailable": "No {device} GPU was found on this machine. Choose Auto or CPU, or render on a GPU server.",
+};

@@ -1,3 +1,4 @@
+import { renderingZh } from "./rendering/zh";
 import { chiralZh } from "./chiral/zh";
 import type { Messages } from "../messages";
 
@@ -1096,4 +1097,5 @@ export const zh: Messages = {
   "error.simulation_not_found": "模拟不存在。",
   "figure.cannotShrink": "最后的面板有内容，请先清空。",
   ...chiralZh,
+  ...renderingZh,
 };

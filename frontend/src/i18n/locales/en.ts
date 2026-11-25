@@ -1,3 +1,4 @@
+import { renderingEn } from "./rendering/en";
 import { chiralEn } from "./chiral/en";
 
 export const en = {
@@ -1095,4 +1096,5 @@ export const en = {
   "error.simulation_not_found": "The simulation does not exist.",
   "figure.cannotShrink": "Clear the last panels first (they have content).",
   ...chiralEn,
+  ...renderingEn,
 } as const;
