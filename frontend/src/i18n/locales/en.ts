@@ -907,7 +907,7 @@ export const en = {
   "timeline.stopPreview": "Stop preview",
   "render.open": "Render…",
   "render.title": "Render on the server (Blender)",
-  "render.serverNote": "The final render uses the saved scene and Blender (Cycles, CPU). It is separate from the live preview and is saved before starting.",
+  "render.serverNote": "The final render uses the saved scene and Blender (Cycles for the final image, Eevee for previews). It is separate from the live preview and is saved before starting.",
   "render.unavailable": "Blender is not installed on the server, so rendering is not available.",
   "render.resolution": "Resolution",
   "render.custom": "Custom",

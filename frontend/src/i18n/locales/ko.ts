@@ -908,7 +908,7 @@ export const ko: Messages = {
   "timeline.stopPreview": "미리 보기 끄기",
   "render.open": "렌더링…",
   "render.title": "서버에서 렌더링(Blender)",
-  "render.serverNote": "최종 렌더는 저장된 장면을 Blender(Cycles, CPU)로 그려요. 화면 미리 보기와 따로이고, 시작 전에 저장해요.",
+  "render.serverNote": "최종 렌더는 저장된 장면을 Blender 로 그려요(최종은 Cycles, 미리 보기는 Eevee). 화면 미리 보기와 따로이고, 시작 전에 저장해요.",
   "render.unavailable": "서버에 Blender 가 없어 렌더링을 쓸 수 없어요.",
   "render.resolution": "해상도",
   "render.custom": "직접 입력",

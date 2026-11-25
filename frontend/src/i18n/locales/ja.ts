@@ -908,7 +908,7 @@ export const ja: Messages = {
   "timeline.stopPreview": "プレビューを終了",
   "render.open": "レンダリング…",
   "render.title": "サーバーでレンダリング（Blender）",
-  "render.serverNote": "最終レンダリングは保存されたシーンを Blender（Cycles、CPU）で描きます。ライブプレビューとは別で、開始前に保存します。",
+  "render.serverNote": "最終レンダリングは保存されたシーンを Blender で描きます（最終は Cycles、プレビューは Eevee）。ライブプレビューとは別で、開始前に保存します。",
   "render.unavailable": "サーバーに Blender がないため、レンダリングは使えません。",
   "render.resolution": "解像度",
   "render.custom": "カスタム",

@@ -908,7 +908,7 @@ export const zh: Messages = {
   "timeline.stopPreview": "关闭预览",
   "render.open": "渲染…",
   "render.title": "在服务器上渲染（Blender）",
-  "render.serverNote": "最终渲染使用保存的场景和 Blender（Cycles，CPU），与实时预览分开；开始前会先保存。",
+  "render.serverNote": "最终渲染使用保存的场景和 Blender（最终用 Cycles，预览用 Eevee），与实时预览分开；开始前会先保存。",
   "render.unavailable": "服务器未安装 Blender，无法渲染。",
   "render.resolution": "分辨率",
   "render.custom": "自定义",
