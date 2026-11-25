@@ -3,6 +3,7 @@
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Dataset, SceneObject, Series, Vec3 } from "@/lib/api/types";
 import { ChiralitySection } from "../chirality/ChiralitySection";
+import { ChiralStructureSection } from "../chirality/structures/ChiralStructureSection";
 import { MoleculeSection } from "../molecules/MoleculeSection";
 import { findObject, updateObject } from "../state/sceneOps";
 import { useEditor } from "../state/store";
@@ -42,7 +43,8 @@ export function Inspector({ datasets, series, onDatasetCreated }: { datasets: Da
       {kind === "molecule" && dataset ? <MoleculeSection object={object} dataset={dataset} onCreated={onDatasetCreated} /> : null}
       {hasData && kind !== "molecule" ? <DataSection object={object} dataset={dataset} derivation={derivation} series={seriesOf} patch={patch} /> : null}
       <TransformSection object={object} patch={patch} extent={extent} />
-      {object.type === "geometry" ? <GeometrySection object={object} patch={patch} /> : null}
+      {object.type === "geometry" && object.shape?.kind === "chiral" ? <ChiralStructureSection object={object} patch={patch} /> : null}
+      {object.type === "geometry" && object.shape?.kind !== "chiral" ? <GeometrySection object={object} patch={patch} /> : null}
       <ChiralitySection object={object} />
       {object.type === "light" ? <LightSection object={object} patch={patch} /> : null}
       {object.type === "geometry" || (hasData && kind !== "volume") ? (

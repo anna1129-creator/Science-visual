@@ -6,7 +6,8 @@ import { Button, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { ObjectType, SceneObject, ShapeKind } from "@/lib/api/types";
-import { geometryObject, groupObject, lightObject } from "../state/defaults";
+import { applyPreset, lookFor, modelInfo, useChiralCatalog } from "../chirality/structures/catalog";
+import { chiralObject, geometryObject, groupObject, lightObject } from "../state/defaults";
 import {
   addObject,
   duplicateObject,
@@ -42,7 +43,9 @@ function dropPosition(e: DragEvent<HTMLElement>, isGroup: boolean): DropPosition
 
 /** 장면 계층: 고르기 · 이름 바꾸기 · 숨기기 · 잠그기 · 복제 · 삭제 · 묶기 · 끌어 옮기기. */
 export function SceneHierarchy() {
-  const { t } = useI18n();
+  const { t, tCode } = useI18n();
+  const { catalog } = useChiralCatalog();
+  const send = useEditor((s) => s.send);
   const scene = useEditor((s) => s.scene);
   const selectedId = useEditor((s) => s.selectedId);
   const checked = useEditor((s) => s.checked);
@@ -58,7 +61,33 @@ export function SceneHierarchy() {
   const rows = flattenTree(scene, collapsed);
   const selected = findObject(scene, selectedId);
 
+  /** 카이랄 구조 넣기: 모양 기본값 또는 견본(출처 인용 포함). nm 크기라 넣은 뒤 화면을 맞춘다. */
+  const addChiral = (choice: string) => {
+    if (!catalog) return;
+    const [kind, id] = choice.split(":");
+    let obj: SceneObject | null = null;
+    if (kind === "preset") {
+      const preset = catalog.presets.find((p) => p.id === id);
+      if (!preset) return;
+      const applied = applyPreset(preset);
+      obj = chiralObject(applied.chiral, applied.sources, lookFor(applied.chiral), tCode("chiral.presetName", id));
+    } else {
+      const info = modelInfo(catalog, id as never);
+      if (!info) return;
+      obj = chiralObject({ ...info.defaults }, {}, lookFor(info.defaults), tCode("chiral.model", id));
+    }
+    const parent = selected?.type === "group" ? selected.id : null;
+    const created = obj;
+    edit((s) => addObject(s, created, parent));
+    select(created.id);
+    send({ kind: "fit" });
+  };
+
   const add = (choice: string) => {
+    if (choice.startsWith("chiral:") || choice.startsWith("preset:")) {
+      addChiral(choice);
+      return;
+    }
     const labels = Object.fromEntries(ADD_CHOICES.map(([k, label]) => [k, t(label)]));
     const obj =
       choice === "group"
@@ -108,6 +137,20 @@ export function SceneHierarchy() {
               {t(label)}
             </option>
           ))}
+          {catalog ? (
+            <optgroup label={t("hierarchy.addChiral")}>
+              {catalog.models.map((m) => (
+                <option key={m.model} value={`chiral:${m.model}`}>
+                  {tCode("chiral.model", m.model)}
+                </option>
+              ))}
+              {catalog.presets.map((p) => (
+                <option key={p.id} value={`preset:${p.id}`}>
+                  {t("hierarchy.chiralPreset", { name: tCode("chiral.presetName", p.id) })}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </Select>
         <Button onClick={group} disabled={!checked.length && !selected} title={t("hierarchy.groupSelected")}>
           {t("hierarchy.groupSelected")}

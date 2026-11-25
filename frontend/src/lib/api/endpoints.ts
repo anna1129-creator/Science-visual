@@ -21,6 +21,9 @@ import type {
   FigurePreview,
   FigureSpec,
   CavityParams,
+  ChiralBuild,
+  ChiralCatalog,
+  ChiralStructure,
   Simulation,
   SimulationEngine,
   SimulationPlan,
@@ -143,6 +146,11 @@ export const figures = {
   exportUrl: (id: number, format: "png" | "tiff" | "svg" | "pdf") => url(`/figures/${id}/export?format=${format}`),
   assets: (projectId: number) => request<FigureAsset[]>(`/projects/${projectId}/figure-assets`),
   upload: (projectId: number, file: File) => upload<FigureAsset>(`/projects/${projectId}/figure-assets`, file),
+};
+
+export const chiral = {
+  catalog: () => request<ChiralCatalog>("/chiral/catalog"),
+  build: (structure: ChiralStructure) => sendJson<ChiralBuild>("/chiral/build", "POST", { structure }),
 };
 
 export const simulations = {

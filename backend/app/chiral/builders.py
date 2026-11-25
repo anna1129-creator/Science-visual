@@ -1,0 +1,540 @@
+"""카이랄 구조 설정 → 삼각형 메시 · 계산용 위치 · 파생값 · 알림.
+
+- 길이 단위는 nm(장면 1 단위 = 1 nm).
+- 오른손(양의 헬리시티) 모양만 만들고, 왼손은 거울 반사로 만든다. 그래서 두 모양은 정확히 거울상이다.
+  나선 · 막대 · 메타물질 · 헬리코이드는 z → −z, 원편광은 진행 방향(+Z)을 지키려고 y → −y 로 반사한다.
+- 알림(issues)은 {level, code, params}. error 는 모양이 물리적으로 겹치는 경우, warning 은 근사 · 대칭 문제.
+"""
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from app.chiral import schemas as s
+from app.render import geometry as g
+
+HC_EV_NM = 1239.841984  # 광자 에너지 E[eV] = hc / λ[nm]
+C_M_S = 299_792_458.0
+TRIANGLE_LIMIT = 2_000_000
+
+ROLES: dict[str, dict] = {
+    "main": {"color": None, "opacity": 1.0},
+    "scaffold": {"color": "#d8c99b", "opacity": 0.35},
+    "substrate": {"color": "#a9bccf", "opacity": 0.45},
+    "molecule": {"color": "#6fcf97", "opacity": 1.0},
+    "probe": {"color": "#8d949e", "opacity": 1.0},
+    "axis": {"color": "#8892a0", "opacity": 0.9},
+    "spin": {"color": "#5ac8fa", "opacity": 1.0},
+}
+
+
+@dataclass
+class Built:
+    """만든 결과. parts 는 (역할, 꼭짓점 (n,3), 삼각형 (m,3))."""
+
+    parts: list[tuple[str, np.ndarray, np.ndarray]] = field(default_factory=list)
+    issues: list[dict] = field(default_factory=list)
+    derived: list[dict] = field(default_factory=list)
+    physics: dict = field(default_factory=dict)
+    measured_handedness: str | None = None
+    method: str = ""
+
+    def add(self, role: str, mesh) -> None:
+        verts, faces = mesh[0], mesh[1]
+        if len(faces):
+            self.parts.append((role, np.asarray(verts, np.float64), np.asarray(faces, np.int64)))
+
+    def issue(self, level: str, code: str, **params) -> None:
+        self.issues.append({"level": level, "code": code, "params": {k: _plain(v) for k, v in params.items()}})
+
+    def value(self, name: str, value: float, unit: str | None) -> None:
+        self.derived.append({"name": name, "value": _plain(value), "unit": unit})
+
+    def bounds(self) -> list[float] | None:
+        if not self.parts:
+            return None
+        verts = np.concatenate([p[1] for p in self.parts])
+        lo, hi = verts.min(axis=0), verts.max(axis=0)
+        return [float(lo[0]), float(hi[0]), float(lo[1]), float(hi[1]), float(lo[2]), float(hi[2])]
+
+    def triangles(self) -> int:
+        return int(sum(len(p[2]) for p in self.parts))
+
+
+def _plain(v):
+    if isinstance(v, (np.floating, np.integer)):
+        return v.item()
+    if isinstance(v, float):
+        return round(v, 6)
+    return v
+
+
+# ---------- 메시 도우미 ----------
+
+def _rotate(verts: np.ndarray, direction: np.ndarray) -> np.ndarray:
+    """+Y 를 direction 으로 돌린다."""
+    d = np.asarray(direction, np.float64)
+    return verts @ g._rotation_from_up(d / np.linalg.norm(d)).T
+
+
+def capsule(center, direction, length: float, radius: float, sides: int = 24, rings: int = 12) -> tuple[np.ndarray, np.ndarray]:
+    """양 끝이 반구인 막대. length 는 끝에서 끝까지 길이(2·radius 이상)."""
+    half = max(length / 2 - radius, 0.0)
+    rows = []
+    for a in np.linspace(-math.pi / 2, 0, rings // 2 + 1):
+        rows.append((radius * math.cos(a), radius * math.sin(a) - half))
+    for a in np.linspace(0, math.pi / 2, rings // 2 + 1):
+        rows.append((radius * math.cos(a), radius * math.sin(a) + half))
+    angles = np.linspace(0, 2 * math.pi, sides, endpoint=False)
+    verts = np.array([[r * math.cos(t), y, -r * math.sin(t)] for r, y in rows for t in angles])
+    faces = []
+    for i in range(len(rows) - 1):
+        a, b = i * sides, (i + 1) * sides
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            faces += [[a + k, a + k2, b + k2], [a + k, b + k2, b + k]]
+    return _rotate(verts, direction) + np.asarray(center, np.float64), np.asarray(faces, np.int64)
+
+
+def cylinder(p0, p1, radius: float, sides: int = 32) -> tuple[np.ndarray, np.ndarray]:
+    """닫힌 원기둥(p0 → p1)."""
+    p0, p1 = np.asarray(p0, np.float64), np.asarray(p1, np.float64)
+    axis = p1 - p0
+    height = float(np.linalg.norm(axis))
+    angles = np.linspace(0, 2 * math.pi, sides, endpoint=False)
+    ring = np.column_stack([radius * np.cos(angles), np.zeros(sides), -radius * np.sin(angles)])
+    verts = np.vstack([ring, ring + [0, height, 0], [[0, 0, 0]], [[0, height, 0]]])
+    bottom, top = 2 * sides, 2 * sides + 1
+    faces = []
+    for k in range(sides):
+        k2 = (k + 1) % sides
+        faces += [[k, k2, sides + k2], [k, sides + k2, sides + k], [bottom, k2, k], [top, sides + k, sides + k2]]
+    return _rotate(verts, axis) + p0, np.asarray(faces, np.int64)
+
+
+def bar(p0, p1, width: float, thickness: float) -> tuple[np.ndarray, np.ndarray]:
+    """XZ 평면의 막대(직육면체): p0 → p1, 양 끝을 width/2 씩 늘려 이음매가 겹치게, 두께는 +Y 로 0 ~ thickness."""
+    p0, p1 = np.asarray(p0, np.float64), np.asarray(p1, np.float64)
+    d = p1 - p0
+    length = float(np.linalg.norm(d))
+    u = d / length
+    n = np.array([-u[2], 0.0, u[0]])
+    verts, faces, _ = g.box([length + width, thickness, width])
+    local = verts[:, 0:1] * u + verts[:, 1:2] * np.array([0.0, 1.0, 0.0]) + verts[:, 2:3] * n
+    return local + (p0 + p1) / 2 + np.array([0.0, thickness / 2, 0.0]), faces
+
+
+def cone_between(base, apex, radius: float, sides: int = 24) -> tuple[np.ndarray, np.ndarray]:
+    """밑면 중심 base, 꼭짓점 apex 인 원뿔(밑면 닫힘)."""
+    base, apex = np.asarray(base, np.float64), np.asarray(apex, np.float64)
+    height = float(np.linalg.norm(apex - base))
+    angles = np.linspace(0, 2 * math.pi, sides, endpoint=False)
+    ring = np.column_stack([radius * np.cos(angles), np.zeros(sides), -radius * np.sin(angles)])
+    verts = np.vstack([ring, [[0, height, 0]], [[0, 0, 0]]])
+    tip, center = sides, sides + 1
+    faces = [[k, (k + 1) % sides, tip] for k in range(sides)] + [[center, (k + 1) % sides, k] for k in range(sides)]
+    return _rotate(verts, apex - base) + base, np.asarray(faces, np.int64)
+
+
+def arrow(start, end, shaft_radius: float, head_length: float, head_radius: float) -> list[tuple[np.ndarray, np.ndarray]]:
+    """화살표 = 원기둥 + 원뿔."""
+    start, end = np.asarray(start, np.float64), np.asarray(end, np.float64)
+    length = float(np.linalg.norm(end - start))
+    if length < 1e-12:
+        return []
+    u = (end - start) / length
+    head = min(head_length, length * 0.6)
+    neck = end - u * head
+    parts = [cone_between(neck, end, head_radius, 16)]
+    if length - head > 1e-9:
+        parts.insert(0, cylinder(start, neck, shaft_radius, 12))
+    return parts
+
+
+def merge(meshes) -> tuple[np.ndarray, np.ndarray]:
+    verts, faces = g.merge([(m[0], m[1], np.zeros(len(m[0]), np.int64)) for m in meshes if len(m[1])])[:2]
+    return verts, faces
+
+
+def reflect(built: Built, axis: int) -> None:
+    """거울 반사(좌표 한 축의 부호) + 삼각형 감김 뒤집기 + 계산용 위치도 같이."""
+    flipped = []
+    for role, verts, faces in built.parts:
+        v = verts.copy()
+        v[:, axis] *= -1
+        flipped.append((role, v, faces[:, ::-1].copy()))
+    built.parts = flipped
+    for item in built.physics.values():
+        for key in ("centers", "directions"):
+            if key in item:
+                arr = np.asarray(item[key], np.float64).copy()
+                arr[:, axis] *= -1
+                item[key] = arr
+
+
+def measured_handedness(points: np.ndarray, axis: int = 1) -> str | None:
+    """점들이 축 둘레로 감기는 방향: 축 둘레 각운동량과 오르는 방향의 부호가 같으면 오른손(화면 measuredHandedness 와 같은 식)."""
+    p = np.asarray(points, np.float64)
+    if len(p) < 2:
+        return None
+    a, b = {0: (1, 2), 1: (2, 0), 2: (0, 1)}[axis]  # 축 둘레 각운동량 = p_a · dp_b − p_b · dp_a
+    turn = float(np.sum(p[:-1, a] * np.diff(p[:, b]) - p[:-1, b] * np.diff(p[:, a])))
+    rise = float(np.sum(np.diff(p[:, axis])))
+    if abs(turn) < 1e-12 or abs(rise) < 1e-12:
+        return None
+    return "right" if (turn > 0) == (rise > 0) else "left"
+
+
+def _flat(points: np.ndarray) -> bool:
+    """점들이 한 평면(또는 한 직선) 위에 있으면 그 평면이 거울면이라 배열은 카이랄이 아니다."""
+    p = np.asarray(points, np.float64)
+    if len(p) < 4:
+        return True
+    centered = p - p.mean(axis=0)
+    sv = np.linalg.svd(centered, compute_uv=False)
+    return sv[-1] <= 1e-9 * max(sv[0], 1e-30)
+
+
+def _min_distance(points: np.ndarray) -> float:
+    p = np.asarray(points, np.float64)
+    diff = p[:, None, :] - p[None, :, :]
+    dist = np.sqrt((diff ** 2).sum(-1))
+    dist[np.diag_indices(len(p))] = np.inf
+    return float(dist.min())
+
+
+# ---------- 모양마다 ----------
+
+def particle_helix(c: s.ParticleHelix) -> Built:
+    b = Built(method="sphere centres on a helix: angle_i = 2π·turns·i/(count−1), y = angle/2π·pitch − height/2")
+    t = np.linspace(0, 2 * math.pi * c.turns, c.count)
+    height = c.turns * c.pitch
+    centers = np.column_stack([c.helix_radius * np.cos(t), c.pitch * t / (2 * math.pi) - height / 2, -c.helix_radius * np.sin(t)])
+    radius = c.particle_diameter / 2
+    level = 3 if c.count <= 60 else 2
+    sphere_mesh = g.spheres(centers, radius, level)
+    b.add("main", sphere_mesh)
+    if c.scaffold_diameter > 0:
+        reach = height / 2 + radius
+        b.add("scaffold", cylinder([0, -reach, 0], [0, reach, 0], c.scaffold_diameter / 2, 48))
+    nearest = _min_distance(centers)
+    gap = nearest - c.particle_diameter
+    step = 360.0 * c.turns / (c.count - 1)
+    b.value("height", height, "nm")
+    b.value("angle_step", step, "deg")
+    b.value("rise_step", height / (c.count - 1), "nm")
+    b.value("nearest_centre_distance", nearest, "nm")
+    b.value("nearest_gap", gap, "nm")
+    if gap <= 0:
+        b.issue("error", "chiral_particles_overlap", gap=gap)
+    elif gap < radius:
+        b.issue("warning", "chiral_particles_close", gap=gap, radius=radius)
+    inner = c.helix_radius - radius
+    if c.scaffold_diameter > 0 and inner < c.scaffold_diameter / 2:
+        b.issue("warning", "chiral_particles_inside_scaffold", inner=inner, scaffold_radius=c.scaffold_diameter / 2)
+    if _flat(centers):
+        b.issue("warning", "chiral_flat_arrangement")
+    b.physics["spheres"] = {"centers": centers, "radius": radius, "material": c.material}
+    b.measured_handedness = measured_handedness(centers) if not _flat(centers) else None
+    return b
+
+
+def _rounded_cube_face(a: float, rc: float, frame, n: int):
+    """둥근 모서리 정육면체 한 면의 격자: 면 좌표 (U, V) ∈ [−1, 1]², 위치, 바깥 법선."""
+    e1, e2, nrm = (np.asarray(v, np.float64) for v in frame)
+    u = np.linspace(-1, 1, n + 1)
+    U, V = np.meshgrid(u, u, indexing="xy")
+    p = a * (U[..., None] * e1 + V[..., None] * e2 + nrm)
+    if rc <= 0:
+        normal = np.broadcast_to(nrm, p.shape).copy()
+        return U, V, p, normal
+    inner = np.clip(p, -(a - rc), a - rc)
+    d = p - inner
+    length = np.linalg.norm(d, axis=-1, keepdims=True)
+    normal = d / length
+    return U, V, inner + rc * normal, normal
+
+
+FACE_FRAMES = [
+    ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    ((0, 1, 0), (1, 0, 0), (0, 0, -1)),
+    ((0, 1, 0), (0, 0, 1), (1, 0, 0)),
+    ((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
+    ((0, 0, 1), (1, 0, 0), (0, 1, 0)),
+    ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
+]
+ARM_START = 0.18
+ARM_SAMPLES = 40
+
+
+def _segment_distance(points: np.ndarray, polyline: np.ndarray) -> np.ndarray:
+    """점들(…,2)에서 꺾은선까지 가장 짧은 거리."""
+    a, bb = polyline[:-1], polyline[1:]
+    ab = bb - a
+    ap = points[..., None, :] - a
+    t = np.clip((ap * ab).sum(-1) / np.maximum((ab * ab).sum(-1), 1e-30), 0, 1)
+    closest = a + t[..., None] * ab
+    return np.sqrt(((points[..., None, :] - closest) ** 2).sum(-1)).min(-1)
+
+
+def _smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
+    if edge1 <= edge0:
+        return (x >= edge1).astype(np.float64)
+    t = np.clip((x - edge0) / (edge1 - edge0), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def helicoid(c: s.Helicoid) -> Built:
+    b = Built(method=(
+        "rounded cube, 4 curved grooves per face: arm angle = k·90° + twist·(ρ−ρ0)/(1−ρ0), ρ0 = 0.18; "
+        "parabolic groove profile, faded to zero at face borders; faces placed by proper rotations only (point group O)"
+    ))
+    a = c.edge / 2
+    rc = min(c.corner_radius, 0.95 * a)
+    if c.corner_radius > 0.95 * a:
+        b.issue("warning", "chiral_corner_clamped", used=rc)
+    twist = math.radians(c.twist)
+    rho = np.linspace(ARM_START, 1.0, ARM_SAMPLES)
+    arms = []
+    for k in range(4):
+        phi = k * math.pi / 2 + twist * (rho - ARM_START) / (1 - ARM_START)
+        arms.append(np.column_stack([rho * np.cos(phi), rho * np.sin(phi)]) * a)
+    half_width = c.gap_width / 2
+    border = max(rc, c.gap_width)
+    n = c.resolution
+    grid = np.linspace(-1, 1, n + 1)
+    U, V = np.meshgrid(grid, grid, indexing="xy")
+    plane = np.stack([U * a, V * a], axis=-1)
+    dist = np.min(np.stack([_segment_distance(plane, arm) for arm in arms]), axis=0)
+    profile = np.clip(1 - (dist / half_width) ** 2, 0, 1)
+    fade = _smoothstep(0.0, border, a * (1 - np.maximum(np.abs(U), np.abs(V))))
+    depth = c.gap_depth * profile * fade
+    all_verts, all_faces, offset = [], [], 0
+    for frame in FACE_FRAMES:
+        _, _, pos, normal = _rounded_cube_face(a, rc, frame, n)
+        pos = pos - depth[..., None] * normal
+        all_verts.append(pos.reshape(-1, 3))
+        idx = np.arange((n + 1) * (n + 1)).reshape(n + 1, n + 1)
+        q00, q10, q11, q01 = idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]
+        faces = np.concatenate([np.stack([q00, q10, q11], -1).reshape(-1, 3), np.stack([q00, q11, q01], -1).reshape(-1, 3)])
+        all_faces.append(faces + offset)
+        offset += (n + 1) * (n + 1)
+    verts = np.concatenate(all_verts)
+    faces = np.concatenate(all_faces)
+    key = np.round(verts / (a * 1e-7)).astype(np.int64)
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    verts = verts[first]
+    faces = inverse.reshape(-1)[faces]
+    faces = faces[(faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])]
+    b.add("main", (verts, faces))
+    v0, v1, v2 = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+    volume = float(np.einsum("ij,ij->i", v0, np.cross(v1, v2)).sum() / 6)
+    area = float(np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=1).sum() / 2)
+    b.value("volume", volume, "nm³")
+    b.value("equivalent_sphere_diameter", (6 * volume / math.pi) ** (1 / 3), "nm")
+    b.value("surface_area", area, "nm²")
+    b.value("mesh_spacing", c.edge / n, "nm")
+    if c.twist == 0:
+        b.issue("warning", "chiral_no_twist")
+    if c.gap_width >= c.edge / 4:
+        b.issue("warning", "chiral_gap_too_wide", limit=c.edge / 4)
+    if c.gap_depth >= c.edge / 3:
+        b.issue("warning", "chiral_gap_too_deep", limit=c.edge / 3)
+    if c.gap_width < 2 * c.edge / n:
+        b.issue("warning", "chiral_mesh_too_coarse", spacing=c.edge / n, needed=math.ceil(2 * c.edge / c.gap_width))
+    b.physics["body"] = {"material": c.material, "volume": volume}
+    return b
+
+
+def rod_stack(c: s.RodStack) -> Built:
+    b = Built(method="rods perpendicular to +Y, rod i at y = (i − (N−1)/2)·separation, rotated by i·twist about +Y")
+    radius = c.diameter / 2
+    centers, directions = [], []
+    for i in range(c.rods):
+        theta = math.radians(c.twist) * i
+        d = np.array([math.cos(theta), 0.0, -math.sin(theta)])
+        center = np.array([0.0, (i - (c.rods - 1) / 2) * c.separation, 0.0])
+        centers.append(center)
+        directions.append(d)
+        b.add("main", capsule(center, d, max(c.length, c.diameter), radius))
+    b.value("total_height", (c.rods - 1) * c.separation + c.diameter, "nm")
+    b.value("aspect_ratio", c.length / c.diameter, None)
+    b.value("gap", c.separation - c.diameter, "nm")
+    b.value("total_twist", (c.rods - 1) * c.twist, "deg")
+    if c.diameter >= c.length:
+        b.issue("error", "chiral_rod_too_thick")
+    if c.separation <= c.diameter:
+        b.issue("error", "chiral_rods_overlap", gap=c.separation - c.diameter)
+    if c.twist < 5 or c.twist > 85:
+        b.issue("warning", "chiral_twist_near_achiral")
+    b.physics["rods"] = {"centers": np.asarray(centers), "directions": np.asarray(directions), "length": c.length,
+                         "diameter": c.diameter, "material": c.material}
+    tips = np.asarray(centers) + np.asarray(directions) * c.length / 2
+    b.measured_handedness = measured_handedness(tips) if c.rods >= 2 else None
+    return b
+
+
+def _lattice(nx: int, ny: int, period: float) -> np.ndarray:
+    xs = (np.arange(nx) - (nx - 1) / 2) * period
+    zs = (np.arange(ny) - (ny - 1) / 2) * period
+    return np.array([[x, 0.0, z] for z in zs for x in xs])
+
+
+def _substrate(b: Built, nx: int, ny: int, period: float, thickness: float) -> None:
+    if thickness <= 0:
+        return
+    verts, faces, _ = g.box([nx * period, thickness, ny * period])
+    b.add("substrate", (verts + [0.0, -thickness / 2, 0.0], faces))
+
+
+def gammadion(c: s.Gammadion) -> Built:
+    b = Built(method="4 L-shaped arms in XZ: arm k along k·90°, then bent by +90° about +Y (counter-clockwise seen from +Y)")
+    units = _lattice(c.nx, c.ny, c.period)
+    unit = []
+    for k in range(4):
+        d = np.array([math.cos(k * math.pi / 2), 0.0, -math.sin(k * math.pi / 2)])
+        bend = np.array([math.cos((k + 1) * math.pi / 2), 0.0, -math.sin((k + 1) * math.pi / 2)])
+        corner = d * c.arm_length
+        unit.append(bar([0, 0, 0], corner, c.width, c.thickness))
+        unit.append(bar(corner, corner + bend * c.bend_length, c.width, c.thickness))
+    unit_verts, unit_faces = merge(unit)
+    b.add("main", merge([(unit_verts + p, unit_faces) for p in units]))
+    _substrate(b, c.nx, c.ny, c.period, c.substrate_thickness)
+    reach = max(c.arm_length, c.bend_length) + c.width / 2
+    b.value("unit_size", 2 * reach, "nm")
+    b.value("units", c.nx * c.ny, None)
+    b.value("fill_gap", c.period - 2 * reach, "nm")
+    if 2 * reach >= c.period:
+        b.issue("error", "chiral_units_overlap", gap=c.period - 2 * reach)
+    if c.width >= c.arm_length:
+        b.issue("warning", "chiral_arms_merge")
+    if c.substrate_thickness <= 0:
+        b.issue("warning", "chiral_planar_without_substrate")
+    b.physics["units"] = {"centers": units, "material": c.material}
+    return b
+
+
+def helix_array(c: s.HelixArray) -> Built:
+    b = Built(method="wire helices standing on +Y: centre line (r cos t, p·t/2π, −r sin t), square lattice in XZ")
+    path = g.helix_points({"handedness": "right", "turns": c.turns, "radius": c.radius, "pitch": c.pitch})
+    path[:, 1] += c.turns * c.pitch / 2 + c.wire_diameter / 2
+    tube = g.tube(path, c.wire_diameter / 2, sides=16)
+    caps = g.spheres(path[[0, -1]], c.wire_diameter / 2, 2)
+    one = merge([tube, caps])
+    units = _lattice(c.nx, c.ny, c.period)
+    b.add("main", merge([(one[0] + p, one[1]) for p in units]))
+    _substrate(b, c.nx, c.ny, c.period, c.substrate_thickness)
+    outer = 2 * (c.radius + c.wire_diameter / 2)
+    b.value("height", c.turns * c.pitch + c.wire_diameter, "nm")
+    b.value("outer_diameter", outer, "nm")
+    b.value("wire_length", c.turns * math.hypot(2 * math.pi * c.radius, c.pitch), "nm")
+    b.value("pitch_angle", math.degrees(math.atan2(c.pitch, 2 * math.pi * c.radius)), "deg")
+    if outer >= c.period:
+        b.issue("error", "chiral_units_overlap", gap=c.period - outer)
+    if c.wire_diameter >= c.pitch:
+        b.issue("error", "chiral_turns_overlap")
+    if c.wire_diameter / 2 >= c.radius:
+        b.issue("error", "chiral_axis_overlap")
+    b.physics["units"] = {"centers": units, "material": c.material}
+    b.measured_handedness = measured_handedness(path)
+    return b
+
+
+def ciss_device(c: s.CissDevice) -> Built:
+    b = Built(method="schematic: electrode slab, molecules as single-strand helices along +Y, probe above (not a calculation)")
+    sites = _lattice(c.columns, c.columns, c.spacing)
+    width = c.columns * c.spacing
+    verts, faces, _ = g.box([width, c.electrode_thickness, width])
+    b.add("main", (verts + [0.0, -c.electrode_thickness / 2, 0.0], faces))
+    turns = c.molecule_length / c.pitch
+    path = g.helix_points({"handedness": "right", "turns": turns, "radius": c.helix_radius, "pitch": c.pitch}, per_turn=48)
+    path[:, 1] += c.molecule_length / 2
+    strand = g.tube(path, c.strand_diameter / 2, sides=10)
+    b.add("molecule", merge([(strand[0] + p, strand[1]) for p in sites]))
+    gap = max(0.1 * c.spacing, 0.3)
+    top = c.molecule_length + gap
+    if c.probe == "tip":
+        height = max(3 * c.spacing, 2 * c.molecule_length / 3)
+        b.add("probe", cone_between([0, top + height, 0], [0, top, 0], height * 0.45, 32))
+    elif c.probe == "electrode":
+        verts, faces, _ = g.box([width, c.electrode_thickness, width])
+        b.add("main", (verts + [0.0, top + c.electrode_thickness / 2, 0.0], faces))
+    if c.preferred_spin != "unset":
+        direction = 1.0 if c.preferred_spin == "parallel" else -1.0
+        x = c.helix_radius + c.spacing * 0.45
+        for y in np.linspace(c.molecule_length * 0.2, c.molecule_length * 0.8, 3):
+            b.add("spin", g.spheres(np.array([[x, y, 0.0]]), c.strand_diameter * 0.9, 2))
+            for piece in arrow([x, y, 0], [x, y + direction * c.molecule_length * 0.18, 0], c.strand_diameter * 0.18,
+                               c.strand_diameter * 1.2, c.strand_diameter * 0.5):
+                b.add("spin", piece)
+    outer = 2 * (c.helix_radius + c.strand_diameter / 2)
+    b.value("turns", turns, "turn")
+    b.value("molecules", c.columns * c.columns, None)
+    b.value("molecule_gap", c.spacing - outer, "nm")
+    if outer >= c.spacing:
+        b.issue("error", "chiral_units_overlap", gap=c.spacing - outer)
+    if c.strand_diameter >= c.pitch:
+        b.issue("error", "chiral_turns_overlap")
+    if c.strand_diameter / 2 >= c.helix_radius:
+        b.issue("error", "chiral_axis_overlap")
+    b.issue("info", "chiral_schematic")
+    b.measured_handedness = measured_handedness(path)
+    return b
+
+
+def cpl_beam(c: s.CplBeam) -> Built:
+    b = Built(method="E(z) = A[x̂ cos(kz+φ) − h ŷ sin(kz+φ)], k = 2π/λ, propagation +Z; vectors drawn from the axis")
+    length = c.periods * c.wavelength
+    k = 2 * math.pi / c.wavelength
+    phase = math.radians(c.phase)
+    samples = max(2, int(math.ceil(c.periods * 96)) + 1)
+    z = np.linspace(0, length, samples)
+    tips = np.column_stack([c.amplitude * np.cos(k * z + phase), -c.amplitude * np.sin(k * z + phase), z - length / 2])
+    thin = c.amplitude * 0.025
+    b.add("main", g.tube(tips, thin, sides=10))
+    count = max(1, int(round(c.periods * c.arrows_per_wavelength)))
+    for zi in np.linspace(0, length, count + 1):
+        tip = [c.amplitude * math.cos(k * zi + phase), -c.amplitude * math.sin(k * zi + phase), zi - length / 2]
+        for piece in arrow([0, 0, zi - length / 2], tip, thin * 0.6, c.amplitude * 0.16, thin * 2.4):
+            b.add("main", piece)
+    for piece in arrow([0, 0, -length / 2 - c.amplitude * 0.3], [0, 0, length / 2 + c.amplitude * 0.6], thin * 0.5,
+                       c.amplitude * 0.3, thin * 3):
+        b.add("axis", piece)
+    b.value("photon_energy", HC_EV_NM / c.wavelength, "eV")
+    b.value("frequency", C_M_S / (c.wavelength * 1e-9) / 1e12, "THz")
+    b.value("wavenumber", 1e7 / c.wavelength, "cm⁻¹")
+    b.value("length", length, "nm")
+    b.issue("info", "chiral_display_amplitude")
+    b.measured_handedness = measured_handedness(tips, axis=2)
+    return b
+
+
+BUILDERS = {
+    "particle_helix": particle_helix,
+    "helicoid": helicoid,
+    "rod_stack": rod_stack,
+    "gammadion": gammadion,
+    "helix_array": helix_array,
+    "ciss_device": ciss_device,
+    "cpl_beam": cpl_beam,
+}
+
+
+def build(structure) -> Built:
+    """설정 → 결과. 오른손으로 만들고 왼손이면 반사한다."""
+    name = structure.model
+    built = BUILDERS[name](structure)
+    hand_field = s.HAND_FIELD[name]
+    mirrored = getattr(structure, hand_field) == s.HAND_VALUES[hand_field][1]
+    if mirrored:
+        reflect(built, axis=1 if name == "cpl_beam" else 2)
+        if built.measured_handedness:
+            built.measured_handedness = "left" if built.measured_handedness == "right" else "right"
+    grouped: dict[str, list] = {}
+    for role, verts, faces in built.parts:
+        grouped.setdefault(role, []).append((verts, faces))
+    built.parts = [(role, *(meshes[0] if len(meshes) == 1 else merge(meshes))) for role, meshes in grouped.items()]
+    if built.triangles() > TRIANGLE_LIMIT:
+        built.issue("error", "chiral_too_large", triangles=built.triangles(), limit=TRIANGLE_LIMIT)
+    return built

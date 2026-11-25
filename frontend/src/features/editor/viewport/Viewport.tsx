@@ -16,6 +16,8 @@ import { useShownScene } from "../animation/useShownScene";
 import { useViewport } from "./viewportStore";
 
 const DEFAULT_CAMERA: Vec3 = [4, 3, 5];
+/** 전체 맞춤 뒤 이 시간 안에 범위가 바뀌면(늦게 도착한 모양) 다시 맞춘다. */
+const FIT_SETTLE_MS = 2500;
 
 /** 카메라 위쪽 축을 OrbitControls 보다 먼저 정한다(OrbitControls 는 만들 때의 up 을 쓴다). */
 function UpAxis({ upAxis }: { upAxis: "y" | "z" }) {
@@ -48,6 +50,7 @@ function CameraController() {
   const upAxis = useEditor((s) => s.scene.view.up_axis);
   const bounds = useViewport((s) => s.bounds);
   const pendingFit = useRef(false);
+  const fitUntil = useRef(0);
 
   const saveCamera = () => {
     if (!controls) return;
@@ -103,12 +106,15 @@ function CameraController() {
 
   useEffect(() => {
     if (!command || !controls) return;
-    if (command.kind === "fit") pendingFit.current = !fit();
-    else preset(command.preset as ViewPreset);
+    if (command.kind === "fit") {
+      pendingFit.current = !fit();
+      fitUntil.current = performance.now() + FIT_SETTLE_MS;
+    } else preset(command.preset as ViewPreset);
   }, [command?.nonce, controls]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (pendingFit.current && bounds) pendingFit.current = !fit();
+    if (!bounds) return;
+    if (pendingFit.current || performance.now() < fitUntil.current) pendingFit.current = !fit();
   }, [bounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

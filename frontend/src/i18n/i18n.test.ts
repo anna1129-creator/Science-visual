@@ -24,6 +24,7 @@ function backendCodes() {
       ...grab(/DataError\("([a-z_]+)"/g),
       ...grab(/issues\.(?:warning|info)\("([a-z_]+)"/g),
       ...grab(/\.add\(\s*"(?:error|warning|info)",\s*"([a-z_]+)"/g),
+      ...grab(/\.issue\(\s*"(?:error|warning|info)",\s*"([a-z_]+)"/g),
       ...grab(/"code": "([a-z_]+)"/g),
     ]),
     errors: grab(/api_error\(\s*\d+,\s*"([a-z_]+)"/g),

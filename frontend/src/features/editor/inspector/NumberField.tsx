@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { MessageKey } from "@/i18n/messages";
+import type { MessageKey, Params } from "@/i18n/messages";
 import { formatNumber, parseFinite } from "@/lib/format";
+
+/** 검사 결과: 글 열쇠 하나, 또는 자리 값이 있는 글. */
+export type Problem = MessageKey | { key: MessageKey; params: Params };
 
 interface Props {
   label: string;
@@ -12,14 +15,14 @@ interface Props {
   max: number;
   step?: number;
   onCommit: (value: number) => void;
-  check?: (value: number) => MessageKey | null;
+  check?: (value: number) => Problem | null;
 }
 
 /** 슬라이더 + 숫자 칸. 숫자 칸은 범위 밖 값도 받고, Enter · 칸을 벗어날 때 반영한다. */
 export function NumberField({ label, value, min, max, step, onCommit, check }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState(formatNumber(value, 8));
-  const [error, setError] = useState<MessageKey | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
 
   useEffect(() => {
     setText(formatNumber(value, 8));
@@ -43,6 +46,7 @@ export function NumberField({ label, value, min, max, step, onCommit, check }: P
 
   const sliderMin = Math.min(min, value);
   const sliderMax = Math.max(max, value);
+  const message = error === null ? null : typeof error === "string" ? t(error) : t(error.key, error.params);
   return (
     <div className="flex flex-col gap-0.5">
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_72px] items-center gap-2">
@@ -78,7 +82,7 @@ export function NumberField({ label, value, min, max, step, onCommit, check }: P
           }}
         />
       </div>
-      {error ? <span className="text-right text-[11px] text-err">{t(error)}</span> : null}
+      {message ? <span className="text-right text-[11px] text-err">{message}</span> : null}
     </div>
   );
 }

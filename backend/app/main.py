@@ -10,6 +10,7 @@ from app.config import Settings
 from app.analysis.models import Derivation
 from app.analysis.router import router as analysis_router
 from app.assistant.router import router as assistant_router
+from app.chiral.router import router as chiral_router
 from app.datasets.models import Dataset
 from app.datasets.router import router as datasets_router
 from app.db import Database
@@ -85,7 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
-        render_router, figures_router, simulations_router,
+        render_router, figures_router, simulations_router, chiral_router,
     ):
         app.include_router(router)
     return app

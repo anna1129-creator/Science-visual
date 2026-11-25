@@ -5,6 +5,7 @@ import type { Group, Plane } from "three";
 import { Curve, DoubleSide, MathUtils, TubeGeometry, Vector3 } from "three";
 import type { Dataset, Helix, Scene, SceneObject, Series } from "@/lib/api/types";
 import { helixPoint, mirrorSign } from "../chirality/chirality";
+import { ChiralMesh } from "../chirality/structures/ChiralMesh";
 import { inherited } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { childrenOf } from "../state/tree";
@@ -108,6 +109,7 @@ function ShapeMesh({ object, planes, wireframe, onPick }: { object: SceneObject;
       clippingPlanes={planes}
     />
   );
+  if (shape.kind === "chiral") return <ChiralMesh object={object} planes={planes} wireframe={wireframe} onPick={onPick} />;
   if (shape.kind === "helix") {
     return helix ? (
       <mesh key="helix" geometry={helix} onClick={click}>

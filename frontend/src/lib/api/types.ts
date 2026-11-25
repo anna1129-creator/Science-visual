@@ -12,8 +12,89 @@ export interface Material {
   metalness: number;
 }
 
-export type ShapeKind = "box" | "sphere" | "plane" | "helix";
+export type ShapeKind = "box" | "sphere" | "plane" | "helix" | "chiral";
 export type Handedness = "right" | "left";
+
+export type ChiralModel = "particle_helix" | "helicoid" | "rod_stack" | "gammadion" | "helix_array" | "ciss_device" | "cpl_beam";
+export type ChiralValue = number | string | boolean;
+
+/** 카이랄 구조 설정(서버 app/chiral/schemas.py). 길이 nm, 각도 도. 칸은 모양마다 달라 catalog 로 읽는다. */
+export type ChiralStructure = { model: ChiralModel } & Record<string, ChiralValue>;
+
+/** 값 하나의 출처. value 는 그 출처가 말하는 값. */
+export interface ChiralSource {
+  kind: "preset" | "paper" | "estimate" | "user" | "unstated";
+  value?: ChiralValue | null;
+  label?: string | null;
+  page?: number | null;
+  quote?: string | null;
+  note?: string | null;
+}
+
+export interface ChiralField {
+  name: string;
+  type: "number" | "integer" | "choice" | "boolean";
+  default: ChiralValue;
+  unit: string | null;
+  min?: number;
+  max?: number;
+  exclusive_min?: number;
+  exclusive_max?: number;
+  choices?: string[];
+}
+
+export interface ChiralModelInfo {
+  model: ChiralModel;
+  hand_field: string;
+  hand_values: [string, string];
+  conceptual: boolean;
+  approximate: boolean;
+  fields: ChiralField[];
+  defaults: ChiralStructure;
+}
+
+export interface ChiralPreset {
+  id: string;
+  model: ChiralModel;
+  reference: string;
+  structure: ChiralStructure;
+  sources: Record<string, ChiralSource>;
+  unstated: string[];
+  notes: { page: number; label: string; quote: string }[];
+}
+
+export interface ChiralCatalog {
+  version: number;
+  models: ChiralModelInfo[];
+  presets: ChiralPreset[];
+  roles: Record<string, { color: string | null; opacity: number }>;
+}
+
+export interface ChiralIssue {
+  level: "error" | "warning" | "info";
+  code: string;
+  params: Record<string, unknown>;
+}
+
+export interface ChiralBuildPart {
+  role: string;
+  color: string | null;
+  opacity: number;
+  vertices: number;
+  triangles: number;
+  positions: string;
+  indices: string;
+}
+
+export interface ChiralBuild {
+  unit: "nm";
+  parts: ChiralBuildPart[];
+  bounds: number[] | null;
+  issues: ChiralIssue[];
+  derived: { name: string; value: number; unit: string | null }[];
+  measured_handedness: Handedness | null;
+  method: string;
+}
 
 /** 나선. 축은 물체의 +Y, 높이 가운데가 원점(서버 scene.Helix 와 같다). */
 export interface Helix {
@@ -28,6 +109,8 @@ export interface Shape {
   kind: ShapeKind;
   size: Vec3;
   helix?: Helix | null;
+  chiral?: ChiralStructure | null;
+  sources?: Record<string, ChiralSource>;
 }
 
 export const COLOR_MAPS = ["viridis", "plasma", "inferno", "cividis", "coolwarm", "grayscale"] as const;

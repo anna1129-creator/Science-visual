@@ -11,6 +11,9 @@ import type {
   Shape,
   ShapeKind,
   Helix,
+  ChiralSource,
+  ChiralStructure,
+  Material,
 } from "@/lib/api/types";
 
 /** 나선 기본값(서버 scene.Helix 기본값과 같다). */
@@ -94,6 +97,11 @@ export function geometryObject(kind: ShapeKind, name: string): SceneObject {
   const shape: Shape = { kind, size: kind === "plane" ? [2, 2, 1] : [1, 1, 1] };
   if (kind === "helix") shape.helix = { ...HELIX_DEFAULTS };
   return { ...baseObject("geometry", name), shape };
+}
+
+/** 카이랄 구조(nm). 재질은 금속에 맞춘 보기 색(계산과 무관). */
+export function chiralObject(chiral: ChiralStructure, sources: Record<string, ChiralSource>, material: Material, name: string): SceneObject {
+  return { ...baseObject("geometry", name), material, shape: { kind: "chiral", size: [1, 1, 1], helix: null, chiral, sources } };
 }
 
 /** 조명. */

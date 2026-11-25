@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from app.analysis.params import AnalysisParams
+from app.chiral.schemas import MAX_SOURCES, ChiralStructure, ParticleHelix, Source
 from app.projects.graph import Graph
 from app.types import Finite, Size3, Strict, Vec3
 
@@ -54,17 +55,31 @@ class Helix(Strict):
 
 
 class Shape(Strict):
-    """참고용 기본 도형. 나선은 size 대신 helix 설정으로 크기를 정한다."""
+    """참고용 기본 도형. 나선은 size 대신 helix 설정, 카이랄 구조는 chiral 설정(nm)으로 크기를 정한다.
 
-    kind: Literal["box", "sphere", "plane", "helix"]
+    sources: 카이랄 구조 값마다 출처(칸 이름 → Source). 출처가 말하는 값과 지금 값이 다르면 화면이 알린다.
+    """
+
+    kind: Literal["box", "sphere", "plane", "helix", "chiral"]
     size: Size3 = [1.0, 1.0, 1.0]
     helix: Helix | None = None
+    chiral: ChiralStructure | None = None
+    sources: dict[str, Source] = Field(default_factory=dict, max_length=MAX_SOURCES)
 
     @model_validator(mode="after")
     def _helix_settings(self):
-        """나선이면 설정이 없을 때 기본값을 넣는다."""
+        """나선 · 카이랄 구조이면 설정이 없을 때 기본값을 넣고, 출처는 있는 칸 이름에만."""
         if self.kind == "helix" and self.helix is None:
             self.helix = Helix()
+        if self.kind == "chiral" and self.chiral is None:
+            self.chiral = ParticleHelix()
+        if self.sources:
+            if self.chiral is None:
+                raise ValueError("sources need chiral settings")
+            names = set(type(self.chiral).model_fields) - {"model"}
+            unknown = sorted(set(self.sources) - names)
+            if unknown:
+                raise ValueError(f"sources for unknown fields: {', '.join(unknown)}")
         return self
 
 

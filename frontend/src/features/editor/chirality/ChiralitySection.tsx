@@ -5,16 +5,18 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { SceneObject } from "@/lib/api/types";
 import { Section } from "../inspector/sections";
 import { useEditor } from "../state/store";
-import { apparentHandedness, mirrorCopy, mirrorObject, mirrorSign } from "./chirality";
+import { apparentHand, apparentHandedness, mirrorCopy, mirrorObject, mirrorSign } from "./chirality";
 
 /** 카이랄성: 보이는 감긴 방향, 변환 속 반사 알림, 거울상으로 바꾸기 · 거울상 복제. */
 export function ChiralitySection({ object }: { object: SceneObject }) {
-  const { t } = useI18n();
+  const { t, tCode } = useI18n();
   const scene = useEditor((s) => s.scene);
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   if (object.type === "light") return null;
-  const hand = apparentHandedness(scene, object);
+  const helixHand = apparentHandedness(scene, object);
+  const chiralHand = apparentHand(scene, object);
+  const hand = helixHand ? t(helixHand === "right" ? "helix.right" : "helix.left") : chiralHand ? tCode(`chiral.choice.${chiralHand.field}`, chiralHand.value) : null;
   const mirrored = mirrorSign(scene, object.id) < 0;
   const isData = object.type === "dataset" || object.type === "analysis";
 
@@ -33,10 +35,10 @@ export function ChiralitySection({ object }: { object: SceneObject }) {
       {hand ? (
         <div className="flex items-center gap-1 text-[12px]">
           {t("chirality.apparent")}
-          <Badge tone="accent">{t(hand === "right" ? "helix.right" : "helix.left")}</Badge>
+          <Badge tone="accent">{hand}</Badge>
         </div>
       ) : null}
-      {hand ? <p className="text-[11px] text-muted">{t("chirality.rule")}</p> : null}
+      {helixHand ? <p className="text-[11px] text-muted">{t("chirality.rule")}</p> : null}
       {mirrored ? (
         <Notice tone="warning">
           {t("chirality.mirrored")}

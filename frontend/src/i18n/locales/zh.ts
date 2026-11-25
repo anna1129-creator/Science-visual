@@ -1,3 +1,4 @@
+import { chiralZh } from "./chiral/zh";
 import type { Messages } from "../messages";
 
 export const zh: Messages = {
@@ -1094,4 +1095,5 @@ export const zh: Messages = {
   "error.simulation_too_many_steps": "{steps} 个时间步超过上限（{limit}）。请减少网格、降低顶盖速度或缩短时间。",
   "error.simulation_not_found": "模拟不存在。",
   "figure.cannotShrink": "最后的面板有内容，请先清空。",
+  ...chiralZh,
 };

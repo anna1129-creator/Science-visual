@@ -1,3 +1,4 @@
+import { chiralJa } from "./chiral/ja";
 import type { Messages } from "../messages";
 
 export const ja: Messages = {
@@ -1094,4 +1095,5 @@ export const ja: Messages = {
   "error.simulation_too_many_steps": "時間ステップ {steps} 回は上限（{limit}）を超えています。格子を減らすか、蓋を遅くするか、時間を短くしてください。",
   "error.simulation_not_found": "シミュレーションがありません。",
   "figure.cannotShrink": "後ろのパネルに内容があります。先に空にしてください。",
+  ...chiralJa,
 };

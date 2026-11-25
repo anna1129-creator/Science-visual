@@ -329,7 +329,7 @@ def main():
             state = states[piece["object"]]
             shown = state["visible"] and (piece["step"] is None or piece["step"] == state.get("step", 0))
             obj.hide_render = not shown
-            opacity.default_value = float(state["opacity"])
+            opacity.default_value = float(state["opacity"]) * float(piece.get("opacity_scale", 1.0))
             if range_node is not None:
                 lo, hi = state.get("range") or (0.0, 1.0)
                 if hi <= lo:

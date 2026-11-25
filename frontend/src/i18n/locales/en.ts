@@ -1,3 +1,5 @@
+import { chiralEn } from "./chiral/en";
+
 export const en = {
   "app.name": "Science Visual Studio",
   "app.tagline": "Accurate 3D visualization of real scientific data",
@@ -1092,4 +1094,5 @@ export const en = {
   "error.simulation_too_many_steps": "{steps} time steps exceed the limit ({limit}). Use fewer cells, a slower lid or a shorter time.",
   "error.simulation_not_found": "The simulation does not exist.",
   "figure.cannotShrink": "Clear the last panels first (they have content).",
+  ...chiralEn,
 } as const;

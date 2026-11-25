@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from app.chiral import builders as chiral_builders
+from app.chiral.router import BuildIn as ChiralBuild
 from app.datasets.issues import DataError
 from app.render import colors, geometry, particles, timeline
 
@@ -259,10 +261,24 @@ def _molecule(b: Builder, obj: dict, display: dict, data) -> None:
     b.add(obj["id"], None, bond_mesh, origin, {"kind": "solid", "color": _rgb(colors.BOND_COLOR), "roughness": 0.5, "metalness": 0.0})
 
 
+def _chiral(b: Builder, obj: dict) -> None:
+    """카이랄 구조: 화면과 같은 함수(app.chiral.builders)로 만든 모양. 주 부분은 물체 재질, 나머지는 역할 색 · 불투명도."""
+    structure = ChiralBuild.model_validate({"structure": obj["shape"]["chiral"]}).structure
+    built = chiral_builders.build(structure)
+    for role, verts, faces in built.parts:
+        spec = chiral_builders.ROLES[role]
+        material = _solid(obj) if spec["color"] is None else {"kind": "solid", "color": _rgb(spec["color"]), "roughness": 0.5, "metalness": 0.0}
+        b.add(obj["id"], None, (verts, faces, np.zeros(len(verts), np.int64)), [0.0, 0.0, 0.0], material,
+              extra={"opacity_scale": spec["opacity"], "role": role})
+
+
 def _shape(b: Builder, obj: dict) -> None:
     """기본 도형."""
     shape = obj["shape"]
     kind = shape["kind"]
+    if kind == "chiral":
+        _chiral(b, obj)
+        return
     mesh = (
         geometry.helix(shape["helix"]) if kind == "helix"
         else geometry.box(shape["size"]) if kind == "box"
@@ -485,9 +501,11 @@ def _lights(scene: dict, objects: dict) -> dict:
 
 
 def _length_unit(plan: dict, scene: dict) -> str | None:
-    """장면의 데이터 좌표 단위가 하나로 같으면 그 단위(축척 막대에 씀), 아니면 None."""
+    """장면의 데이터 좌표 단위가 하나로 같으면 그 단위(축척 막대에 씀), 아니면 None. 카이랄 구조는 nm."""
     units = set()
     for obj in scene["objects"]:
+        if (obj.get("shape") or {}).get("kind") == "chiral":
+            units.add("nm")
         binding = obj.get("data")
         if not binding:
             continue

@@ -11,7 +11,7 @@ interface I18n {
   locale: Locale;
   setLocale: (locale: Locale) => void;
   t: (key: MessageKey, params?: Params) => string;
-  tCode: (prefix: "issue" | "error" | "event" | "jobs.status" | "step", code: string, params?: Params) => string;
+  tCode: (prefix: "issue" | "error" | "event" | "jobs.status" | "step" | `chiral.${string}`, code: string, params?: Params) => string;
   tError: (error: unknown) => string;
 }
 

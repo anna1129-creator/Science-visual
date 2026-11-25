@@ -1,5 +1,6 @@
 import type { Handedness, Helix, Scene, SceneObject, Vec3 } from "@/lib/api/types";
 import { duplicateObject, findObject, updateObject } from "../state/sceneOps";
+import { chiralWidth, HAND_FIELDS } from "./structures/catalog";
 
 /**
  * 나선 위 한 점. t 는 0 ~ 2π·turns, 축은 +Y, 높이 가운데가 원점.
@@ -62,10 +63,26 @@ export function apparentHandedness(scene: Scene, obj: SceneObject): Handedness |
   return helix.handedness === "right" ? "left" : "right";
 }
 
-/** 거울상으로 바꾸기. 나선은 감긴 방향을 바꾸고(크기는 그대로), 다른 물체는 x 크기의 부호를 바꾼다. */
+/** 카이랄 구조의 보이는 손잡이 값(설정 값을 변환의 반사로 뒤집은 것). 카이랄 구조가 아니면 null. */
+export function apparentHand(scene: Scene, obj: SceneObject): { field: string; value: string } | null {
+  const chiral = obj.shape?.kind === "chiral" ? obj.shape.chiral : null;
+  if (!chiral) return null;
+  const { field, values } = HAND_FIELDS[chiral.model];
+  const set = String(chiral[field]);
+  if (mirrorSign(scene, obj.id) > 0) return { field, value: set };
+  return { field, value: set === values[0] ? values[1] : values[0] };
+}
+
+/** 거울상으로 바꾸기. 나선 · 카이랄 구조는 손잡이 값을 바꾸고(크기는 그대로), 다른 물체는 x 크기의 부호를 바꾼다. */
 export function mirrorObject(scene: Scene, id: string): Scene {
   const obj = findObject(scene, id);
   if (!obj || obj.type === "light") return scene;
+  if (obj.shape?.kind === "chiral" && obj.shape.chiral) {
+    const chiral = obj.shape.chiral;
+    const { field, values } = HAND_FIELDS[chiral.model];
+    const next = chiral[field] === values[0] ? values[1] : values[0];
+    return updateObject(scene, id, { shape: { ...obj.shape, chiral: { ...chiral, [field]: next } } });
+  }
   if (obj.shape?.kind === "helix" && obj.shape.helix) {
     const helix = obj.shape.helix;
     return updateObject(scene, id, { shape: { ...obj.shape, helix: { ...helix, handedness: helix.handedness === "right" ? "left" : "right" } } });
@@ -77,7 +94,12 @@ export function mirrorObject(scene: Scene, id: string): Scene {
 /** 도형의 x 폭(변환 크기 포함). 도형이 아니면 모른다(null). */
 export function objectWidth(obj: SceneObject): number | null {
   if (obj.type !== "geometry" || !obj.shape) return null;
-  const local = obj.shape.kind === "helix" && obj.shape.helix ? 2 * (obj.shape.helix.radius + obj.shape.helix.tube_radius) : obj.shape.size[0];
+  const local =
+    obj.shape.kind === "chiral" && obj.shape.chiral
+      ? chiralWidth(obj.shape.chiral)
+      : obj.shape.kind === "helix" && obj.shape.helix
+        ? 2 * (obj.shape.helix.radius + obj.shape.helix.tube_radius)
+        : obj.shape.size[0];
   return local * Math.abs(obj.transform.scale[0]);
 }
 
