@@ -240,22 +240,6 @@ def particle_helix(c: s.ParticleHelix) -> Built:
     return b
 
 
-def _rounded_cube_face(a: float, rc: float, frame, n: int):
-    """둥근 모서리 정육면체 한 면의 격자: 면 좌표 (U, V) ∈ [−1, 1]², 위치, 바깥 법선."""
-    e1, e2, nrm = (np.asarray(v, np.float64) for v in frame)
-    u = np.linspace(-1, 1, n + 1)
-    U, V = np.meshgrid(u, u, indexing="xy")
-    p = a * (U[..., None] * e1 + V[..., None] * e2 + nrm)
-    if rc <= 0:
-        normal = np.broadcast_to(nrm, p.shape).copy()
-        return U, V, p, normal
-    inner = np.clip(p, -(a - rc), a - rc)
-    d = p - inner
-    length = np.linalg.norm(d, axis=-1, keepdims=True)
-    normal = d / length
-    return U, V, inner + rc * normal, normal
-
-
 FACE_FRAMES = [
     ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
     ((0, 1, 0), (1, 0, 0), (0, 0, -1)),
@@ -264,8 +248,8 @@ FACE_FRAMES = [
     ((0, 0, 1), (1, 0, 0), (0, 1, 0)),
     ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
 ]
-ARM_START = 0.18
-ARM_SAMPLES = 40
+ARM_START = 0.15
+ARM_SEGMENTS = 16
 
 
 def _segment_distance(points: np.ndarray, polyline: np.ndarray) -> np.ndarray:
@@ -278,71 +262,106 @@ def _segment_distance(points: np.ndarray, polyline: np.ndarray) -> np.ndarray:
     return np.sqrt(((points[..., None, :] - closest) ** 2).sum(-1)).min(-1)
 
 
-def _smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
-    if edge1 <= edge0:
-        return (x >= edge1).astype(np.float64)
-    t = np.clip((x - edge0) / (edge1 - edge0), 0, 1)
-    return t * t * (3 - 2 * t)
+def _rounded_box_sdf(p: np.ndarray, a: float, rc: float) -> np.ndarray:
+    """모서리 반지름 rc 인 정육면체(반 변 a)까지의 부호 거리(안쪽 음수)."""
+    q = np.abs(p) - (a - rc)
+    return np.linalg.norm(np.maximum(q, 0), axis=-1) + np.minimum(q.max(axis=-1), 0) - rc
+
+
+def helicoid_arms(c: s.Helicoid) -> list[np.ndarray]:
+    """면 좌표(반 변 = 1)에서 틈 중심선 4개: ρ = 0.15 → reach, 각 = k·90° + twist·(ρ−0.15)/(1−0.15)."""
+    rho = np.linspace(ARM_START, c.reach, ARM_SEGMENTS + 1)
+    turn = math.radians(c.twist) * (rho - ARM_START) / (1 - ARM_START)
+    return [np.column_stack([rho * np.cos(k * math.pi / 2 + turn), rho * np.sin(k * math.pi / 2 + turn)]) for k in range(4)]
+
+
+def _face_groove(c: s.Helicoid, coords: np.ndarray, a: float) -> np.ndarray:
+    """+Z 면 하나의 틈 부호 거리(격자 전체, 면에서 먼 곳은 무한대). 다른 면은 이 배열을 돌려서 얻는다."""
+    n1 = len(coords)
+    groove = np.full((n1, n1, n1), np.inf)
+    h_axis = a - coords
+    layers = np.nonzero((h_axis > -c.gap_width) & (h_axis < c.gap_depth + c.gap_width))[0]
+    if not len(layers):
+        return groove
+    arms = [arm * a for arm in helicoid_arms(c)]
+    tilt = math.radians(c.tilt)
+    U, V = np.meshgrid(coords, coords, indexing="ij")
+    u, v = U.ravel(), V.ravel()
+    for iz in layers:
+        h = h_axis[iz]
+        angle = -tilt * max(h, 0.0) / a
+        uv = np.column_stack([u * math.cos(angle) - v * math.sin(angle), u * math.sin(angle) + v * math.cos(angle)])
+        dist = np.min(np.stack([_segment_distance(uv, arm) for arm in arms]), axis=0)
+        groove[:, :, iz] = np.maximum(dist - c.gap_width / 2, h - c.gap_depth).reshape(n1, n1)
+    return groove
+
+
+def helicoid_sdf(c: s.Helicoid, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """헬리코이드 부호 거리(격자 [ix, iy, iz], 안쪽 음수): 둥근 정육면체에서 면마다 틈 4개를 뺀다.
+
+    틈 = 중심선에서 폭/2 이내이면서 면에서 깊이 이내. 깊이 h 인 층은 면 좌표를 −tilt·h/a 만큼 돌려서 거리를 잰다
+    → 틈이 안쪽으로 갈수록 돌아간다. reach > 1 이면 중심선이 면 밖(모서리 너머)까지 이어져 모서리를 깎는다.
+    격자가 원점 대칭이라, +Z 면의 틈 배열을 정육면체 회전(부호 있는 축 바꾸기)으로 옮기면 나머지 다섯 면이 정확히 나온다.
+    """
+    a = c.edge / 2
+    rc = min(c.corner_radius, 0.95 * a)
+    coords = np.linspace(-a * 1.04, a * 1.04, n + 1)
+    X, Y, Z = np.meshgrid(coords, coords, coords, indexing="ij")
+    body = _rounded_box_sdf(np.stack([X, Y, Z], axis=-1), a, rc)
+    base = _face_groove(c, coords, a)
+    index = np.indices(base.shape)
+    last = n
+    groove = np.full(base.shape, np.inf)
+    for frame in FACE_FRAMES:
+        rows = np.asarray(frame, np.int64)  # q = M p, M 의 행 = e1, e2, n
+        q = []
+        for r in range(3):
+            axis = int(np.nonzero(rows[r])[0][0])
+            q.append(index[axis] if rows[r][axis] > 0 else last - index[axis])
+        groove = np.minimum(groove, base[q[0], q[1], q[2]])
+    return np.maximum(body, -groove), coords
 
 
 def helicoid(c: s.Helicoid) -> Built:
     b = Built(method=(
-        "rounded cube, 4 curved grooves per face: arm angle = k·90° + twist·(ρ−ρ0)/(1−ρ0), ρ0 = 0.18; "
-        "parabolic groove profile, faded to zero at face borders; faces placed by proper rotations only (point group O)"
+        "signed distance field on a cubic grid: rounded cube minus 4 grooves per face "
+        "(centre line angle = k·90° + twist·(ρ−0.15)/0.85 for ρ = 0.15…reach, rotated by −tilt·depth/a with depth), "
+        "faces placed by proper rotations only (point group O); surface by VTK flying edges + Taubin smoothing"
     ))
+    import pyvista as pv
+
     a = c.edge / 2
-    rc = min(c.corner_radius, 0.95 * a)
     if c.corner_radius > 0.95 * a:
-        b.issue("warning", "chiral_corner_clamped", used=rc)
-    twist = math.radians(c.twist)
-    rho = np.linspace(ARM_START, 1.0, ARM_SAMPLES)
-    arms = []
-    for k in range(4):
-        phi = k * math.pi / 2 + twist * (rho - ARM_START) / (1 - ARM_START)
-        arms.append(np.column_stack([rho * np.cos(phi), rho * np.sin(phi)]) * a)
-    half_width = c.gap_width / 2
-    border = max(rc, c.gap_width)
+        b.issue("warning", "chiral_corner_clamped", used=0.95 * a)
     n = c.resolution
-    grid = np.linspace(-1, 1, n + 1)
-    U, V = np.meshgrid(grid, grid, indexing="xy")
-    plane = np.stack([U * a, V * a], axis=-1)
-    dist = np.min(np.stack([_segment_distance(plane, arm) for arm in arms]), axis=0)
-    profile = np.clip(1 - (dist / half_width) ** 2, 0, 1)
-    fade = _smoothstep(0.0, border, a * (1 - np.maximum(np.abs(U), np.abs(V))))
-    depth = c.gap_depth * profile * fade
-    all_verts, all_faces, offset = [], [], 0
-    for frame in FACE_FRAMES:
-        _, _, pos, normal = _rounded_cube_face(a, rc, frame, n)
-        pos = pos - depth[..., None] * normal
-        all_verts.append(pos.reshape(-1, 3))
-        idx = np.arange((n + 1) * (n + 1)).reshape(n + 1, n + 1)
-        q00, q10, q11, q01 = idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]
-        faces = np.concatenate([np.stack([q00, q10, q11], -1).reshape(-1, 3), np.stack([q00, q11, q01], -1).reshape(-1, 3)])
-        all_faces.append(faces + offset)
-        offset += (n + 1) * (n + 1)
-    verts = np.concatenate(all_verts)
-    faces = np.concatenate(all_faces)
-    key = np.round(verts / (a * 1e-7)).astype(np.int64)
-    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    verts = verts[first]
-    faces = inverse.reshape(-1)[faces]
-    faces = faces[(faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])]
-    b.add("main", (verts, faces))
+    values, coords = helicoid_sdf(c, n)
+    half_span = float(-coords[0])
+    spacing = float(coords[1] - coords[0])
+    grid = pv.ImageData(dimensions=(n + 1, n + 1, n + 1), spacing=(spacing,) * 3, origin=(float(coords[0]),) * 3)
+    grid.point_data["sdf"] = values.ravel(order="F")
+    surface = grid.contour([0.0], scalars="sdf", method="flying_edges").triangulate().clean()
+    surface = surface.smooth_taubin(n_iter=15, pass_band=0.1)
+    verts = np.asarray(surface.points, np.float64)
+    faces = np.asarray(surface.faces).reshape(-1, 4)[:, 1:].astype(np.int64)
     v0, v1, v2 = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
     volume = float(np.einsum("ij,ij->i", v0, np.cross(v1, v2)).sum() / 6)
+    if volume < 0:
+        faces = faces[:, ::-1].copy()
+        volume = -volume
     area = float(np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=1).sum() / 2)
+    b.add("main", (verts, faces))
     b.value("volume", volume, "nm³")
     b.value("equivalent_sphere_diameter", (6 * volume / math.pi) ** (1 / 3), "nm")
     b.value("surface_area", area, "nm²")
-    b.value("mesh_spacing", c.edge / n, "nm")
-    if c.twist == 0:
+    b.value("mesh_spacing", spacing, "nm")
+    if c.twist == 0 and c.tilt == 0:
         b.issue("warning", "chiral_no_twist")
     if c.gap_width >= c.edge / 4:
         b.issue("warning", "chiral_gap_too_wide", limit=c.edge / 4)
     if c.gap_depth >= c.edge / 3:
         b.issue("warning", "chiral_gap_too_deep", limit=c.edge / 3)
-    if c.gap_width < 2 * c.edge / n:
-        b.issue("warning", "chiral_mesh_too_coarse", spacing=c.edge / n, needed=math.ceil(2 * c.edge / c.gap_width))
+    if c.gap_width < 2.5 * spacing:
+        b.issue("warning", "chiral_mesh_too_coarse", spacing=spacing, needed=math.ceil(2.5 * 2 * half_span / c.gap_width))
     b.physics["body"] = {"material": c.material, "volume": volume}
     return b
 

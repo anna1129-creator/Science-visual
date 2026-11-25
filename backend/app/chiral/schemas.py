@@ -41,21 +41,25 @@ class ParticleHelix(Strict):
 
 
 class Helicoid(Strict):
-    """헬리코이드 나노입자의 형상 근사 모형: 모서리가 둥근 정육면체의 여섯 면에 휘어진 틈 4개씩.
+    """헬리코이드 나노입자의 형상 근사 모형(432 helicoid 계열): 모서리가 둥근 정육면체에서 면마다 휘어진 틈 4개를 깎아 낸 입체.
 
-    면마다 4-겹 회전 대칭, 여섯 면은 정육면체 회전으로만 옮겨 432(O) 점군을 가진다(거울 대칭 없음).
-    실제 입자의 고지수 면 · 틈 모양을 그대로 재현하지 않는다.
+    - 틈은 면 가운데 근처에서 시작해 휘어지며 바깥으로 나가고, reach > 1 이면 모서리를 넘어 이웃 면까지 깎는다
+      (논문 그림의 '모서리마다 기울어진 틈').
+    - tilt: 틈이 면 안쪽으로 들어갈수록 돌아가는 각(깊이 방향의 비틀림).
+    - 여섯 면은 정육면체 회전으로만 옮겨 432(O) 점군을 가진다(거울 대칭 없음). 실제 입자의 고지수 면은 재현하지 않는다.
     """
 
     model: Literal["helicoid"] = "helicoid"
     handedness: Hand = "right"
     material: Metal = "Au"
     edge: float = nm(150, 2000)
-    gap_width: float = nm(12, 500)
-    gap_depth: float = nm(18, 500)
-    twist: float = Field(40.0, ge=0, le=120, allow_inf_nan=False, json_schema_extra=DEG)
-    corner_radius: float = nm(15, 1000, allow_zero=True)
-    resolution: int = Field(64, ge=16, le=128)
+    gap_width: float = nm(15, 500)
+    gap_depth: float = nm(35, 500)
+    twist: float = Field(60.0, ge=0, le=150, allow_inf_nan=False, json_schema_extra=DEG)
+    tilt: float = Field(30.0, ge=0, le=80, allow_inf_nan=False, json_schema_extra=DEG)
+    reach: float = Field(1.3, ge=0.6, le=1.6, allow_inf_nan=False, json_schema_extra={"unit": "half_edge"})
+    corner_radius: float = nm(18, 1000, allow_zero=True)
+    resolution: int = Field(80, ge=24, le=160)
 
 
 class RodStack(Strict):

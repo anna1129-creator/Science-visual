@@ -27,6 +27,7 @@ export const chiralKo: Record<keyof typeof chiralEn, string> = {
   "chiral.outOfRange": "넣을 수 있는 범위: {range}",
   "chiral.unit.turn": "바퀴",
   "chiral.unit.wavelength": "λ",
+  "chiral.unit.half_edge": "× 반 변",
 
   "chiral.cpl.receiverPositive": "받는 쪽에서 볼 때(광학 관례): 왼원편광",
   "chiral.cpl.receiverNegative": "받는 쪽에서 볼 때(광학 관례): 오른원편광",
@@ -94,6 +95,8 @@ export const chiralKo: Record<keyof typeof chiralEn, string> = {
   "chiral.field.gap_width": "틈 폭",
   "chiral.field.gap_depth": "틈 깊이",
   "chiral.field.twist": "비틀림 각",
+  "chiral.field.tilt": "틈 기울기 (면 안쪽으로)",
+  "chiral.field.reach": "틈 길이 (모서리 너머까지)",
   "chiral.field.corner_radius": "모서리 반지름",
   "chiral.field.resolution": "한 변 격자 수",
   "chiral.field.rods": "막대 수",

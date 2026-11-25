@@ -27,6 +27,7 @@ export const chiralJa: Record<keyof typeof chiralEn, string> = {
   "chiral.outOfRange": "入力できる範囲：{range}",
   "chiral.unit.turn": "巻き",
   "chiral.unit.wavelength": "λ",
+  "chiral.unit.half_edge": "× 半辺",
 
   "chiral.cpl.receiverPositive": "受け手から見て（光学の慣習）：左円偏光",
   "chiral.cpl.receiverNegative": "受け手から見て（光学の慣習）：右円偏光",
@@ -94,6 +95,8 @@ export const chiralJa: Record<keyof typeof chiralEn, string> = {
   "chiral.field.gap_width": "溝の幅",
   "chiral.field.gap_depth": "溝の深さ",
   "chiral.field.twist": "ねじれ角",
+  "chiral.field.tilt": "溝の傾き（面の内側へ）",
+  "chiral.field.reach": "溝の長さ（辺の向こうまで）",
   "chiral.field.corner_radius": "角の半径",
   "chiral.field.resolution": "一辺の格子数",
   "chiral.field.rods": "ロッド数",

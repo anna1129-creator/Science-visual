@@ -22,6 +22,7 @@ function useUnit() {
     if (!unit) return "";
     if (unit === "turn") return t("chiral.unit.turn");
     if (unit === "wavelength") return t("chiral.unit.wavelength");
+    if (unit === "half_edge") return t("chiral.unit.half_edge");
     return UNIT_TEXT[unit] ?? unit;
   };
 }

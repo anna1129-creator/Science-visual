@@ -26,6 +26,7 @@ export const chiralEn = {
   "chiral.outOfRange": "Allowed range: {range}",
   "chiral.unit.turn": "turns",
   "chiral.unit.wavelength": "λ",
+  "chiral.unit.half_edge": "× half edge",
 
   "chiral.cpl.receiverPositive": "Seen by the receiver (optics convention): left circularly polarized",
   "chiral.cpl.receiverNegative": "Seen by the receiver (optics convention): right circularly polarized",
@@ -93,6 +94,8 @@ export const chiralEn = {
   "chiral.field.gap_width": "Gap width",
   "chiral.field.gap_depth": "Gap depth",
   "chiral.field.twist": "Twist",
+  "chiral.field.tilt": "Gap tilt (into the face)",
+  "chiral.field.reach": "Gap reach (beyond the edge)",
   "chiral.field.corner_radius": "Corner radius",
   "chiral.field.resolution": "Mesh divisions per edge",
   "chiral.field.rods": "Number of rods",

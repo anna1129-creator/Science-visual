@@ -108,35 +108,60 @@ def test_particle_overlap_and_flat_arrangement_are_reported():
     assert "chiral_particles_inside_scaffold" in codes(inside)
 
 
+def _rotate_grid(values: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    """원점 대칭 격자 위 값을 부호 있는 축 바꾸기 행렬로 돌린다: out[p] = values[M p]."""
+    last = values.shape[0] - 1
+    index = np.indices(values.shape)
+    q = []
+    for r in range(3):
+        axis = int(np.nonzero(matrix[r])[0][0])
+        q.append(index[axis] if matrix[r][axis] > 0 else last - index[axis])
+    return values[q[0], q[1], q[2]]
+
+
 def test_helicoid_is_chiral_only_with_twist():
-    """비틀림이 있으면 거울상이 어떤 정육면체 회전으로도 원래 모양과 겹치지 않는다(카이랄). 비틀림 0 이면 겹친다."""
+    """모양 정의(격자 위 부호 거리)로 정확히 확인: 24 회전 모두에 대해 자기 자신과 같고(432),
+    비틀림이나 기울기가 있으면 거울상이 어떤 회전으로도 겹치지 않는다(카이랄). 둘 다 0 이면 겹친다."""
     rotations = cube_rotations()
     assert len(rotations) == 24
-    for twist, chiral in ((40.0, True), (0.0, False)):
-        c = s.Helicoid(twist=twist, resolution=16, gap_width=30, gap_depth=15, edge=150)
-        verts = all_verts(b.build(c))
-        mirror = verts * np.array([1.0, 1.0, -1.0])
-        tol = 1e-6 * c.edge
-        matches = [same_set(mirror @ r.T, verts, tol) for r in rotations]
-        assert any(matches) is not chiral, twist
-        # 원래 모양은 24 회전 모두에 대해 자기 자신과 같다(432 점군).
-        assert all(same_set(verts @ r.T, verts, tol) for r in rotations[:6])
-    assert "chiral_no_twist" in codes(b.build(s.Helicoid(twist=0, resolution=16)))
+    for twist, tilt, chiral in ((60.0, 30.0, True), (0.0, 30.0, True), (60.0, 0.0, True), (0.0, 0.0, False)):
+        c = s.Helicoid(twist=twist, tilt=tilt, gap_width=20, gap_depth=30, edge=150)
+        values, _ = b.helicoid_sdf(c, 40)
+        tol = 1e-9 * c.edge
+        assert all(np.allclose(_rotate_grid(values, r.astype(int)), values, atol=tol) for r in rotations)
+        mirror = values[:, :, ::-1]
+        matches = [np.allclose(_rotate_grid(mirror, r.astype(int)), values, atol=tol) for r in rotations]
+        assert any(matches) is not chiral, (twist, tilt)
+    assert "chiral_no_twist" in codes(b.build(s.Helicoid(twist=0, tilt=0, resolution=24)))
+    assert "chiral_no_twist" not in codes(b.build(s.Helicoid(twist=0, tilt=30, resolution=24)))
+
+
+def test_helicoid_gaps_cut_through_edges():
+    """reach > 1 이면 틈이 모서리를 넘어 이웃 면까지 깎는다(논문 그림의 '모서리마다 기울어진 틈')."""
+    a = 75.0
+    inside_edge_point = np.array([[a - 8.0, 0.0, a - 8.0]])  # +X · +Z 모서리 안쪽(둥근 모서리보다 안)
+    long_reach, _ = b.helicoid_sdf(s.Helicoid(reach=1.5, twist=0, tilt=0, gap_width=20, gap_depth=30), 60)
+    short_reach, coords = b.helicoid_sdf(s.Helicoid(reach=0.6, twist=0, tilt=0, gap_width=20, gap_depth=30), 60)
+    i = int(np.argmin(np.abs(coords - inside_edge_point[0, 0])))
+    j = int(np.argmin(np.abs(coords - 0.0)))
+    assert long_reach[i, j, i] > 0   # 깎여서 바깥
+    assert short_reach[i, j, i] < 0  # 남아 있음
 
 
 def test_helicoid_volume_matches_rounded_cube_without_gaps():
     edge, r = 150.0, 15.0
-    built = b.build(s.Helicoid(edge=edge, corner_radius=r, gap_depth=1e-6, resolution=96))
+    built = b.build(s.Helicoid(edge=edge, corner_radius=r, gap_depth=1e-6, gap_width=1e-6, resolution=96))
     inner = edge - 2 * r
     exact = inner ** 3 + 6 * inner ** 2 * r + 3 * math.pi * inner * r ** 2 + 4 / 3 * math.pi * r ** 3
     volume = next(d["value"] for d in built.derived if d["name"] == "volume")
-    assert volume == pytest.approx(exact, rel=2e-3)
+    assert volume == pytest.approx(exact, rel=1e-2)  # 격자 등값면 + 매끄럽게 하기의 오차
     grooved = b.build(s.Helicoid(edge=edge, corner_radius=r, resolution=96))
     assert next(d["value"] for d in grooved.derived if d["name"] == "volume") < volume
 
 
 def test_helicoid_warns_when_mesh_cannot_resolve_gaps():
     assert "chiral_mesh_too_coarse" in codes(b.build(s.Helicoid(edge=300, gap_width=8, resolution=32)))
+    assert "chiral_mesh_too_coarse" not in codes(b.build(s.Helicoid()))
 
 
 def test_rod_stack_rules():

@@ -27,6 +27,7 @@ export const chiralZh: Record<keyof typeof chiralEn, string> = {
   "chiral.outOfRange": "允许范围：{range}",
   "chiral.unit.turn": "圈",
   "chiral.unit.wavelength": "λ",
+  "chiral.unit.half_edge": "× 半边长",
 
   "chiral.cpl.receiverPositive": "从接收方看（光学惯例）：左旋圆偏振",
   "chiral.cpl.receiverNegative": "从接收方看（光学惯例）：右旋圆偏振",
@@ -94,6 +95,8 @@ export const chiralZh: Record<keyof typeof chiralEn, string> = {
   "chiral.field.gap_width": "缝隙宽度",
   "chiral.field.gap_depth": "缝隙深度",
   "chiral.field.twist": "扭转角",
+  "chiral.field.tilt": "缝隙倾斜（向面内）",
+  "chiral.field.reach": "缝隙长度（越过棱边）",
   "chiral.field.corner_radius": "圆角半径",
   "chiral.field.resolution": "每边网格数",
   "chiral.field.rods": "棒数",
