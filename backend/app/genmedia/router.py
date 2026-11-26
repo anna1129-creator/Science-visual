@@ -20,6 +20,7 @@ from app.publication import rules as publication_rules
 
 router = APIRouter(tags=["genmedia"])
 FEATURE = {"video": "ai_video", "image": "ai_illustration"}
+API_VERSION = "v1beta"
 
 
 class MediaIn(BaseModel):
@@ -48,7 +49,8 @@ def _client(request: Request):
         raise api_error(400, "genmedia_key_missing")
     from google import genai
 
-    return genai.Client()
+    # Omni 영상(gemini-omni-1.2-flash)은 v1beta 주소에만 있다(2026-11-27 모델 목록으로 확인, 기본 v1 에는 preview 만)
+    return genai.Client(http_options={"api_version": API_VERSION})
 
 
 async def _project(session: AsyncSession, project_id: int) -> Project:

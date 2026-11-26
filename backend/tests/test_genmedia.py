@@ -100,3 +100,24 @@ async def test_image_and_prohibited_venue(client, app):
 async def test_status_reports_shutdowns(client):
     body = (await client.get("/genmedia/status")).json()
     assert body["video_model"] == "gemini-omni-1.2-flash" and body["upscale"] is None
+
+
+def test_real_client_uses_v1beta(monkeypatch):
+    """Omni 영상 모델은 v1beta 에만 있다 — 실제 클라이언트는 그 주소로 만든다."""
+    from types import SimpleNamespace
+
+    from google import genai
+
+    from app.genmedia import router as gm_router
+
+    seen = {}
+
+    class Fake:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setattr(genai, "Client", Fake)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    gm_router._client(request)
+    assert seen["http_options"] == {"api_version": "v1beta"}
