@@ -120,7 +120,9 @@ def price_items(settings: dict, items: list[dict]) -> tuple[list[dict], dict]:
             out.update(unit_input=price["input"], unit_output=price["output"], price_source=price["source"],
                        margin=0.0 if exact else margin, usd=round(base * (1 if exact else 1 + margin), 4))
         elif service in GPU_SERVICES:
-            rate = gpu_rate(settings, item["gpu_type"])
+            # 서버가 공급자 API 에서 받은 공식 단가(catalog_*)가 있으면 그것을, 없으면 사용자가 비용 화면에 넣은 단가
+            rate = ({"usd_per_hour": float(item["catalog_usd_per_hour"]), "source": item.get("catalog_source", "provider catalog")}
+                    if item.get("catalog_usd_per_hour") is not None else gpu_rate(settings, item["gpu_type"]))
             hours = float(item["hours"]) + float(item.get("startup_minutes", 5)) / 60
             out.update(usd_per_hour=rate["usd_per_hour"], price_source=rate["source"], margin=margin,
                        usd=round(rate["usd_per_hour"] * hours * (1 + margin), 4))

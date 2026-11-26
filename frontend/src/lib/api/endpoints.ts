@@ -1,5 +1,9 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  GenMediaIn,
+  GenMediaItem,
+  GpuRun,
+  RunPodGpu,
   CostItem,
   CostJob,
   CostService,
@@ -168,6 +172,41 @@ export const costs = {
   confirmEntry: (entryId: number, amountUsd: number, note: string) => sendJson<{ id: number }>(`/costs/entries/${entryId}`, "PUT", { amount_usd: amountUsd, note }),
   approvals: () =>
     request<{ id: number; job_id: number; decision: string; approval_type: string | null; estimated_total_cost: number; over_budget_amount: number; spent_month_at_decision: number; spent_total_at_decision: number; decided_at: string }[]>("/costs/approvals"),
+};
+
+function aiForm(payload: Record<string, unknown>, file: File | null, image: File | null, costJobId?: number): FormData {
+  const form = new FormData();
+  form.append("payload", JSON.stringify(payload));
+  if (file) form.append("file", file);
+  if (image) form.append("image", image);
+  if (costJobId !== undefined) form.append("cost_job_id", String(costJobId));
+  return form;
+}
+
+export const aiTasks = {
+  estimate: (projectId: number, task: string, payload: Record<string, unknown>, file: File | null, image: File | null) =>
+    request<{ input_tokens: number; cost_job: CostJob }>(`/projects/${projectId}/ai/${task}/estimate`, { method: "POST", body: aiForm(payload, file, image) }),
+  run: (projectId: number, task: string, payload: Record<string, unknown>, costJobId: number, file: File | null, image: File | null) =>
+    request<Record<string, unknown>>(`/projects/${projectId}/ai/${task}/run`, { method: "POST", body: aiForm(payload, file, image, costJobId) }),
+};
+
+export const genmedia = {
+  status: () => request<{ key_configured: boolean; video_model: string; image_model: string }>("/genmedia/status"),
+  estimate: (projectId: number, body: GenMediaIn) =>
+    sendJson<{ cost: { usd: number }; model: string; publication: { level: string; state: string }; cost_job: CostJob }>(`/projects/${projectId}/genmedia/estimate`, "POST", body),
+  generate: (projectId: number, body: GenMediaIn) => sendJson<GenMediaItem>(`/projects/${projectId}/genmedia/generate`, "POST", body),
+  list: (projectId: number) => request<GenMediaItem[]>(`/projects/${projectId}/genmedia`),
+  remove: (projectId: number, id: string) => request<void>(`/projects/${projectId}/genmedia/${id}`, { method: "DELETE" }),
+};
+
+export const runpod = {
+  status: () => request<{ key_configured: boolean }>("/gpu/runpod/status"),
+  gpus: () => request<RunPodGpu[]>("/gpu/runpod/gpus"),
+  estimate: (projectId: number, body: { gpu_id: string; cloud: "secure" | "community"; frames: number; seconds_per_frame: number; settings_key: string }) =>
+    sendJson<CostJob>(`/projects/${projectId}/gpu/runpod/estimate`, "POST", body),
+  run: (projectId: number, renderId: number) => sendJson<GpuRun>(`/projects/${projectId}/gpu/runpod/run`, "POST", { render_id: renderId }),
+  runs: (projectId: number) => request<GpuRun[]>(`/gpu/runs?project_id=${projectId}`),
+  cancel: (runId: number) => sendJson<GpuRun>(`/gpu/runs/${runId}/cancel`, "POST", {}),
 };
 
 export const papers = {

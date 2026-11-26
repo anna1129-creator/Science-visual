@@ -527,6 +527,47 @@ export interface CostSnapshot {
   job_limit: number;
 }
 
+export interface GenMediaIn {
+  kind: "video" | "image";
+  prompt: string;
+  seconds: number;
+  resolution: "360p" | "720p" | "1080p" | "4k";
+  aspect: "16:9" | "9:16" | "1:1";
+  size: "0.5K" | "1K" | "2K" | "4K";
+  cost_job_id?: number;
+}
+
+export interface GenMediaItem {
+  id: string;
+  kind: "video" | "image";
+  prompt: string;
+  model: string;
+  cost_usd: number;
+  created_at: string;
+}
+
+export interface RunPodGpu {
+  id: string;
+  name: string;
+  memory: number | null;
+  secure: number | null;
+  community: number | null;
+}
+
+export interface GpuRun {
+  id: number;
+  render_id: number;
+  state: "queued" | "starting" | "uploading" | "rendering" | "importing" | "done" | "failed" | "cancelled";
+  message: string;
+  frames_done: number;
+  frames_total: number;
+  cost_per_hr: number | null;
+  uptime_seconds: number;
+  cost_so_far: number;
+  terminated_verified: boolean;
+  gpu_id: string;
+}
+
 export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness" | "note";
 export type StoryMetal = "Au" | "Ag" | "Pd" | "Pt";
 

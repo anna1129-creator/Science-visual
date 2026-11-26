@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/client";
 import { url } from "@/lib/api/client";
 import { papers, projects, renders, storyboard as api } from "@/lib/api/endpoints";
 import type { Look, PaperEstimate, PaperResult, RenderSettings, Shot, ShotKind, Storyboard, StoryboardExample, VideoStyle } from "@/lib/api/types";
+import { AiTaskButton } from "@/features/costs/AiTaskButton";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { formatNumber } from "@/lib/format";
 
@@ -51,6 +52,7 @@ export function StoryboardPage() {
   const [styles, setStyles] = useState<VideoStyle[]>([...STYLES]);
   const [made, setMade] = useState<Made[]>([]);
   const [costAsk, setCostAsk] = useState(false);
+  const [aiResult, setAiResult] = useState<{ task: string; result: Record<string, unknown> } | null>(null);
 
   const readPaper = (jobId: number) =>
     void run("read", async () => {
@@ -397,6 +399,45 @@ export function StoryboardPage() {
               </div>
             </section>
           ) : null}
+          <section className="flex flex-col gap-2 rounded border border-line p-3">
+            <h2 className="font-semibold">{t("ai.claudeTitle")}</h2>
+            <p className="text-[11px] text-muted">{t("ai.claudeAbout")}</p>
+            <div className="flex flex-wrap gap-2">
+              <AiTaskButton projectId={draft} task="narration" label={t("ai.narration")}
+                payload={{ shots: board.shots.map((s, i) => ({ shot: i + 1, title: s.title, subtitle: s.subtitle })) }}
+                onResult={(r) => setAiResult({ task: "narration", result: r })} />
+              <AiTaskButton projectId={draft} task="accuracy_check" label={t("ai.accuracy")} payload={{ storyboard: board }} file={file} disabled={!file}
+                onResult={(r) => setAiResult({ task: "accuracy_check", result: r })} />
+              <AiTaskButton projectId={draft} task="summary" label={t("ai.summary")} payload={{}} file={file} disabled={!file}
+                onResult={(r) => setAiResult({ task: "summary", result: r })} />
+            </div>
+            {!file ? <p className="text-[11px] text-muted">{t("ai.needPdf")}</p> : null}
+            {aiResult?.task === "narration" ? (
+              <div className="flex flex-col gap-1">
+                {((aiResult.result.lines as { shot: number; text: string }[]) ?? []).map((l) => <div key={l.shot}>#{l.shot} {l.text}</div>)}
+                <div>
+                  <Button onClick={() => change({ shots: board.shots.map((s, i) => {
+                    const line = ((aiResult.result.lines as { shot: number; text: string }[]) ?? []).find((l) => l.shot === i + 1);
+                    return line ? { ...s, subtitle: line.text.slice(0, 240) } : s;
+                  }) })}>{t("ai.useNarration")}</Button>
+                </div>
+              </div>
+            ) : null}
+            {aiResult?.task === "accuracy_check" ? (
+              <ul className="list-disc pl-5 text-[11px]">
+                <li>{t("ai.verdict", { verdict: String(aiResult.result.verdict ?? "") })}</li>
+                {((aiResult.result.issues as { target: string; problem: string; severity: string; suggestion: string; verified: boolean; verified_page: number | null }[]) ?? []).map((i, k) => (
+                  <li key={k}>[{i.severity}] {i.target}: {i.problem} → {i.suggestion} {i.verified ? t("paper.verified", { page: i.verified_page ?? "?" }) : t("paper.quoteUnverified")}</li>
+                ))}
+              </ul>
+            ) : null}
+            {aiResult?.task === "summary" ? (
+              <div className="flex flex-col gap-1 text-[11px]">
+                <p>{String(aiResult.result.summary ?? "")}</p>
+                {((aiResult.result.concepts as { text: string; verified: boolean }[]) ?? []).map((c, k) => <div key={k}>• {c.text} {c.verified ? "✓" : ""}</div>)}
+              </div>
+            ) : null}
+          </section>
           <Notice tone="info">{t("story.renderNote")}</Notice>
         </>
       ) : null}

@@ -87,6 +87,8 @@ async def _record_gpu(session: AsyncSession, render: Render, report: dict) -> di
     job = await session.get(CostJob, cost["job_id"])
     if job is None:
         return None
+    if await session.scalar(select(CostEntry.id).where(CostEntry.job_id == job.id, CostEntry.note.like("runpod pod %"))):
+        return {"job_id": job.id, "already_recorded": True}  # RunPod 자동 렌더는 pod 시간으로 이미 기록(중복 합산 막기)
     marker = f"worker report {report.get('started_at')}"
     if await session.scalar(select(CostEntry.id).where(CostEntry.job_id == job.id, CostEntry.note == marker)):
         return {"job_id": job.id, "already_recorded": True}

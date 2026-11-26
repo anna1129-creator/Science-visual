@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Field, Notice, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { url } from "@/lib/api/client";
-import { finalCut, renders } from "@/lib/api/endpoints";
-import type { FinalStatus, Render } from "@/lib/api/types";
+import { AiTaskButton } from "@/features/costs/AiTaskButton";
+import { finalCut, renders, runpod } from "@/lib/api/endpoints";
+import type { FinalStatus, GpuRun, Render } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
 
 /**
@@ -49,6 +50,23 @@ export function FinalCutSection({ projectId }: { projectId: number }) {
   };
 
   const seconds = (frame: number) => (status?.fps ? formatNumber(frame / status.fps, 3) : "?");
+  const [runs, setRuns] = useState<GpuRun[]>([]);
+  const [review, setReview] = useState<Record<string, unknown> | null>(null);
+  const active = runs.find((r) => !["done", "failed", "cancelled"].includes(r.state));
+  useEffect(() => {
+    let alive = true;
+    const tick = () => runpod.runs(projectId).then((list) => {
+      if (!alive) return;
+      setRuns(list);
+      if (list.some((r) => r.state === "done")) void refresh();
+    }, () => undefined);
+    void tick();
+    const timer = window.setInterval(tick, 8000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [projectId, refresh]);
 
   return (
     <section className="flex flex-col gap-1">
@@ -114,6 +132,38 @@ export function FinalCutSection({ projectId }: { projectId: number }) {
           {t("final.clear")}
         </Button>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={busy || !renderId || Boolean(active)} onClick={() => void act(async () => {
+          await runpod.run(projectId, renderId!);
+          setRuns(await runpod.runs(projectId));
+          return t("runpod.started");
+        })}>
+          {t("runpod.run")}
+        </Button>
+        {active ? (
+          <>
+            <span className="num text-[11px]">
+              {t("runpod.progress", { state: t(`runpod.state.${active.state}`), done: active.frames_done, total: active.frames_total, cost: `$${active.cost_so_far.toFixed(2)}` })}
+            </span>
+            <Button onClick={() => void runpod.cancel(active.id).then(() => runpod.runs(projectId)).then(setRuns)}>{t("runpod.cancel")}</Button>
+          </>
+        ) : runs[0] ? (
+          <span className="text-[11px] text-muted">
+            {t("runpod.last", { state: t(`runpod.state.${runs[0].state}`), cost: `$${runs[0].cost_so_far.toFixed(2)}` })}
+            {runs[0].terminated_verified ? ` · ${t("runpod.verified")}` : runs[0].state !== "queued" ? ` · ${t("runpod.notVerified")}` : ""}
+            {runs[0].message ? ` · ${runs[0].message}` : ""}
+          </span>
+        ) : null}
+        <AiTaskButton projectId={async () => projectId} task="quality_review" label={t("ai.qualityReview")} payload={{}} disabled={!status?.count} onResult={setReview} />
+      </div>
+      {review ? (
+        <ul className="list-disc pl-5 text-[11px]">
+          <li>{String(review.overall ?? "")}</li>
+          {((review.items as { frame: number; category: string; problem: string; suggestion: string }[]) ?? []).map((i, k) => (
+            <li key={k}>#{i.frame} · {i.category}: {i.problem} → {i.suggestion}</li>
+          ))}
+        </ul>
+      ) : null}
       {message ? <Notice tone="info">{message}</Notice> : null}
       {error ? <Notice tone="error">{tError(error)}</Notice> : null}
     </section>

@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, Field, Notice, Select, TextInput, Toggle } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
-import { costs, renders } from "@/lib/api/endpoints";
+import { costs, renders, runpod } from "@/lib/api/endpoints";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
-import type { CostJob, GpuRate, GpuReport, RenderSettings } from "@/lib/api/types";
+import type { CostJob, GpuRate, GpuReport, RenderSettings, RunPodGpu } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
 import { ApprovalDialog } from "../publication/ApprovalDialog";
 import { usePublicationCheck, withApproval } from "../publication/publication";
@@ -84,6 +84,19 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
   const [rates, setRates] = useState<GpuRate[] | null>(null);
   const [gpuName, setGpuName] = useState<string>("");
   const [costJob, setCostJob] = useState<CostJob | null>(null);
+  const [provider, setProvider] = useState<"manual" | "runpod">("manual");
+  const [podGpus, setPodGpus] = useState<RunPodGpu[] | null>(null);
+  const [podGpu, setPodGpu] = useState("");
+  const [podCloud, setPodCloud] = useState<"secure" | "community">("secure");
+  const [podSpf, setPodSpf] = useState(60);
+  const [podError, setPodError] = useState<unknown>(null);
+  useEffect(() => {
+    if (provider !== "runpod" || podGpus) return;
+    runpod.gpus().then((list) => {
+      setPodGpus(list);
+      setPodGpu((g) => g || list[0]?.id || "");
+    }, setPodError);
+  }, [provider, podGpus]);
   useEffect(() => {
     costs.settings().then((c) => {
       setRates(c.settings.gpu_rates);
@@ -97,6 +110,11 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
 
   /** 최종(GPU) 꾸러미: GPU 비용 작업을 만들고 승인 창을 띄운다. 승인돼야 꾸러미를 만든다. */
   const askGpuCost = async () => {
+    if (provider === "runpod") {
+      const key = hashText(JSON.stringify({ ...settings, cost_job_id: null, rev: useEditor.getState().revision }));
+      setCostJob(await runpod.estimate(projectId, { gpu_id: podGpu, cloud: podCloud, frames: gpuFrames, seconds_per_frame: podSpf, settings_key: key }));
+      return;
+    }
     if (!rate || gpuHours === null) return;
     const key = `gpu:${projectId}:${hashText(JSON.stringify({ ...settings, cost_job_id: null, gpu: rate.name, rev: useEditor.getState().revision }))}`;
     setCostJob(await costs.createJob({
@@ -287,7 +305,35 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         )}
         {isFinal ? (
           <div className="flex flex-col gap-1 rounded border border-line p-2">
-            {rates && rates.length ? (
+            <Field label={t("runpod.provider")}>
+              <Select value={provider} onChange={(e) => setProvider(e.target.value as "manual" | "runpod")}>
+                <option value="manual">{t("runpod.manual")}</option>
+                <option value="runpod">{t("runpod.auto")}</option>
+              </Select>
+            </Field>
+            {provider === "runpod" ? (
+              <div className="grid grid-cols-3 gap-2">
+                <Field label={t("runpod.gpu")}>
+                  <Select value={podGpu} onChange={(e) => setPodGpu(e.target.value)}>
+                    {(podGpus ?? []).map((g) => (
+                      <option key={g.id} value={g.id}>{g.name} · ${podCloud === "secure" ? g.secure : g.community}/h</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label={t("runpod.cloud")}>
+                  <Select value={podCloud} onChange={(e) => setPodCloud(e.target.value as "secure" | "community")}>
+                    <option value="secure">Secure</option>
+                    <option value="community">Community</option>
+                  </Select>
+                </Field>
+                <Field label={t("cost.set.spf")}>
+                  <TextInput type="number" min={1} value={podSpf} onChange={(e) => setPodSpf(Math.max(1, Number(e.target.value) || 1))} />
+                </Field>
+                <p className="col-span-3 text-[11px] text-muted">{t("runpod.note", { frames: gpuFrames, hours: ((gpuFrames * podSpf) / 3600).toFixed(2) })}</p>
+                {podError ? <div className="col-span-3"><Notice tone="warning">{tError(podError)}</Notice></div> : null}
+              </div>
+            ) : null}
+            {provider === "manual" && rates && rates.length ? (
               <Field label={t("cost.gpuPick")}>
                 <Select value={gpuName} onChange={(e) => setGpuName(e.target.value)}>
                   {rates.map((r) => (
@@ -296,7 +342,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
                 </Select>
               </Field>
             ) : null}
-            {gpuHours !== null && rate ? (
+            {provider === "runpod" ? null : gpuHours !== null && rate ? (
               <p className="text-[11px] text-muted">{t("cost.gpuEstimate", { frames: gpuFrames, spf: rate.seconds_per_frame ?? "?", hours: gpuHours.toFixed(2) })}</p>
             ) : (
               <Notice tone="warning">
@@ -346,7 +392,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         ) : null}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>{t("common.close")}</Button>
-          <Button variant="primary" disabled={busy || oddForMp4 || Boolean(started) || (isFinal && gpuHours === null)} onClick={() => void start()}>
+          <Button variant="primary" disabled={busy || oddForMp4 || Boolean(started) || (isFinal && (provider === "runpod" ? !podGpu : gpuHours === null))} onClick={() => void start()}>
             {settings.target === "cloud_package" ? t("render.makePackage") : t("render.start")}
           </Button>
         </div>

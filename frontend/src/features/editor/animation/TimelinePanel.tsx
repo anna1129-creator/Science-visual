@@ -27,6 +27,7 @@ import {
 import { CaptionsSection } from "./CaptionsSection";
 import { EffectsSection } from "./EffectsSection";
 import { FinalCutSection } from "./FinalCutSection";
+import { GenMediaSection } from "./GenMediaSection";
 import { RenderDialog } from "./RenderDialog";
 
 function KeyChips({ times, current, onJump, onRemove }: { times: number[]; current: number; onJump: (t: number) => void; onRemove: (t: number) => void }) {
@@ -270,6 +271,8 @@ export function TimelinePanel({ projectId, datasets, series, capabilities, flush
       <EffectsSection anim={anim} setAnim={setAnim} />
 
       <FinalCutSection projectId={projectId} />
+
+      <GenMediaSection projectId={projectId} />
 
       {anim.tracks.length ? (
         <section className="flex flex-wrap items-center gap-1">

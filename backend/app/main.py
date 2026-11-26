@@ -8,6 +8,7 @@ from sqlalchemy import update
 from app import APP_VERSION
 from app.config import Settings
 from app.analysis.models import Derivation
+from app.ai.router import router as ai_router
 from app.analysis.router import router as analysis_router
 from app.assistant.router import router as assistant_router
 from app.chiral.router import router as chiral_router
@@ -18,6 +19,9 @@ from app.datasets.router import router as datasets_router
 from app.db import Database
 from app.figures.router import router as figures_router
 from app.final.router import router as final_router
+from app.genmedia.router import router as genmedia_router
+from app.gpu import models as _gpu_models  # noqa: F401  (표 만들기)
+from app.gpu.router import router as gpu_router
 from app.jobs.models import Job  # noqa: F401
 from app.jobs.router import router as jobs_router
 from app.jobs.runner import JobRunner, fail_unfinished
@@ -92,7 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
-        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, storyboard_router, final_router, costs_router,
+        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, storyboard_router, final_router, costs_router, genmedia_router, gpu_router, ai_router,
     ):
         app.include_router(router)
     return app
