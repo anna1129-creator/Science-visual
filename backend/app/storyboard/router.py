@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import get_session
+from app.config import Settings
+from app.deps import get_session, get_settings
 from app.errors import api_error
 from app.projects.models import Project
 from app.projects.scene import Scene
@@ -45,7 +46,7 @@ async def preview(body: StoryboardIn):
 
 
 @router.post("/storyboard/project", status_code=201)
-async def make_project(body: StoryboardIn, session: AsyncSession = Depends(get_session)):
+async def make_project(body: StoryboardIn, session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
     """줄거리로 장면을 만들어 새 프로젝트에(또는 비어 있는 프로젝트에) 저장. 물체가 있는 프로젝트는 덮어쓰지 않는다."""
     scene, warnings = await _scene(body.storyboard)
     sb = body.storyboard
@@ -64,4 +65,8 @@ async def make_project(body: StoryboardIn, session: AsyncSession = Depends(get_s
         project = Project(name=(body.name or sb.title)[:120], description=description, scene=scene, scene_revision=0)
         session.add(project)
     await session.commit()
+    # 줄거리도 저장해 둔다(시네마틱 AI 영상 등 나중에 줄거리로 하는 일에 씀)
+    saved = settings.storage_dir / "storyboards" / f"{project.id}.json"
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.write_text(sb.model_dump_json(), encoding="utf-8")
     return {"project_id": project.id, "duration": scene["animation"]["duration"], "warnings": warnings}

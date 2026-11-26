@@ -12,6 +12,7 @@ import { AiTaskButton } from "@/features/costs/AiTaskButton";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 import { isPdf, takePendingPdf } from "./pendingPdf";
+import { AiCinematic } from "./AiCinematic";
 import { formatNumber } from "@/lib/format";
 
 const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness", "note"];
@@ -449,6 +450,7 @@ export function StoryboardPage() {
                       <Button disabled={m.status === "rendering"} onClick={() => void renderStill(m)}>{t("story.renderOne")}</Button>
                       <a className="self-center text-accent underline" href={`/projects/${m.projectId}?panel=timeline`}>{t("story.open")}</a>
                     </div>
+                    {m.style === "cinematic" ? <AiCinematic projectId={m.projectId} storyboard={{ ...board, style: "cinematic" }} /> : null}
                   </div>
                 ))}
               </div>

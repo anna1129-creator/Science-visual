@@ -6,12 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import update
 
 from app import APP_VERSION
-from app.config import Settings
-from app.analysis.models import Derivation
 from app.ai.router import router as ai_router
+from app.analysis.models import Derivation
 from app.analysis.router import router as analysis_router
 from app.assistant.router import router as assistant_router
 from app.chiral.router import router as chiral_router
+from app.cinematic.router import router as cinematic_router
+from app.config import Settings
 from app.costs import models as _cost_models  # noqa: F401  (표 만들기)
 from app.costs.router import router as costs_router
 from app.datasets.models import Dataset
@@ -25,8 +26,8 @@ from app.gpu.router import router as gpu_router
 from app.jobs.models import Job  # noqa: F401
 from app.jobs.router import router as jobs_router
 from app.jobs.runner import JobRunner, fail_unfinished
-from app.presets.router import router as presets_router
 from app.papers.router import router as papers_router
+from app.presets.router import router as presets_router
 from app.projects.router import router as projects_router
 from app.publication.router import router as publication_router
 from app.render.models import Render
@@ -34,8 +35,8 @@ from app.render.router import router as render_router
 from app.series.router import router as series_router
 from app.simulations.models import Simulation
 from app.simulations.router import router as simulations_router
-from app.storyboard.router import router as storyboard_router
 from app.storage.local import LocalStorage
+from app.storyboard.router import router as storyboard_router
 from app.system.router import router as system_router
 
 EXPOSED_HEADERS = [
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
         render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, storyboard_router, final_router, costs_router, genmedia_router, gpu_router, ai_router,
+        cinematic_router,
     ):
         app.include_router(router)
     return app

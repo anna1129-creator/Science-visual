@@ -240,6 +240,28 @@ export const finalCut = {
   clear: (projectId: number) => request<void>(`/projects/${projectId}/final`, { method: "DELETE" }),
 };
 
+export interface CinematicClip { index: number; seconds: number; title: string; still_time: number }
+export interface CinematicRunState {
+  id: string;
+  state: "generating" | "assembling" | "done" | "failed";
+  done: number;
+  total: number;
+  cost_so_far: number;
+  message: string;
+  media_id: string | null;
+  resolution: string;
+}
+
+/** 시네마틱 AI 영상: 장면마다 Blender 참고 그림 + Gemini 영상 토막 → 이어 붙이기. */
+export const cinematic = {
+  estimate: (projectId: number, storyboard: Storyboard | null, resolution: "720p" | "1080p" | "4k") =>
+    sendJson<{ clips: CinematicClip[]; cost: { usd: number; seconds: number }; cost_job: CostJob }>(`/projects/${projectId}/cinematic/estimate`, "POST", { storyboard, resolution }),
+  run: (projectId: number, storyboard: Storyboard | null, resolution: "720p" | "1080p" | "4k", costJobId: number, stills: number[]) =>
+    sendJson<CinematicRunState>(`/projects/${projectId}/cinematic/run`, "POST", { storyboard, resolution, cost_job_id: costJobId, stills }),
+  runs: (projectId: number) => request<CinematicRunState[]>(`/projects/${projectId}/cinematic/runs`),
+  videoUrl: (projectId: number, mediaId: string) => url(`/projects/${projectId}/genmedia/${mediaId}/file`),
+};
+
 export const renders = {
   start: (projectId: number, settings: RenderSettings) => sendJson<{ render: Render; job: Job }>(`/projects/${projectId}/renders`, "POST", { settings }),
   list: (projectId?: number) => request<Render[]>(projectId ? `/renders?project_id=${projectId}` : "/renders"),
