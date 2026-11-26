@@ -32,6 +32,7 @@ import { OpenFoamPanel } from "./simulation/OpenFoamPanel";
 import { ModePicker } from "@/features/studios/ModePicker";
 import { StylePanel } from "@/features/studios/StylePanel";
 import { PaperLibrary } from "@/features/papers/PaperLibrary";
+import { AnimationPanel } from "@/features/studios/animation/AnimationPanel";
 import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
 const LAST_PROJECT = "svs.lastProject";
@@ -164,7 +165,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   }
   const leftLabel: Record<LeftTab, string> = { scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
   const rightLabel: Record<RightTab, string> = {
-    style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
+    build: t("anim.tab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
     versions: t("editor.versions"), publication: t("editor.publication"),
   };
   const bottomLabel: Record<BottomTab, string> = { jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
@@ -246,6 +247,10 @@ export function EditorPage({ projectId }: { projectId: number }) {
           />
         }
       >
+        {right === "build" ? (
+          <AnimationPanel projectId={projectId} datasets={data.datasets} series={data.series} flush={save}
+            onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} />
+        ) : null}
         {right === "style" ? <StylePanel /> : null}
         {right === "paper" ? <PaperLibrary compact /> : null}
         {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} /> : null}
