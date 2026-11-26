@@ -9,13 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analysis.models import Derivation
 from app.analysis.params import params_hash
 from app.config import Settings
+from app.costs import service as costs
 from app.datasets.models import Dataset
 from app.deps import get_runner, get_session, get_settings, get_storage
 from app.errors import api_error
 from app.jobs.runner import JobRunner
 from app.projects.models import Project
 from app.projects.scene import Scene
-from app.costs import service as costs
 from app.publication import rules as publication_rules
 from app.render import blender_lib, pipeline
 from app.render.models import Render
@@ -103,7 +103,10 @@ async def start_render(
         raise api_error(422, "render_too_many_frames", frames=frames, limit=settings.max_render_frames)
     publication = Scene.model_validate(project.scene).publication.model_dump()
     # 미리 보기 프로필의 잡음 제거는 확인용(화면에 PREVIEW 표시, 제출용 아님)이라 제출처 확인을 묻지 않는다
-    used = ["ai_processing"] if options["denoise"] and options["engine"] == "cycles" and options["profile"] != "preview" else []
+    if options.get("purpose") == "ai_reference" and not options["still"]:
+        raise api_error(422, "render_reference_still_only")
+    used = (["ai_processing"] if options["denoise"] and options["engine"] == "cycles" and options["profile"] != "preview"
+            and options.get("purpose") != "ai_reference" else [])
     for feature in used:
         try:
             publication_rules.require(publication, feature)

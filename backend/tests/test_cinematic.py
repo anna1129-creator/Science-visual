@@ -44,9 +44,14 @@ def test_plan_clamps_and_describes_each_shot():
     clips = cine.plan(sb)
     assert len(clips) == len(sb.shots)
     assert all(cine.MIN_SECONDS <= c["seconds"] <= cine.MAX_SECONDS for c in clips)
-    assert cine.clip_seconds(1.2) == 3 and cine.clip_seconds(40) == 15
+    assert cine.clip_seconds(1.2) == 6 and cine.clip_seconds(40) == 15  # 카메라가 움직일 시간: 최소 6초
     grow = next(c for c, s in zip(clips, sb.shots) if s.kind == "grow_fill")
-    assert "seed" in grow["prompt"] and "Do not add text" in grow["prompt"]
+    assert "seed" in grow["prompt"] and "No text" in grow["prompt"] and "Camera:" in grow["prompt"]
+    assert "no bokeh" in grow["prompt"].lower() and "Do not morph" in grow["prompt"]  # 극적인 느낌은 카메라로만
+    moves = [c["move"] for c in clips]
+    assert all(a != b for a, b in zip(moves, moves[1:]))  # 이웃 장면은 다른 카메라 움직임
+    custom = cine.plan(sb, ["my own prompt"] + [""] * (len(sb.shots) - 1))
+    assert custom[0]["prompt"] == "my own prompt" and custom[0]["edited"] and not custom[1]["edited"]
     cost = cine.total_cost(clips, "1080p")
     assert cost["output_tokens"] == cost["seconds"] * 8688
     assert cost["usd"] == pytest.approx(cost["output_tokens"] / 1e6 * 12 + cost["input_tokens"] / 1e6 * 1.5, abs=1e-3)
@@ -133,3 +138,50 @@ async def test_cinematic_needs_policy_and_storyboard(client, app):
     res = await client.post(f"/projects/{pid}/cinematic/run", json={"resolution": "720p", "cost_job_id": est["cost_job"]["id"], "stills": stills})
     assert res.status_code == 409 and res.json()["detail"]["code"] == "publication_not_confirmed"
     assert json.loads(json.dumps(est["publication"]))["feature"] == "ai_video"
+
+
+@pytest.mark.asyncio
+async def test_reassemble_free_and_regenerate_one_scene(client, app):
+    fake = FakeOmni()
+    app.state.genmedia_client = fake
+    pid, shots = await _storyboard_project(client)
+    est = (await client.post(f"/projects/{pid}/cinematic/estimate", json={"resolution": "720p"})).json()
+    job = est["cost_job"]
+    await client.post(f"/costs/jobs/{job['id']}/approve", json={"spec_hash": job["spec_hash"]})
+    stills = await _stills(app, pid, shots)
+    run = (await client.post(f"/projects/{pid}/cinematic/run", json={"resolution": "720p", "cost_job_id": job["id"], "stills": stills,
+                                                                      "options": {"label": True, "titles": True, "transition": "fade"}})).json()
+    await asyncio.gather(*list(app.state.cinematic_tasks))
+    first = (await client.get(f"/projects/{pid}/cinematic/runs")).json()[0]
+    assert first["state"] == "done" and all(c["ready"] for c in first["clips"])
+    calls = len(fake.calls)
+    again = await client.post(f"/projects/{pid}/cinematic/runs/{run['id']}/assemble", json={"label": False, "titles": False, "transition": "cut"})
+    assert again.status_code == 202
+    await asyncio.gather(*list(app.state.cinematic_tasks))
+    second = (await client.get(f"/projects/{pid}/cinematic/runs")).json()[0]
+    assert second["state"] == "done" and second["media_id"] != first["media_id"] and second["options"]["label"] is False
+    assert len(fake.calls) == calls  # 다시 이어 붙이기는 AI 를 부르지 않음(무료)
+    one = (await client.post(f"/projects/{pid}/cinematic/runs/{run['id']}/clips/2/estimate", json={"prompt": "Camera: slow orbit."})).json()
+    assert one["clip"]["edited"] and one["cost"]["output_tokens"] == one["clip"]["seconds"] * 5792
+    blocked = await client.post(f"/projects/{pid}/cinematic/runs/{run['id']}/clips/2/regenerate", json={"prompt": "Camera: slow orbit.", "cost_job_id": None})
+    assert blocked.status_code == 402
+    await client.post(f"/costs/jobs/{one['cost_job']['id']}/approve", json={"spec_hash": one["cost_job"]["spec_hash"]})
+    res = await client.post(f"/projects/{pid}/cinematic/runs/{run['id']}/clips/2/regenerate",
+                            json={"prompt": "Camera: slow orbit.", "cost_job_id": one["cost_job"]["id"]})
+    assert res.status_code == 202, res.text
+    await asyncio.gather(*list(app.state.cinematic_tasks))
+    third = (await client.get(f"/projects/{pid}/cinematic/runs")).json()[0]
+    assert third["state"] == "done" and third["clips"][2]["prompt"] == "Camera: slow orbit." and len(fake.calls) == calls + 1
+    assert fake.calls[-1]["input"][1]["text"] == "Camera: slow orbit."
+
+
+@pytest.mark.asyncio
+async def test_reference_render_is_still_only_and_skips_policy(client, app):
+    """AI 참고 그림 렌더: 잡음 제거를 써도 제출처 확인을 묻지 않고, 영상(여러 장)은 거부."""
+    pid, _ = await _storyboard_project(client)
+    base = {"resolution": "custom", "width": 64, "height": 36, "output": "png", "samples": 4, "denoise": True, "engine": "cycles",
+            "target": "cloud_package", "profile": "custom", "purpose": "ai_reference"}
+    moving = await client.post(f"/projects/{pid}/renders", json={"settings": {**base, "still": False}})
+    assert moving.status_code == 422 and moving.json()["detail"]["code"] == "render_reference_still_only"
+    still = await client.post(f"/projects/{pid}/renders", json={"settings": {**base, "still": True, "time": 1.0}})
+    assert still.status_code == 202, still.text  # ai_processing 확인 없이 받아 줌

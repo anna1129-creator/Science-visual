@@ -33,6 +33,8 @@ class RenderSettings(Strict):
     look: Literal["scientific", "studio", "bright", "cinematic"] = "scientific"
     captions: bool = True
     profile: Literal["custom", "preview", "final"] = "custom"
+    # ai_reference: AI 영상에 넣는 참고 그림(정지 그림 전용). 결과물이 아니라서 잡음 제거를 써도 제출처 확인 · PREVIEW 표시를 하지 않는다
+    purpose: Literal["output", "ai_reference"] = "output"
     start: float = Field(0.0, ge=0, le=3600)
     cost_job_id: int | None = None  # 최종(GPU) 꾸러미: 승인된 GPU 비용 작업
 

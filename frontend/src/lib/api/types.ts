@@ -783,6 +783,8 @@ export interface RenderSettings {
   look: Look;
   captions: boolean;
   profile: "custom" | "preview" | "final";
+  /** ai_reference: AI 영상 참고 그림(정지 그림만, PREVIEW 표시 · 제출처 확인 없음). */
+  purpose?: "output" | "ai_reference";
   start: number;
   cost_job_id?: number | null;
 }

@@ -14,6 +14,7 @@ import { MoleculeSection } from "@/features/editor/molecules/MoleculeSection";
 import { findObject, updateObject } from "@/features/editor/state/sceneOps";
 import { useEditor } from "@/features/editor/state/store";
 import { centerDistance, MAX_DURATION, rescaleAnimation, SPEEDS } from "./motion";
+import { AiCinematic } from "@/features/storyboard/AiCinematic";
 
 const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic"];
 
@@ -167,6 +168,11 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
         <div className="flex flex-col gap-1 px-2">
           <p className="text-[11px] text-muted">{t("anim.qualityNote")}</p>
           <Button variant="primary" onClick={() => setRendering(true)}>{t("render.open")}</Button>
+        </div>
+      </Group>
+      <Group n={9} title={t("anim.aiVideo")} hint={t("anim.aiVideoHint")} open={false}>
+        <div className="px-2">
+          <AiCinematic projectId={projectId} storyboard={null} />
         </div>
       </Group>
       {rendering ? <RenderDialog projectId={projectId} time={time} flush={flush} onClose={() => setRendering(false)} /> : null}

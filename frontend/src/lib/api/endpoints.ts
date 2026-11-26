@@ -248,25 +248,36 @@ export const finalCut = {
   clear: (projectId: number) => request<void>(`/projects/${projectId}/final`, { method: "DELETE" }),
 };
 
-export interface CinematicClip { index: number; seconds: number; title: string; still_time: number }
+export type CameraMove = "scale_zoom_in" | "pull_back_reveal" | "orbit_left" | "orbit_right" | "crane_over" | "push_hold_pull" | "tracking_turn" | "arc_tilt";
+export interface CinematicClip { index: number; seconds: number; title: string; still_time: number; move: CameraMove; prompt: string; edited: boolean }
+export interface CinematicOptions { label: boolean; titles: boolean; transition: "fade" | "cut" }
 export interface CinematicRunState {
   id: string;
-  state: "generating" | "assembling" | "done" | "failed";
+  state: "generating" | "assembling" | "regenerating" | "done" | "failed";
   done: number;
   total: number;
   cost_so_far: number;
   message: string;
   media_id: string | null;
   resolution: string;
+  options?: CinematicOptions;
+  clips?: (CinematicClip & { subtitle: string; ready: boolean })[];
 }
+type Res = "720p" | "1080p" | "4k";
 
-/** 시네마틱 AI 영상: 장면마다 Blender 참고 그림 + Gemini 영상 토막 → 이어 붙이기. */
+/** 시네마틱 AI 영상: 장면마다 Blender 참고 그림 + Gemini 영상 토막(카메라 연출) → 이어 붙이기. 토막은 보관해서 다시 이어 붙이기는 무료. */
 export const cinematic = {
-  estimate: (projectId: number, storyboard: Storyboard | null, resolution: "720p" | "1080p" | "4k") =>
-    sendJson<{ clips: CinematicClip[]; cost: { usd: number; seconds: number }; cost_job: CostJob }>(`/projects/${projectId}/cinematic/estimate`, "POST", { storyboard, resolution }),
-  run: (projectId: number, storyboard: Storyboard | null, resolution: "720p" | "1080p" | "4k", costJobId: number, stills: number[]) =>
-    sendJson<CinematicRunState>(`/projects/${projectId}/cinematic/run`, "POST", { storyboard, resolution, cost_job_id: costJobId, stills }),
+  estimate: (projectId: number, storyboard: Storyboard | null, resolution: Res, prompts: string[] | null = null) =>
+    sendJson<{ clips: CinematicClip[]; cost: { usd: number; seconds: number }; cost_job: CostJob }>(`/projects/${projectId}/cinematic/estimate`, "POST", { storyboard, resolution, prompts }),
+  run: (projectId: number, storyboard: Storyboard | null, resolution: Res, costJobId: number, stills: number[], prompts: string[] | null, options: CinematicOptions) =>
+    sendJson<CinematicRunState>(`/projects/${projectId}/cinematic/run`, "POST", { storyboard, resolution, cost_job_id: costJobId, stills, prompts, options }),
   runs: (projectId: number) => request<CinematicRunState[]>(`/projects/${projectId}/cinematic/runs`),
+  reassemble: (projectId: number, runId: string, options: CinematicOptions) =>
+    sendJson<CinematicRunState>(`/projects/${projectId}/cinematic/runs/${runId}/assemble`, "POST", options),
+  clipEstimate: (projectId: number, runId: string, index: number, prompt: string | null) =>
+    sendJson<{ clip: CinematicClip; cost: { usd: number }; cost_job: CostJob }>(`/projects/${projectId}/cinematic/runs/${runId}/clips/${index}/estimate`, "POST", { prompt }),
+  clipRegenerate: (projectId: number, runId: string, index: number, prompt: string | null, costJobId: number) =>
+    sendJson<CinematicRunState>(`/projects/${projectId}/cinematic/runs/${runId}/clips/${index}/regenerate`, "POST", { prompt, cost_job_id: costJobId }),
   videoUrl: (projectId: number, mediaId: string) => url(`/projects/${projectId}/genmedia/${mediaId}/file`),
 };
 
