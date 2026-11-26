@@ -1,21 +1,4 @@
-import type {
-  AnalysisParams,
-  Animation,
-  DataBinding,
-  Dataset,
-  LightProps,
-  ObjectType,
-  Scene,
-  SceneObject,
-  Series,
-  Shape,
-  ShapeKind,
-  Helix,
-  ChiralSource,
-  ChiralStructure,
-  Material,
-  Publication,
-} from "@/lib/api/types";
+import type { AnalysisParams, Animation, ChiralSource, ChiralStructure, DataBinding, Dataset, Effects, Helix, LightProps, Material, ObjectType, Publication, Scene, SceneObject, Series, Shape, ShapeKind } from "@/lib/api/types";
 
 /** 나선 기본값(서버 scene.Helix 기본값과 같다). */
 export const HELIX_DEFAULTS: Helix = { handedness: "right", turns: 3, radius: 0.5, pitch: 0.4, tube_radius: 0.05 };
@@ -31,7 +14,7 @@ export function emptyScene(): Scene {
   return {
     version: 1,
     objects: [],
-    view: { grid: true, axes: true, up_axis: "y", background: "#0d1117" },
+    view: { grid: true, axes: true, up_axis: "y", background: "#0d1117", look: null },
     section: { enabled: false, axis: "x", position: 0, flip: false },
     camera: null,
     graph: { nodes: [], edges: [] },
@@ -56,7 +39,14 @@ export function emptyAnimation(): Animation {
     data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
     particles: [],
     captions: [],
+    effects: emptyEffects(),
+    cuts: [],
   };
+}
+
+/** 효과 기본값(서버 Effects 와 같다). */
+export function emptyEffects(): Effects {
+  return { scale_bar: false, fade_cuts: false, fade_seconds: 0.5, dust: false, dust_count: 120, light_sweep: false, sweep_degrees: 40 };
 }
 
 /** 예전에 저장한 장면(타임라인 · 그래프 없음)에 기본값 채우기. */

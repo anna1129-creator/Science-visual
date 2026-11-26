@@ -258,9 +258,9 @@ def setup_render(scene, settings, frames_dir, device_request):
     render.film_transparent = bool(settings.get("transparent")) and settings["output"] != "mp4"
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
-    if settings.get("look") == "cinematic":
+    if settings.get("look") in ("cinematic", "studio"):
         scene.view_settings.view_transform = "AgX"
-        for name in ("AgX - Medium High Contrast", "Medium High Contrast"):
+        for name in (("AgX - Medium High Contrast", "Medium High Contrast") if settings.get("look") == "cinematic" else ("AgX - Base Contrast", "None")):
             try:
                 scene.view_settings.look = name
                 break
@@ -345,6 +345,16 @@ CINE_KEY = "#ffd2a1"
 CINE_RIM = "#5aa8ff"
 CINE_HAZE = "#16457a"
 BOKEH_COLORS = ("#4aa3ff", "#7fd3ff", "#4aa3ff", "#ffb35a", "#a07cff")
+# 연출 틀. 모양 · 재질 값은 어느 틀에서도 같고, 배경 · 조명 · 장식만 다르다.
+LOOKS = {
+    "cinematic": {"bg_bottom": CINE_BG_BOTTOM, "bg_top": CINE_BG_TOP, "bg_strength": 5.0, "env": 0.9, "key": CINE_KEY, "rim": CINE_RIM,
+                  "fill": "#7fa6ff", "rim_scale": 1.0, "floor": True, "bokeh": 45, "haze": 0.35, "bloom": True, "vignette": 0.6, "dof": True},
+    "studio": {"bg_bottom": "#0a0c10", "bg_top": "#2b3038", "bg_strength": 1.0, "env": 1.3, "key": "#fff3e6", "rim": "#e4ecff",
+               "fill": "#ffffff", "rim_scale": 0.3, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.25, "dof": False},
+    "bright": {"bg_bottom": "#dfe5ec", "bg_top": "#fbfcfd", "bg_strength": 1.0, "env": 1.6, "key": "#ffffff", "rim": "#ffffff",
+               "fill": "#ffffff", "rim_scale": 0.15, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.0, "dof": False},
+}
+DUST_COLORS = ("#9fd4ff", "#ffe2b8", "#cfe3ff")
 
 
 def area_light(scene, name, color, energy, size, location, target):
@@ -361,9 +371,14 @@ def area_light(scene, name, color, energy, size, location, target):
     return obj
 
 
-def setup_cinematic(scene, pkg, camera):
-    """연출(보기용, 데이터 아님): 어두운 배경 그라데이션 + 스튜디오 반사, 따뜻한 주광 · 푸른 윤곽광, 광택 바닥,
-    초점 밖 빛 알갱이, 안개(미스트 패스), 빛 번짐 · 주변 어둡게. 과학 구조의 모양 · 재질 값은 바꾸지 않는다."""
+def setup_cinematic(scene, pkg, camera, look="cinematic"):
+    """연출(보기용, 데이터 아님): 배경 그라데이션 + 스튜디오 반사, 주광 · 윤곽광 · 보조광, (시네마틱만) 광택 바닥 · 초점 밖 빛 알갱이 ·
+    안개 · 빛 번짐. 틀은 LOOKS(cinematic · studio · bright). 과학 구조의 모양 · 재질 값은 바꾸지 않는다.
+
+    돌려주는 것: 프레임마다 움직일 것 {"key": 주광, "center", "dust": [(물체, 처음 자리, 속도)]}.
+    """
+    L = LOOKS[look]
+    effects = pkg.get("effects") or {}
     bounds = pkg.get("bounds") or {"center": [0.0, 0.0, 0.0], "radius": 1.0, "min": [-1.0, -1.0, -1.0]}
     c = Vector(bounds["center"])
     r = max(float(bounds["radius"]), 1e-6)
@@ -397,10 +412,10 @@ def setup_cinematic(scene, pkg, camera):
     ramp = nodes.new("ShaderNodeMix")
     ramp.data_type = "RGBA"
     links.new(sep.outputs["Y"], ramp.inputs[0])
-    ramp.inputs[6].default_value = (*srgb_to_linear(hex_rgb(CINE_BG_BOTTOM)).tolist(), 1.0)
-    ramp.inputs[7].default_value = (*srgb_to_linear(hex_rgb(CINE_BG_TOP)).tolist(), 1.0)
+    ramp.inputs[6].default_value = (*srgb_to_linear(hex_rgb(L["bg_bottom"])).tolist(), 1.0)
+    ramp.inputs[7].default_value = (*srgb_to_linear(hex_rgb(L["bg_top"])).tolist(), 1.0)
     bg_cam = nodes.new("ShaderNodeBackground")
-    bg_cam.inputs["Strength"].default_value = 5.0
+    bg_cam.inputs["Strength"].default_value = L["bg_strength"]
     links.new(ramp.outputs[2], bg_cam.inputs["Color"])
     env = nodes.new("ShaderNodeTexEnvironment")
     hdri = os.path.join(bpy.utils.system_resource("DATAFILES"), "studiolights", "world", "studio.exr")
@@ -409,7 +424,7 @@ def setup_cinematic(scene, pkg, camera):
     except RuntimeError:
         env.image = None
     bg_env = nodes.new("ShaderNodeBackground")
-    bg_env.inputs["Strength"].default_value = 0.9
+    bg_env.inputs["Strength"].default_value = L["env"]
     if env.image is not None:
         links.new(env.outputs["Color"], bg_env.inputs["Color"])
     mix = nodes.new("ShaderNodeMixShader")
@@ -424,12 +439,14 @@ def setup_cinematic(scene, pkg, camera):
     # 조명: 넓은 따뜻한 주광, 뒤쪽 양옆 푸른 윤곽광 2개, 약한 보조광. 세기는 거리 제곱에 맞춤.
     d = 4 * r
     k = d * d
+    soft = 1.0 if look == "cinematic" else 1.8  # 스튜디오 · 밝은 틀은 큰 부드러운 빛(그림자가 약하고 색이 정확)
+    key = area_light(scene, "svs_key", L["key"], 14.0 * k, 1.6 * r * soft, c + (view * 0.7 - side * 0.8 + up * 1.0).normalized() * d, c)
     for light in (
-        area_light(scene, "svs_key", CINE_KEY, 14.0 * k, 1.6 * r, c + (view * 0.7 - side * 0.8 + up * 1.0).normalized() * d, c),
-        area_light(scene, "svs_top", "#ffffff", 6.0 * k, 2.5 * r, c + (up * 1.0 + view * 0.2).normalized() * d, c),
-        area_light(scene, "svs_rim_l", CINE_RIM, 60.0 * k, 0.9 * r, c + (-view * 1.0 - side * 0.8 + up * 0.45).normalized() * d, c),
-        area_light(scene, "svs_rim_r", CINE_RIM, 50.0 * k, 0.9 * r, c + (-view * 1.0 + side * 0.9 + up * 0.25).normalized() * d, c),
-        area_light(scene, "svs_fill", "#7fa6ff", 1.5 * k, 3.0 * r, c + (view * 0.9 + side * 0.8 - up * 0.1).normalized() * d, c),
+        key,
+        area_light(scene, "svs_top", "#ffffff", 6.0 * k, 2.5 * r * soft, c + (up * 1.0 + view * 0.2).normalized() * d, c),
+        area_light(scene, "svs_rim_l", L["rim"], 60.0 * k * L["rim_scale"], 0.9 * r * soft, c + (-view * 1.0 - side * 0.8 + up * 0.45).normalized() * d, c),
+        area_light(scene, "svs_rim_r", L["rim"], 50.0 * k * L["rim_scale"], 0.9 * r * soft, c + (-view * 1.0 + side * 0.9 + up * 0.25).normalized() * d, c),
+        area_light(scene, "svs_fill", L["fill"], (1.5 if look == "cinematic" else 5.0) * k, 3.0 * r, c + (view * 0.9 + side * 0.8 - up * 0.1).normalized() * d, c),
     ):
         light.light_linking.receiver_collection = receivers
 
@@ -462,8 +479,18 @@ def setup_cinematic(scene, pkg, camera):
         card.visible_shadow = False
         card.light_linking.receiver_collection = receivers
 
-    # 광택 바닥(위쪽 축 기준 장면 아래)
+    # 광택 바닥(위쪽 축 기준 장면 아래) — 시네마틱만
     floor_h = Vector(bounds["min"]).dot(up) - 0.04 * r  # 물체마다 반지름으로 잡은 최저점(회전해도 안 뚫음)
+    if L["floor"]:
+        _floor(scene, c, r, up, side, floor_h)
+    _bokeh(scene, pkg, cam0, up, r, L["bokeh"])
+    dust = _dust(scene, c, r, int(effects.get("dust_count", 0)) if effects.get("dust") else 0)
+    _finish_cinematic(scene, camera, L, r)
+    return {"key": key, "center": c, "up": up, "dust": dust, "radius": r}
+
+
+def _floor(scene, c, r, up, side, floor_h):
+    """광택 바닥: 가운데는 광택, 멀어질수록 투명해져 배경으로 이어짐."""
     size = 10 * r
     verts = []
     a1 = side * size
@@ -501,7 +528,11 @@ def setup_cinematic(scene, pkg, camera):
     floor = bpy.data.objects.new("svs_floor", floor_mesh)
     scene.collection.objects.link(floor)
 
-    # 초점 밖 빛 알갱이(장식): 카메라에 보이는 범위 안, 초점보다 뒤쪽 깊이에 무작위. 같은 씨앗 → 프레임마다 같은 자리
+
+def _bokeh(scene, pkg, cam0, up, r, count):
+    """초점 밖 빛 알갱이(장식): 카메라에 보이는 범위 안, 초점보다 뒤쪽 깊이에 무작위. 같은 씨앗 → 프레임마다 같은 자리."""
+    if count <= 0:
+        return
     rng = np.random.default_rng(7)
     cam_pos = Vector(cam0["position"])
     forward = (Vector(cam0["target"]) - cam_pos).normalized()
@@ -510,7 +541,7 @@ def setup_cinematic(scene, pkg, camera):
     focus = (Vector(cam0["target"]) - cam_pos).length
     tan_half = math.tan(math.radians(cam0["fov"]) / 2)
     aspect = float(pkg["settings"]["width"]) / float(pkg["settings"]["height"])
-    for i in range(45):
+    for i in range(count):
         depth = focus + r * rng.uniform(1.5, 7.0)
         half_h = depth * tan_half * 1.15
         pos = cam_pos + forward * depth + right * (rng.uniform(-1, 1) * half_h * aspect) + true_up * (rng.uniform(-0.6, 1) * half_h)
@@ -529,10 +560,60 @@ def setup_cinematic(scene, pkg, camera):
         dot_obj.data.materials.append(mat)
         dot_obj.visible_shadow = False
 
+
+def _dust(scene, c, r, count):
+    """떠다니는 먼지 입자(장식, 시네마틱 효과): 물체 둘레 껍질 공간에 작은 빛 알갱이. 프레임마다 천천히 흐른다(update_effects)."""
+    out = []
+    if count <= 0:
+        return out
+    rng = np.random.default_rng(11)
+    for i in range(count):
+        direction = Vector(rng.normal(size=3)).normalized()
+        pos = c + direction * r * rng.uniform(1.15, 3.2)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=r * rng.uniform(0.004, 0.011), location=pos, segments=8, ring_count=6)
+        obj = bpy.context.active_object
+        obj.name = f"svs_dust_{i}"
+        mat = bpy.data.materials.new(f"svs_dust_mat_{i}")
+        mat.use_nodes = True
+        ntm = mat.node_tree
+        ntm.nodes.clear()
+        emit = ntm.nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (*srgb_to_linear(hex_rgb(DUST_COLORS[i % len(DUST_COLORS)])).tolist(), 1.0)
+        emit.inputs["Strength"].default_value = float(rng.uniform(3.0, 9.0))
+        o = ntm.nodes.new("ShaderNodeOutputMaterial")
+        ntm.links.new(emit.outputs[0], o.inputs["Surface"])
+        obj.data.materials.append(mat)
+        obj.visible_shadow = False
+        velocity = Vector(rng.normal(size=3)) * r * 0.025
+        out.append((obj, pos.copy(), velocity, float(rng.uniform(0, 6.28))))
+    return out
+
+
+def update_effects(rig, frame, pkg):
+    """프레임마다: 먼지 흐름, 주광이 천천히 돌기(light_sweep). rig 은 setup_cinematic 이 돌려준 것."""
+    if not rig:
+        return
+    t = float(frame.get("time", 0.0))
+    for obj, start, velocity, phase in rig["dust"]:
+        wobble = Vector((math.sin(t * 0.7 + phase), math.cos(t * 0.5 + phase), math.sin(t * 0.3 + phase * 2))) * rig["radius"] * 0.02
+        obj.location = start + velocity * t + wobble
+    effects = pkg.get("effects") or {}
+    if effects.get("light_sweep") and rig.get("key") is not None:
+        if "key_start" not in rig:
+            rig["key_start"] = rig["key"].location.copy()
+        duration = max(float(pkg.get("duration") or 1.0), 1e-6)
+        angle = math.radians(float(effects.get("sweep_degrees", 40.0))) * (t / duration - 0.5)
+        rot = Matrix.Rotation(angle, 3, rig["up"])
+        rig["key"].location = rig["center"] + rot @ (rig["key_start"] - rig["center"])
+        rig["key"].rotation_euler = (rig["center"] - rig["key"].location).to_track_quat("-Z", "Y").to_euler()
+
+
+def _finish_cinematic(scene, camera, L, r):
+    """파이어플라이 줄이기 · 피사계 심도 · 합성(안개 · 빛 번짐 · 주변 어둡게)."""
     scene.cycles.sample_clamp_indirect = 8.0  # 틈 안 반사로 생기는 밝은 점(파이어플라이) 줄이기
     # 피사계 심도: 카메라 목표에 초점(프레임마다 update_focus)
     cam = camera.data
-    cam.dof.use_dof = True
+    cam.dof.use_dof = L["dof"]
 
     # 합성: 안개(미스트) · 빛 번짐 · 주변 어둡게
     scene.view_layers[0].use_pass_mist = True
@@ -545,7 +626,7 @@ def setup_cinematic(scene, pkg, camera):
     haze.blend_type = "MIX"
     haze_amount = ct.nodes.new("CompositorNodeMath")
     haze_amount.operation = "MULTIPLY"
-    haze_amount.inputs[1].default_value = 0.35
+    haze_amount.inputs[1].default_value = L["haze"]
     ct.links.new(rl.outputs["Mist"], haze_amount.inputs[0])
     ct.links.new(haze_amount.outputs[0], haze.inputs[0])
     ct.links.new(rl.outputs["Image"], haze.inputs[1])
@@ -557,7 +638,11 @@ def setup_cinematic(scene, pkg, camera):
         glare.mix = -0.8
     except AttributeError:
         pass
-    ct.links.new(haze.outputs[0], glare.inputs["Image"])
+    if L["bloom"]:
+        ct.links.new(haze.outputs[0], glare.inputs["Image"])
+    else:
+        glare.mute = True
+        ct.links.new(haze.outputs[0], glare.inputs["Image"])
     mask = ct.nodes.new("CompositorNodeEllipseMask")
     mask.width, mask.height = 0.95, 0.95
     blur = ct.nodes.new("CompositorNodeBlur")
@@ -566,11 +651,10 @@ def setup_cinematic(scene, pkg, camera):
     ct.links.new(mask.outputs[0], blur.inputs[0])
     vign = ct.nodes.new("CompositorNodeMixRGB")
     vign.blend_type = "MULTIPLY"
-    vign.inputs[0].default_value = 0.6
+    vign.inputs[0].default_value = L["vignette"]
     ct.links.new(glare.outputs[0], vign.inputs[1])
     ct.links.new(blur.outputs[0], vign.inputs[2])
     ct.links.new(vign.outputs[0], comp.inputs["Image"])
-    return {"radius": r}
 
 
 def setup_growth(scene, pkg, empties, pieces):
@@ -653,7 +737,8 @@ def main():
     except blender_lib.DeviceUnavailable as exc:
         print(f"SVS_DEVICE_UNAVAILABLE {exc}", flush=True)
         sys.exit(3)
-    cinematic = settings.get("look") == "cinematic" and not flat
+    look = settings.get("look", "scientific")
+    cinematic = look in LOOKS and not flat
     if not cinematic:
         setup_world(scene, pkg)
         if not flat:
@@ -718,8 +803,7 @@ def main():
     camera = bpy.data.objects.new("svs_camera", cam_data)
     scene.collection.objects.link(camera)
     scene.camera = camera
-    if cinematic:
-        setup_cinematic(scene, pkg, camera)
+    rig = setup_cinematic(scene, pkg, camera, look) if cinematic else None
 
     indices = blender_lib.frame_range(len(pkg["frames"]), args.start, args.end)
     done = 0
@@ -733,6 +817,7 @@ def main():
         camera.matrix_world = look_at(cam["position"], cam["target"], pkg["up"])
         cam_data.angle_y = math.radians(cam["fov"])
         update_focus(camera, cam)
+        update_effects(rig, frame, pkg)
         distance = (Vector(cam["position"]) - Vector(cam["target"])).length or 1.0
         if ortho:
             cam_data.ortho_scale = 2 * distance * math.tan(math.radians(cam["fov"]) / 2)

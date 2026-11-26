@@ -5,12 +5,32 @@ import { useEffect, useState } from "react";
 import { Badge, Button, Field, Notice, Select, TextInput } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/lib/api/client";
-import { papers, projects, storyboard as api } from "@/lib/api/endpoints";
-import type { PaperEstimate, PaperResult, Shot, ShotKind, Storyboard, StoryboardExample } from "@/lib/api/types";
+import { url } from "@/lib/api/client";
+import { papers, projects, renders, storyboard as api } from "@/lib/api/endpoints";
+import type { Look, PaperEstimate, PaperResult, RenderSettings, Shot, ShotKind, Storyboard, StoryboardExample, VideoStyle } from "@/lib/api/types";
+import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { formatNumber } from "@/lib/format";
 
 const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness", "note"];
 const METALS = ["Au", "Ag", "Pd", "Pt"] as const;
+const STYLES: VideoStyle[] = ["structure", "scientific", "cinematic"];
+const STYLE_LOOK: Record<VideoStyle, Look> = { structure: "studio", scientific: "bright", cinematic: "cinematic" };
+
+/** 방향 비교용 정지 화면(미리 보기 품질, 잡음 제거 + PREVIEW 표시). */
+function previewStill(time: number, look: Look): RenderSettings {
+  return {
+    resolution: "custom", width: 640, height: 360, output: "png", still: true, time, fps: null, duration: null, samples: 24,
+    shading: "lit", shadows: "soft", anti_aliasing: "standard", denoise: true, transparent: false, projection: "perspective",
+    engine: "cycles", device: "auto", target: "local", look, captions: true, profile: "preview", start: 0,
+  };
+}
+
+interface Made {
+  style: VideoStyle;
+  projectId: number;
+  render: number | null;
+  status: "idle" | "rendering" | "ready" | "failed";
+}
 
 /**
  * 논문 → 영상: ① 예시 줄거리나 논문 PDF(Claude)로 줄거리 얻기 → ② 장면 · 값 고치기 → ③ 장면 만들기(새 프로젝트) → 편집기에서 렌더.
@@ -28,6 +48,45 @@ export function StoryboardPage() {
   const [busy, setBusy] = useState<"" | "estimate" | "read" | "preview" | "make">("");
   const [error, setError] = useState<unknown>(null);
   const [preview, setPreview] = useState<{ duration: number; objects: number; warnings: { code: string; params: Record<string, unknown> }[] } | null>(null);
+  const [styles, setStyles] = useState<VideoStyle[]>([...STYLES]);
+  const [made, setMade] = useState<Made[]>([]);
+  const [costAsk, setCostAsk] = useState(false);
+
+  const readPaper = (jobId: number) =>
+    void run("read", async () => {
+      const result = await papers.extract(await draft(), file!, "", jobId);
+      if (result.storyboard) {
+        setBoard(result.storyboard);
+        setChecks(result.storyboard_quotes);
+        setPreview(null);
+      } else setError(new Error(t("story.aiFailed", { reason: result.storyboard_error ?? "" })));
+    });
+
+  const stillTime = (b: Storyboard) => {
+    let start = 0;
+    let best = { start: 0, length: 0 };
+    for (const s of b.shots) {
+      if (s.duration > best.length) best = { start, length: s.duration };
+      start += s.duration;
+    }
+    return Math.round((best.start + best.length * 0.6) * 100) / 100;
+  };
+
+  const renderStill = async (item: Made) => {
+    setMade((list) => list.map((m) => (m.projectId === item.projectId ? { ...m, status: "rendering" } : m)));
+    try {
+      const job = await renders.start(item.projectId, previewStill(stillTime(board!), STYLE_LOOK[item.style]));
+      let status = job.render.status;
+      while (status === "processing") {
+        await new Promise((r) => setTimeout(r, 4000));
+        status = (await renders.get(job.render.id)).status;
+      }
+      setMade((list) => list.map((m) => (m.projectId === item.projectId ? { ...m, render: job.render.id, status: status === "ready" ? "ready" : "failed" } : m)));
+    } catch (e) {
+      setError(e);
+      setMade((list) => list.map((m) => (m.projectId === item.projectId ? { ...m, status: "failed" } : m)));
+    }
+  };
 
   useEffect(() => {
     api.examples().then(setExamples, setError);
@@ -106,20 +165,22 @@ export function StoryboardPage() {
             <Button
               variant="primary"
               disabled={!estimate || busy !== ""}
-              onClick={() =>
-                void run("read", async () => {
-                  const result = await papers.extract(await draft(), file!, "");
-                  if (result.storyboard) {
-                    setBoard(result.storyboard);
-                    setChecks(result.storyboard_quotes);
-                    setPreview(null);
-                  } else setError(new Error(t("story.aiFailed", { reason: result.storyboard_error ?? "" })));
-                })
-              }
+              onClick={() => (estimate?.cost_job.job_status === "approved" ? readPaper(estimate.cost_job.id) : setCostAsk(true))}
             >
               {busy === "read" ? t("paper.sending") : t("paper.send")}
             </Button>
           </div>
+          {costAsk && estimate ? (
+            <CostApprovalDialog
+              job={estimate.cost_job}
+              onClose={() => setCostAsk(false)}
+              onApproved={(job) => {
+                setCostAsk(false);
+                setEstimate({ ...estimate, cost_job: job });
+                readPaper(job.id);
+              }}
+            />
+          ) : null}
           {estimate ? (
             <p className="text-[11px] text-muted">
               {t("paper.estimateText", { model: estimate.model, pages: estimate.pages, tokens: estimate.input_tokens.toLocaleString(), cost: estimate.max_cost_usd?.toFixed(2) ?? "?" })}
@@ -272,13 +333,26 @@ export function StoryboardPage() {
             <Button disabled={busy !== ""} onClick={() => void run("preview", async () => setPreview(await api.preview(board)))}>
               {busy === "preview" ? t("story.checking") : t("story.check")}
             </Button>
+            <span className="text-muted">{t("story.styles")}</span>
+            {STYLES.map((s) => (
+              <label key={s} className="flex items-center gap-1">
+                <input type="checkbox" checked={styles.includes(s)} onChange={(e) => setStyles((list) => (e.target.checked ? [...list, s] : list.filter((x) => x !== s)))} />
+                {t(`story.style.${s}`)}
+              </label>
+            ))}
             <Button
               variant="primary"
-              disabled={busy !== ""}
+              disabled={busy !== "" || styles.length === 0}
               onClick={() =>
                 void run("make", async () => {
-                  const made = await api.project(board, draftId);
-                  router.push(`/projects/${made.project_id}?panel=timeline`);
+                  const out: Made[] = [];
+                  for (const [i, style] of STYLES.filter((s) => styles.includes(s)).entries()) {
+                    const res = await api.project({ ...board, style }, i === 0 ? draftId : null);
+                    out.push({ style, projectId: res.project_id, render: null, status: "idle" });
+                  }
+                  setDraftId(null);
+                  if (out.length === 1) router.push(`/projects/${out[0].projectId}?panel=timeline`);
+                  else setMade(out);
                 })
               }
             >
@@ -291,6 +365,38 @@ export function StoryboardPage() {
               </span>
             ) : null}
           </section>
+          {made.length ? (
+            <section className="flex flex-col gap-2 rounded border border-line p-3">
+              <div className="flex items-center gap-2">
+                <h2 className="font-semibold">{t("story.compare")}</h2>
+                <Button className="ml-auto" disabled={made.some((m) => m.status === "rendering")} onClick={() => void (async () => {
+                  for (const m of made) await renderStill(m);
+                })()}>
+                  {t("story.renderAll")}
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted">{t("story.compareNote")}</p>
+              <div className="grid gap-2 md:grid-cols-3">
+                {made.map((m) => (
+                  <div key={m.projectId} className="flex flex-col gap-1 rounded border border-line p-2">
+                    <div className="font-medium">{t(`story.style.${m.style}`)}</div>
+                    {m.status === "ready" && m.render ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={url(`/renders/${m.render}/files/image.png`)} alt={t(`story.style.${m.style}`)} className="w-full rounded" />
+                    ) : (
+                      <div className="flex aspect-video items-center justify-center rounded bg-black/20 text-[11px] text-muted">
+                        {m.status === "rendering" ? t("story.rendering") : m.status === "failed" ? t("story.renderFailed") : t("story.noStill")}
+                      </div>
+                    )}
+                    <div className="flex gap-1">
+                      <Button disabled={m.status === "rendering"} onClick={() => void renderStill(m)}>{t("story.renderOne")}</Button>
+                      <a className="self-center text-accent underline" href={`/projects/${m.projectId}?panel=timeline`}>{t("story.open")}</a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
           <Notice tone="info">{t("story.renderNote")}</Notice>
         </>
       ) : null}

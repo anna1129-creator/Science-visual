@@ -176,3 +176,25 @@ async def test_render_segment_starts_later(client, app, tmp_path):
     await app.state.runner.drain()
     failed = (await client.get(f"/renders/{late.json()['render']['id']}")).json()
     assert failed["status"] == "failed" and failed["error"]["code"] == "render_start_beyond_end"
+
+
+@pytest.mark.parametrize("style, look, effect", [("structure", "studio", "scale_bar"), ("scientific", "bright", "scale_bar"),
+                                                  ("cinematic", "cinematic", "dust")])
+def test_video_directions(style, look, effect):
+    raw = copy.deepcopy(EXAMPLES["ha2024_silica_mould"])
+    raw["style"] = style
+    scene, _ = _build(raw)
+    Scene.model_validate(scene)
+    anim = scene["animation"]
+    assert scene["view"]["look"] == look and anim["effects"][effect] is True
+    assert anim["cuts"] == [3.0, 6.0, 8.0, 11.5, 15.5, 18.0]
+    cam = anim["camera"]
+    if style == "structure":  # 한 바퀴: 처음과 끝 방향이 같다(360°, 거리는 장면마다 다를 수 있음)
+        import math
+
+        heading = [math.atan2(c["position"][0] - c["target"][0], c["position"][2]) for c in (cam[0], cam[-1])]
+        assert heading[0] == pytest.approx(heading[1], abs=1e-6)
+    if style == "scientific":  # 장면마다 시점 둘(시작 · 끝), 장면 안에서는 다가가기만
+        assert len(cam) == 2 * len(raw["shots"])
+    if style == "cinematic":  # 처음은 높은 곳에서
+        assert cam[0]["position"][1] > cam[1]["position"][1]

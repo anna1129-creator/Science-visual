@@ -122,6 +122,70 @@ class Track:
         return {"object_id": object_id, "transform": keys, "color_range": [], "grow": grow}
 
 
+STYLE_LOOK = {
+    "structure": ("studio", {"scale_bar": True}),
+    "scientific": ("bright", {"scale_bar": True}),
+    "cinematic": ("cinematic", {"fade_cuts": True, "fade_seconds": 0.45, "dust": True, "dust_count": 140, "light_sweep": True, "sweep_degrees": 50.0}),
+}
+
+
+def _key(time: float, dist: float, angle_deg: float, elevation: float, cx: float, radius: float) -> dict:
+    a = math.radians(angle_deg)
+    return {"time": round(time, 3), "position": [cx + dist * math.cos(elevation) * math.sin(a), dist * math.sin(elevation),
+                                                 dist * math.cos(elevation) * math.cos(a)],
+            "target": [cx, -0.18 * radius, 0.0], "fov": FOV}
+
+
+def camera_keys(style: str, plan: list[tuple[float, float, float]], shots: list[float], duration: float) -> list[dict]:
+    """방향별 카메라. plan = (장면 시작 시각, 담을 반지름, 가운데 x) 목록(마지막은 끝).
+
+    structure: 영상 동안 한 바퀴(1 초마다 키 → 곡선 보간으로 고른 원 운동), 높이 일정.
+    scientific: 장면마다 고정 시점(3/4 앞), 장면 안에서 7 % 천천히 다가감, 장면 사이는 바로 바뀜(컷).
+    cinematic: 높고 먼 곳에서 내려오며 시작(크레인) → 궤도 → 끝에 물러나며 올라감.
+    """
+    tan = math.tan(math.radians(FOV / 2))
+
+    def radius_at(t: float) -> tuple[float, float]:
+        current = plan[0]
+        for item in plan:
+            if item[0] <= t + 1e-9:
+                current = item
+        return current[1], current[2]
+
+    keys: list[dict] = []
+    if style == "structure":
+        steps = max(4, int(math.ceil(duration)))
+        for i in range(steps + 1):
+            t = duration * i / steps
+            r, cx = radius_at(t)
+            keys.append(_key(t, r * MARGIN / tan, -60 + 360 * t / duration, 0.32, cx, r))
+    elif style == "scientific":
+        start = 0.0
+        for k, length in enumerate(shots):
+            r, cx = radius_at(start)
+            dist = r * MARGIN / tan
+            angle = 30.0 if k % 2 == 0 else -25.0
+            keys.append(_key(start, dist, angle, 0.22, cx, r))
+            keys.append(_key(start + length - 0.04, dist * 0.93, angle, 0.22, cx, r))
+            start += length
+    else:
+        for k, (t, r, cx) in enumerate(plan):
+            dist = r * MARGIN / tan
+            angle = -40 + 60 * (t / duration if duration else 0)
+            if k == 0:
+                keys.append(_key(t, dist * 2.2, angle - 25, 0.95, cx, r))  # 높고 멀리서 내려오며 시작(크레인)
+                first_end = min(shots[0] * 0.85, 3.0)  # 다음 장면 키와 겹치지 않게 첫 장면 안에서 끝냄
+                keys.append(_key(first_end, dist, angle - 10, 0.25, cx, r))
+            elif k == len(plan) - 1:
+                keys.append(_key(t, dist * 1.35, angle + 8, 0.45, cx, r))  # 끝: 물러나며 올라감
+            else:
+                keys.append(_key(t, dist, angle, 0.25 + 0.06 * math.sin(k), cx, r))
+    dedup: dict[float, dict] = {}
+    for key in sorted(keys, key=lambda k: k["time"]):
+        dedup[key["time"]] = key
+    return list(dedup.values())
+
+
 def build(sb: Storyboard) -> tuple[dict, list[dict]]:
     """줄거리 → (장면 dict, 알림 목록)."""
     check_order(sb)
@@ -223,24 +287,22 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
     last = sb.shots[-1]
     captions.append({"start": round(duration - last.duration, 3), "end": duration, "title": "Schematic", "subtitle": sb.note, "place": "upper_left"})
 
-    camera = []
-    tan = math.tan(math.radians(FOV / 2))
-    for k, (time, radius, cx) in enumerate(camera_plan + [(duration, camera_plan[-1][1], 0.0)]):
-        dist = radius * MARGIN / tan
-        angle = math.radians(-40 + 60 * (time / duration if duration else 0))
-        camera.append({"time": round(time, 3), "position": [cx + dist * math.sin(angle), dist * 0.25, dist * math.cos(angle)],
-                       "target": [cx, -0.18 * radius, 0.0], "fov": FOV})
-    dedup: dict[float, dict] = {}
-    for key in camera:
-        dedup[key["time"]] = key
-    camera = list(dedup.values())
+    plan = camera_plan + [(duration, camera_plan[-1][1], 0.0)]
+    camera = camera_keys(sb.style, plan, [s.duration for s in sb.shots], duration)
+    cuts = []
+    acc = 0.0
+    for shot in sb.shots[:-1]:
+        acc += shot.duration
+        cuts.append(round(acc, 3))
+    look, effects = STYLE_LOOK[sb.style]
 
     scene = {
         "objects": objects,
-        "view": {"grid": False, "axes": False, "up_axis": "y", "background": "#05080e"},
+        "view": {"grid": False, "axes": False, "up_axis": "y", "background": "#05080e" if sb.style != "scientific" else "#f4f6f9", "look": look},
         "camera": {k: camera[0][k] for k in ("position", "target", "fov")},
         "animation": {"duration": duration, "fps": FPS, "interpolation": "spline", "camera": camera,
-                      "tracks": [tracks[o["id"]].dump(o["id"], rotation) for o in objects], "captions": captions},
+                      "tracks": [tracks[o["id"]].dump(o["id"], rotation) for o in objects], "captions": captions,
+                      "effects": effects, "cuts": cuts},
     }
     unique = {w["params"].get("name"): w for w in warnings}
     return scene, list(unique.values())

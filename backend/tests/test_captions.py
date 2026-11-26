@@ -107,3 +107,33 @@ async def test_package_frames_carry_captions(client, app, tmp_path):
             assert "svs_cloud/captions.py" in zf.namelist()
         else:
             assert not any(shown) and render["report"]["captions"] is None
+
+
+def test_scale_bar_and_fade_overlay(tmp_path):
+    from app.render import captions as cap
+
+    assert cap.scale_length(2.0, 1000) == 50  # 화면 폭 12 % ≈ 60 nm → 가까운 깔끔한 값 50
+    assert cap.scale_length(0.2, 1000) == 500
+    path = tmp_path / "frame_00000.png"
+    Image.new("RGB", (400, 225), (200, 200, 200)).save(path)
+    cap.burn(path, [], {"fade": 1.0, "px_per_nm": None})
+    assert np.asarray(Image.open(path)).max() < 3  # 완전히 검게
+    Image.new("RGB", (400, 225), (0, 0, 0)).save(path)
+    cap.burn(path, [], {"fade": 0.0, "px_per_nm": 2.0})
+    img = np.asarray(Image.open(path).convert("RGB"), np.float64)
+    assert img[150:, 250:].max() > 200 and img[:100, :200].max() == 0  # 오른쪽 아래에만 막대 · 글자
+    assert cap.needs_burn({"overlay": {"px_per_nm": 1.0}}) and not cap.needs_burn({"captions": [], "overlay": {"fade": 0}})
+
+
+def test_overlay_values_from_cuts_and_camera():
+    from app.render import package
+
+    anim = {"cuts": [2.0]}
+    cam = {"position": [0, 0, 100.0], "target": [0, 0, 0], "fov": 90.0}
+    on = {"fade_cuts": True, "fade_seconds": 0.5, "scale_bar": True}
+    near = package._overlay({"time": 2.0, "camera": cam}, anim, on, 200)
+    half = package._overlay({"time": 2.25, "camera": cam}, anim, on, 200)
+    far = package._overlay({"time": 3.0, "camera": cam}, anim, on, 200)
+    assert near["fade"] == 1.0 and half["fade"] == pytest.approx(0.5) and far["fade"] == 0.0
+    assert near["px_per_nm"] == pytest.approx(200 / (2 * 100 * 1.0))  # 화면 높이 = 2·거리·tan(45°) = 200 nm
+    assert package._overlay({"time": 2.0, "camera": cam}, anim, {}, 200) == {"fade": 0.0, "px_per_nm": None}

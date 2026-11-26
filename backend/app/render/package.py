@@ -420,8 +420,13 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         if preview_mark:
             f["captions"].append({"title": "PREVIEW", "subtitle": "denoised, not for publication", "place": "upper_right", "alpha": 0.55})
     look = settings.get("look", "scientific")
-    if look == "cinematic" and any(p["material"]["kind"] == "map" for p in b.pieces):
-        raise DataError("render_look_data_colors")
+    if look in ("cinematic", "studio") and any(p["material"]["kind"] == "map" for p in b.pieces):
+        raise DataError("render_look_data_colors")  # AgX 가 색 지도 색을 바꾸므로(bright 는 Standard 라 괜찮음)
+    effects = dict(anim.get("effects") or {})
+    for f in frames:
+        f["overlay"] = _overlay(f, anim, effects, height)
+        if look == "bright":
+            f["overlay"]["ink"] = "dark"  # 밝은 배경에는 어두운 글자 · 막대
     bounds = _scene_bounds(b.local_bounds, [f["objects"] for f in frames])
     package = {
         "version": 1,
@@ -434,6 +439,9 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "particles": particle_files,
         "frames": frames,
         "bounds": bounds,
+        "effects": effects,
+        "duration": anim["duration"],
+        "cost": settings.get("cost"),  # 최종 GPU 꾸러미: 승인된 비용 작업(번호 · GPU · 시간당 단가)
     }
     (out / "package.json").write_text(json.dumps(package), encoding="utf-8")
     if progress:
@@ -454,15 +462,38 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "warnings": b.warnings,
         "materials": list(b.materials.values()),
         "captions": {"count": len(caption_list), "font": captions.font_report()} if caption_list else None,
-        "look": {"name": look, "decorative": CINEMATIC_DECOR if look == "cinematic" else [],
-                 "view_transform": "AgX" if look == "cinematic" else "Standard"},
+        "look": {"name": look, "decorative": LOOK_DECOR.get(look, []) + _effect_decor(effects),
+                 "view_transform": "AgX" if look in ("cinematic", "studio") else "Standard"},
     }
 
 
 FINAL_HELICOID_RESOLUTION = 160  # 격자 160 칸 ≈ 1.8 nm(한 변 190 nm + 껍질), 4K 가까이서도 계단이 안 보임
 
+def _overlay(frame: dict, anim: dict, effects: dict, height: int) -> dict:
+    """렌더 뒤에 얹을 것: 장면 전환 어둡기(0~1), 축척 막대용 '1 nm 당 픽셀'(초점 거리 = 카메라→목표 거리에서 잼)."""
+    out: dict = {"fade": 0.0, "px_per_nm": None}
+    if effects.get("fade_cuts"):
+        half = float(effects.get("fade_seconds", 0.5))
+        t = frame["time"]
+        for cut in anim.get("cuts", []):
+            gap = abs(t - cut)
+            if gap < half:
+                out["fade"] = max(out["fade"], 1.0 - gap / half)
+    cam = frame.get("camera")
+    if effects.get("scale_bar") and cam:
+        distance = math.dist(cam["position"], cam["target"]) or 1.0
+        out["px_per_nm"] = height / (2 * distance * math.tan(math.radians(cam["fov"]) / 2))
+    return out
+
+
+def _effect_decor(effects: dict) -> list[str]:
+    names = {"fade_cuts": "fade to black at shot changes", "dust": "floating light particles", "light_sweep": "moving key light"}
+    return [label for key, label in names.items() if effects.get(key)]
+
+
 CINEMATIC_DECOR = ["background gradient", "glossy floor", "out-of-focus light dots", "haze (mist pass)", "bloom", "vignette",
                    "depth of field"]
+LOOK_DECOR = {"cinematic": CINEMATIC_DECOR, "studio": ["background gradient", "studio reflections", "vignette"], "bright": ["background gradient"]}
 
 
 def _scene_bounds(local: dict[str, list[np.ndarray]], frames: list[dict]) -> dict | None:

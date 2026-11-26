@@ -1,5 +1,11 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type {
+  CostItem,
+  CostJob,
+  CostService,
+  CostSettings,
+  CostSnapshot,
+  CostSummary,
   FinalStatus,
   Storyboard,
   StoryboardExample,
@@ -145,12 +151,34 @@ function paperForm(file: File, focus: string): FormData {
   return form;
 }
 
+export const costs = {
+  settings: () => request<{ settings: CostSettings; fixed: Record<string, boolean>; builtin_llm_prices: Record<string, { input: number; output: number }>; builtin_source: string }>("/costs/settings"),
+  saveSettings: (patch: Partial<CostSettings>) => sendJson<{ settings: CostSettings }>("/costs/settings", "PUT", patch),
+  summary: () => request<CostSummary>("/costs/summary"),
+  snapshot: () => request<CostSnapshot>("/costs/snapshot"),
+  createJob: (body: { project_id: number | null; kind: string; title: string; items: CostItem[]; idempotency_key: string; minutes?: number | null; extra?: Record<string, unknown> }) =>
+    sendJson<CostJob>("/costs/jobs", "POST", body),
+  job: (id: number) => request<CostJob>(`/costs/jobs/${id}`),
+  approve: (id: number, specHash: string, overBudgetAck: boolean) => sendJson<CostJob>(`/costs/jobs/${id}/approve`, "POST", { spec_hash: specHash, over_budget_ack: overBudgetAck }),
+  reject: (id: number) => sendJson<CostJob>(`/costs/jobs/${id}/reject`, "POST", {}),
+  finish: (id: number, status: "completed" | "failed" | "cancelled") => sendJson<CostJob>(`/costs/jobs/${id}/finish`, "POST", { status }),
+  gpuStopped: (id: number, note: string) => sendJson<CostJob>(`/costs/jobs/${id}/gpu-stopped`, "POST", { note }),
+  entries: (id: number) =>
+    request<{ id: number; service: CostService; amount_usd: number; confirmed: boolean; note: string; attempt: number; gpu_seconds: number; input_tokens: number; output_tokens: number }[]>(`/costs/jobs/${id}/entries`),
+  confirmEntry: (entryId: number, amountUsd: number, note: string) => sendJson<{ id: number }>(`/costs/entries/${entryId}`, "PUT", { amount_usd: amountUsd, note }),
+  approvals: () =>
+    request<{ id: number; job_id: number; decision: string; approval_type: string | null; estimated_total_cost: number; over_budget_amount: number; spent_month_at_decision: number; spent_total_at_decision: number; decided_at: string }[]>("/costs/approvals"),
+};
+
 export const papers = {
   status: () => request<PaperStatus>("/papers/status"),
   estimate: (projectId: number, file: File, focus: string) =>
     request<PaperEstimate>(`/projects/${projectId}/papers/estimate`, { method: "POST", body: paperForm(file, focus) }),
-  extract: (projectId: number, file: File, focus: string) =>
-    request<PaperResult>(`/projects/${projectId}/papers/extract`, { method: "POST", body: paperForm(file, focus) }),
+  extract: (projectId: number, file: File, focus: string, costJobId: number) => {
+    const form = paperForm(file, focus);
+    form.append("cost_job_id", String(costJobId));
+    return request<PaperResult>(`/projects/${projectId}/papers/extract`, { method: "POST", body: form });
+  },
 };
 
 export const storyboard = {

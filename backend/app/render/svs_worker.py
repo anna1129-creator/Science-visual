@@ -171,6 +171,8 @@ def run(package: Path, blender: list[str], out: Path, start: int | None, end: in
     if not script.is_file():
         script = HERE / "blender_script.py"
     pkg = json.loads((package_dir / "package.json").read_text(encoding="utf-8"))
+    if pkg["settings"].get("profile") == "final" and not (pkg.get("cost") or {}).get("job_id"):
+        raise SystemExit("This final package has no approved GPU cost job. Make it again in SVS after approving the cost.")
     total = len(pkg["frames"])
     blender_lib.frame_range(total, start, end)
     monitor = monitor or GpuMonitor()
@@ -198,6 +200,8 @@ def run(package: Path, blender: list[str], out: Path, start: int | None, end: in
     peaks = [a["peak_memory_mb"] for a in report["attempts"] if a["peak_memory_mb"] is not None]
     missing = missing_frames(out, total, start, end)
     report["captions"] = burn_captions(out, pkg["frames"])
+    report["cost"] = pkg.get("cost")
+    report["gpu_seconds"] = round(sum(_seconds(a["started_at"], a["finished_at"]) for a in report["attempts"]), 3)  # Blender 를 돌린 실제 시간
     report.update(
         finished_at=now(),
         device=devices[-1] if devices else None,
@@ -210,9 +214,16 @@ def run(package: Path, blender: list[str], out: Path, start: int | None, end: in
     return report
 
 
+def _seconds(start: str, end: str) -> float:
+    try:
+        return max(0.0, (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds())
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def burn_captions(out: Path, frames: list[dict]) -> dict | None:
     """다 그린 프레임에 자막 얹기. 이미 얹은 번호는 captioned.json 에 적어 두어 다시 돌려도 두 번 얹지 않는다."""
-    wanted = [i for i, f in enumerate(frames) if f.get("captions")]
+    wanted = [i for i, f in enumerate(frames) if captions.needs_burn(f)]
     if not wanted:
         return None
     try:
@@ -226,7 +237,7 @@ def burn_captions(out: Path, frames: list[dict]) -> dict | None:
         if index in done or not blender_lib.frame_done(out, index):
             continue
         for path in out.glob(blender_lib.FRAME_PATTERN.format(index=index) + ".*"):
-            captions.burn(path, frames[index]["captions"])
+            captions.burn(path, frames[index].get("captions") or [], frames[index].get("overlay"))
         done.add(index)
         burned += 1
         marker.write_text(json.dumps(sorted(done)), encoding="utf-8")

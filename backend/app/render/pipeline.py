@@ -157,7 +157,7 @@ def step_encode(state: dict) -> None:
     package_json = state["dir"] / "package" / "package.json"
     if package_json.is_file():
         planned = json.loads(package_json.read_text(encoding="utf-8"))["frames"]
-        if any(f.get("captions") for f in planned):
+        if any(captions.needs_burn(f) for f in planned):
             state["report"]["captions_burned"] = captions.burn_frames(frames_dir, planned)
     frames = sorted(frames_dir.glob("frame_*.*"))
     outputs = []

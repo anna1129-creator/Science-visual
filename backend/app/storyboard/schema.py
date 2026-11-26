@@ -57,7 +57,14 @@ class Shot(Strict):
     quote: str = Field("", max_length=600)
 
 
+Style = Literal["structure", "scientific", "cinematic"]
+
+
 class Storyboard(Strict):
+    """style: 영상 방향 — structure(분자 · 나노구조 3D: 스튜디오 빛 · 한 바퀴 돌기 · 축척 막대),
+    scientific(과학 시각화: 밝은 배경 · 장면마다 고정 시점 · 축척 막대), cinematic(시네마틱: 크레인 · 궤도 카메라 · 빛 움직임 · 입자 · 전환)."""
+
+    style: Style = "cinematic"
     title: str = Field(min_length=1, max_length=160)
     reference: str = Field("", max_length=300)
     subject: Subject

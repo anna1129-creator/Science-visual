@@ -20,7 +20,7 @@ def test_empty_scene_defaults():
     scene = empty_scene()
     assert scene["version"] == 1
     assert scene["objects"] == []
-    assert scene["view"] == {"grid": True, "axes": True, "up_axis": "y", "background": "#0d1117"}
+    assert scene["view"] == {"grid": True, "axes": True, "up_axis": "y", "background": "#0d1117", "look": None}
     assert scene["section"]["enabled"] is False
 
 

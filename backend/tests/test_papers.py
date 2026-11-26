@@ -92,6 +92,17 @@ async def _approve(client, project_id: int) -> None:
     assert res.status_code == 200, res.text
 
 
+async def _cost_approve(client, project_id: int, files: dict) -> int:
+    """요금 확인(비용 작업 생성) → 승인. 승인된 비용 작업 번호."""
+    est = await client.post(f"/projects/{project_id}/papers/estimate", files=files)
+    assert est.status_code == 200, est.text
+    job = est.json()["cost_job"]
+    assert job["job_status"] == "estimated" and job["items"][0]["price_source"].startswith("Anthropic")
+    ok = await client.post(f"/costs/jobs/{job['id']}/approve", json={"spec_hash": job["spec_hash"]})
+    assert ok.status_code == 200, ok.text
+    return job["id"]
+
+
 @pytest.mark.asyncio
 async def test_status_without_key(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -123,15 +134,24 @@ async def test_extract_needs_confirmation_then_verifies_quotes_and_logs(client, 
     assert fake.messages.calls == []  # 확인 전에는 아무것도 보내지 않음
 
     await _approve(client, project["id"])
-    res = await client.post(f"/projects/{project['id']}/papers/extract", files=files)
+    no_cost = await client.post(f"/projects/{project['id']}/papers/extract", files=files)
+    assert no_cost.status_code == 402 and no_cost.json()["detail"]["code"] == "cost_not_approved"  # 비용 승인 없이는 안 보냄
+    assert fake.messages.calls == []
+    job_id = await _cost_approve(client, project["id"], files)
+    res = await client.post(f"/projects/{project['id']}/papers/extract", files=files, data={"cost_job_id": str(job_id)})
     assert res.status_code == 200, res.text
     body = res.json()
+    assert body["cost_job"]["job_status"] == "completed"
+    assert body["cost_job"]["actual_total_cost"] == pytest.approx(12000 / 1e6 * 4 + 3000 / 1e6 * 20, abs=1e-4)
+    assert body["cost_job"]["actual_input_tokens"] == 12000 and body["cost_job"]["actual_output_tokens"] == 3000
+    again = await client.post(f"/projects/{project['id']}/papers/extract", files=files, data={"cost_job_id": str(job_id)})
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "cost_job_already_used"  # 같은 승인으로 두 번 = 중복 과금 막기
     verified = {v["field"]: (v["verified"], v["verified_page"]) for v in body["values"]}
     assert verified == {"edge": (True, 1), "shell_thickness": (True, 2), "gap_depth": (False, None)}  # 지어낸 인용은 확인 안 됨
     assert body["steps"][0]["verified"] is True
     assert body["usage"]["cost_usd"] == pytest.approx(12000 / 1e6 * 4 + 3000 / 1e6 * 20)
     call = fake.messages.calls[-1]
-    assert call["model"] == "claude-opus-5-5" and call["fallbacks"] == "default"
+    assert call["model"] == "claude-opus-5-5" and "fallbacks" not in call  # 다른 단가 모델로 넘어가지 않게
     assert call["messages"][0]["content"][0]["type"] == "document"
     assert call["output_config"]["format"]["type"] == "json_schema"
     log = (app.state.settings.storage_dir / "ai_requests.jsonl").read_text(encoding="utf-8").strip().splitlines()
@@ -146,8 +166,11 @@ async def test_refusal_is_reported(client, app):
     project = await make_project(client, "Paper refusal")
     await _approve(client, project["id"])
     files = {"file": ("p.pdf", make_pdf([PAGE1]), "application/pdf")}
-    res = await client.post(f"/projects/{project['id']}/papers/extract", files=files)
+    job_id = await _cost_approve(client, project["id"], files)
+    res = await client.post(f"/projects/{project['id']}/papers/extract", files=files, data={"cost_job_id": str(job_id)})
     assert res.status_code == 422 and res.json()["detail"]["code"] == "paper_ai_refused"
+    job = (await client.get(f"/costs/jobs/{job_id}")).json()
+    assert job["job_status"] == "failed" and job["actual_total_cost"] > 0  # 거절돼도 쓴 토큰은 누적에 남김
 
 
 @pytest.mark.asyncio

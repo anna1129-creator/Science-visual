@@ -16,6 +16,29 @@ NAME="blender-${VERSION}-linux-x64"
 BASE="https://download.blender.org/release/Blender4.5"
 WORK="$(pwd)/svs_work"
 mkdir -p "$WORK"
+# GPU 자동 종료(SVS 비용 설정 'GPU 자동 종료'와 같은 기본값): 끝나거나 실패하면 SVS_IDLE_MINUTES 분 뒤 서버를 끈다.
+# 그 사이에 svs_frames.zip 을 받으세요. 끄지 않으려면 SVS_AUTO_SHUTDOWN=0 bash gpu_server.sh ...
+SVS_AUTO_SHUTDOWN="${SVS_AUTO_SHUTDOWN:-1}"
+SVS_IDLE_MINUTES="${SVS_IDLE_MINUTES:-20}"
+schedule_shutdown() {
+  [ "$SVS_AUTO_SHUTDOWN" = "1" ] || { echo "자동 종료 꺼짐: 다 쓰면 GPU 서버를 직접 끄세요(요금이 계속 나감)"; return; }
+  local when; when="$(date -u -d "+${SVS_IDLE_MINUTES} minutes" +%FT%TZ 2>/dev/null || echo "+${SVS_IDLE_MINUTES}m")"
+  if command -v runpodctl >/dev/null 2>&1 && [ -n "${RUNPOD_POD_ID:-}" ]; then
+    nohup bash -c "sleep $((SVS_IDLE_MINUTES * 60)); runpodctl stop pod $RUNPOD_POD_ID" >/dev/null 2>&1 &
+    echo "RunPod pod ${RUNPOD_POD_ID} 를 ${when} 에 멈춤(runpodctl stop pod)" | tee "$WORK/shutdown.txt"
+  elif [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; then
+    local run=""; [ "$(id -u)" -eq 0 ] || run="sudo"
+    if $run shutdown -h "+${SVS_IDLE_MINUTES}" >/dev/null 2>&1; then
+      echo "서버를 ${when} 에 끔(shutdown -h)" | tee "$WORK/shutdown.txt"
+    else
+      echo "자동 종료를 예약하지 못했어요: 공급자 화면에서 직접 끄세요" | tee "$WORK/shutdown.txt"
+    fi
+  else
+    echo "권한이 없어 자동 종료를 못 했어요: 공급자 화면에서 직접 끄세요" | tee "$WORK/shutdown.txt"
+  fi
+  echo "끈 것을 확인한 뒤 SVS 비용 화면에서 [GPU 끔 확인]을 눌러 주세요."
+}
+trap schedule_shutdown EXIT
 
 echo "== GPU"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv || echo "nvidia-smi not found (CPU only?)"
@@ -24,6 +47,7 @@ if [ ! -x "$WORK/$NAME/blender" ]; then
   echo "== Blender $VERSION (SHA-256 확인)"
   if command -v apt-get >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then SUDO=""; elif sudo -n true 2>/dev/null; then SUDO="sudo"; else SUDO=""; fi
+    export SUDO
     ${SUDO} apt-get update -qq || true
     ${SUDO} apt-get install -y -qq xz-utils unzip zip libxi6 libxrender1 libxkbcommon0 libsm6 libgl1 >/dev/null || true
   fi

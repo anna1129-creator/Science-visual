@@ -10,6 +10,7 @@ export const ko: Messages = {
   "nav.dashboard": "대시보드",
   "nav.projects": "프로젝트 라이브러리",
   "nav.paper": "논문 → 영상",
+  "nav.costs": "비용",
   "nav.simulation": "과학 시뮬레이션 랩",
   "nav.dataviz": "데이터 시각화 스튜디오",
   "nav.molecular": "분자 시각화 스튜디오",

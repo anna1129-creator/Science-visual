@@ -30,10 +30,11 @@ class RenderSettings(Strict):
     engine: Literal["cycles", "eevee"] = "cycles"
     device: Literal["auto", "cpu", "cuda", "optix"] = "auto"
     target: Literal["local", "cloud_package"] = "local"
-    look: Literal["scientific", "cinematic"] = "scientific"
+    look: Literal["scientific", "studio", "bright", "cinematic"] = "scientific"
     captions: bool = True
     profile: Literal["custom", "preview", "final"] = "custom"
     start: float = Field(0.0, ge=0, le=3600)
+    cost_job_id: int | None = None  # 최종(GPU) 꾸러미: 승인된 GPU 비용 작업
 
     @model_validator(mode="after")
     def _check(self):

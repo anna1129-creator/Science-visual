@@ -10,6 +10,7 @@ export const zh: Messages = {
   "nav.dashboard": "仪表板",
   "nav.projects": "项目库",
   "nav.paper": "论文 → 视频",
+  "nav.costs": "费用",
   "nav.simulation": "科学模拟实验室",
   "nav.dataviz": "数据可视化工作室",
   "nav.molecular": "分子可视化工作室",

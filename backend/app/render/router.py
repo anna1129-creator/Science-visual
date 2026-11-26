@@ -15,6 +15,7 @@ from app.errors import api_error
 from app.jobs.runner import JobRunner
 from app.projects.models import Project
 from app.projects.scene import Scene
+from app.costs import service as costs
 from app.publication import rules as publication_rules
 from app.render import blender_lib, pipeline
 from app.render.models import Render
@@ -108,6 +109,16 @@ async def start_render(
             publication_rules.require(publication, feature)
         except publication_rules.NotConfirmed as exc:
             raise api_error(409, "publication_not_confirmed", feature=feature, level=exc.state["level"], state=exc.state["state"])
+    cost = None
+    if options["target"] == "cloud_package" and options["profile"] == "final":
+        try:
+            job = await costs.require_approved(session, options.get("cost_job_id"), project_id=project.id, kind="gpu_render")
+        except costs.CostError as exc:
+            raise api_error(exc.http, exc.code, **exc.params) from exc
+        item = next(i for i in job.spec["items"] if i["service"] in costs.GPU_SERVICES)
+        cost = {"job_id": job.id, "gpu_type": item["gpu_type"], "usd_per_hour": item["usd_per_hour"], "service": item["service"],
+                "approved_total": job.approved_total_cost}
+    options["cost"] = cost
     plan = await build_plan(session, storage, project)
     render = Render(project_id=project.id, settings=options, scene_revision=project.scene_revision, outputs=[])
     session.add(render)

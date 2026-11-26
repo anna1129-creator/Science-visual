@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 from pathlib import Path
@@ -63,9 +64,19 @@ def _font(weight: str, size: int):
     return ImageFont.truetype(path, size)
 
 
-def burn(path: Path, items: list[dict]) -> None:
-    """그림 한 장에 자막 얹기(제자리). 투명 배경 그림은 투명도를 지킨다."""
-    if not items:
+NICE_NM = (1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000)
+
+
+def scale_length(px_per_nm: float, width: int) -> int:
+    """축척 막대 길이(nm): 화면 폭의 8~18 % 에 들어가는 깔끔한 값."""
+    target = width * 0.12 / px_per_nm
+    return min(NICE_NM, key=lambda n: abs(math.log(n / target)))
+
+
+def burn(path: Path, items: list[dict], overlay: dict | None = None) -> None:
+    """그림 한 장에 자막 · 축척 막대 · 장면 전환 어둡기 얹기(제자리). 투명 배경 그림은 투명도를 지킨다."""
+    overlay = overlay or {}
+    if not items and not overlay.get("px_per_nm") and not overlay.get("fade"):
         return
     from PIL import Image, ImageDraw
 
@@ -82,9 +93,11 @@ def burn(path: Path, items: list[dict]) -> None:
     layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     stack = {"lower_left": 0, "lower_center": 0, "upper_left": 0, "upper_right": 0}
-    for item in items:
+    dark = overlay.get("ink") == "dark"
+    title_rgb, sub_rgb, shadow_rgb = ((22, 26, 33), (62, 72, 88), (255, 255, 255)) if dark else ((255, 255, 255), (196, 214, 240), (0, 0, 0))
+    for item in items or []:
         a = item["alpha"]
-        lines = [(item["title"], title_font, (255, 255, 255)), *([(item["subtitle"], sub_font, (196, 214, 240))] if item["subtitle"] else [])]
+        lines = [(item["title"], title_font, title_rgb), *([(item["subtitle"], sub_font, sub_rgb)] if item["subtitle"] else [])]
         sizes = [draw.textbbox((0, 0), text, font=font) for text, font, _ in lines]
         block_h = sum(b[3] - b[1] for b in sizes) + gap * (len(lines) - 1)
         place = item["place"]
@@ -101,10 +114,23 @@ def burn(path: Path, items: list[dict]) -> None:
             tw = box[2] - box[0]
             x = (w - tw) / 2 if place == "lower_center" else (w - margin_x - tw) if place == "upper_right" else margin_x
             shadow = max(1, round(2 * unit))
-            draw.text((x + shadow, y + shadow - box[1]), text, font=font, fill=(0, 0, 0, round(150 * a)))
+            draw.text((x + shadow, y + shadow - box[1]), text, font=font, fill=(*shadow_rgb, round(150 * a)))
             draw.text((x, y - box[1]), text, font=font, fill=(*color, round(255 * a)))
             y += box[3] - box[1] + gap
+    if overlay.get("px_per_nm"):
+        nm = scale_length(overlay["px_per_nm"], w)
+        bar = nm * overlay["px_per_nm"]
+        x1, y1 = w - margin_x, h - margin_y
+        thick = max(2, round(6 * unit))
+        ink = (22, 26, 33, 235) if dark else (255, 255, 255, 235)
+        draw.rectangle([x1 - bar, y1 - thick, x1, y1], fill=ink)
+        label = f"{nm} nm"
+        box = draw.textbbox((0, 0), label, font=sub_font)
+        draw.text((x1 - bar / 2 - (box[2] - box[0]) / 2, y1 - thick - gap - (box[3] - box[1]) - box[1]), label, font=sub_font, fill=ink)
     out = Image.alpha_composite(base, layer)
+    if overlay.get("fade"):
+        black = Image.new("RGBA", base.size, (0, 0, 0, round(255 * min(1.0, overlay["fade"]))))
+        out = Image.alpha_composite(out, black)
     if mode != "RGBA":
         out = out.convert(mode if mode in ("RGB", "L") else "RGB")
     out.save(path)
@@ -115,12 +141,19 @@ def burn_frames(frames_dir: Path, frames: list[dict], pattern: str = "frame_{ind
     count = 0
     for index, frame in enumerate(frames):
         items = frame.get("captions") or []
-        if not items:
+        overlay = frame.get("overlay") or {}
+        if not needs_burn(frame):
             continue
         for path in frames_dir.glob(pattern.format(index=index) + ".*"):
-            burn(path, items)
+            burn(path, items, overlay)
             count += 1
     return count
+
+
+def needs_burn(frame: dict) -> bool:
+    """자막 · 축척 막대 · 어둡기 중 하나라도 있으면 얹는다."""
+    overlay = frame.get("overlay") or {}
+    return bool(frame.get("captions") or overlay.get("px_per_nm") or overlay.get("fade"))
 
 
 def font_report() -> dict:

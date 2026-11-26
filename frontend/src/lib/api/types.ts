@@ -247,11 +247,26 @@ export interface Graph {
 
 export type Axis = "x" | "y" | "z";
 
+export type Look = "scientific" | "studio" | "bright" | "cinematic";
+
 export interface SceneView {
   grid: boolean;
   axes: boolean;
   up_axis: "y" | "z";
   background: string;
+  /** 렌더 창이 처음 고를 연출 틀(영상 방향). */
+  look?: Look | null;
+}
+
+/** 영상 효과(보기용). 서버 app/projects/scene.py Effects 와 같다. */
+export interface Effects {
+  scale_bar: boolean;
+  fade_cuts: boolean;
+  fade_seconds: number;
+  dust: boolean;
+  dust_count: number;
+  light_sweep: boolean;
+  sweep_degrees: number;
 }
 
 export interface Section {
@@ -341,6 +356,7 @@ export interface PaperEstimate {
   input_tokens: number;
   max_output_tokens: number;
   max_cost_usd: number | null;
+  cost_job: CostJob;
 }
 
 export interface PaperValue {
@@ -376,6 +392,7 @@ export interface PaperResult {
   storyboard: Storyboard | null;
   storyboard_error: string | null;
   storyboard_quotes: { name: string; basis: string; verified: boolean; verified_page: number | null }[];
+  cost_job?: CostJob;
 }
 
 /** 최종 영상(GPU 결과 모음) 상태. missing 은 빠진 프레임 번호 구간 [처음, 끝]. */
@@ -387,6 +404,127 @@ export interface FinalStatus {
   expected: number | null;
   missing: [number, number][];
   video: { size: number } | null;
+}
+
+/** 비용(USD). 서버 app/costs 와 같다. */
+export type CostService = "blender_gpu" | "cloud_gpu_instance" | "llm_api" | "video_api" | "image_api" | "upscale" | "storage_transfer" | "other";
+
+export interface CostReason {
+  code: "job_limit" | "monthly_limit" | "llm_budget" | "gpu_budget";
+  limit: number;
+  over: number;
+}
+
+export interface CostChecks {
+  spent_total: number;
+  spent_month: number;
+  reserved: number;
+  job_limit: number;
+  monthly_limit: number;
+  month_after: number;
+  total_after: number;
+  month_remaining: number;
+  reasons: CostReason[];
+  over_budget_amount: number;
+}
+
+export interface CostItem {
+  service: CostService;
+  provider?: string;
+  model?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  output_is_upper_bound?: boolean;
+  gpu_type?: string;
+  hours?: number;
+  startup_minutes?: number;
+  amount_usd?: number;
+  unit_input?: number;
+  unit_output?: number;
+  usd_per_hour?: number;
+  price_source?: string;
+  margin?: number;
+  usd?: number;
+}
+
+export interface CostJob {
+  id: number;
+  project_id: number | null;
+  kind: string;
+  title: string;
+  job_status: "estimated" | "approved" | "running" | "completed" | "failed" | "cancelled" | "rejected";
+  approval_status: string;
+  approval_type: "normal" | "over_budget" | null;
+  approved_at: string | null;
+  created_at: string;
+  completed_at: string | null;
+  spec_hash: string;
+  items: CostItem[];
+  estimated: Partial<Record<CostService, number>>;
+  estimated_total_cost: number;
+  approved_total_cost: number | null;
+  actual: Partial<Record<CostService, number>>;
+  actual_total_cost: number;
+  difference: number | null;
+  over_budget_amount: number;
+  over_budget_reasons: CostReason[];
+  gpu_type: string | null;
+  gpu_runtime_seconds: number;
+  llm_model: string | null;
+  api_provider: string | null;
+  estimated_input_tokens: number;
+  estimated_output_tokens: number;
+  actual_input_tokens: number;
+  actual_output_tokens: number;
+  estimated_minutes: number | null;
+  gpu_stopped_at: string | null;
+  gpu_stop_note: string | null;
+  checks: CostChecks | null;
+}
+
+export interface GpuRate {
+  name: string;
+  usd_per_hour: number;
+  seconds_per_frame?: number | null;
+  source?: string;
+}
+
+export interface CostSettings {
+  job_limit_usd: number;
+  monthly_limit_usd: number;
+  llm_monthly_budget_usd: number | null;
+  gpu_monthly_budget_usd: number | null;
+  gpu_auto_shutdown: boolean;
+  timezone: string;
+  estimate_margin: number;
+  gpu_rates: GpuRate[];
+  llm_prices: Record<string, { input: number; output: number; source?: string; checked?: string }>;
+}
+
+export interface CostSummary {
+  total: number;
+  month: number;
+  reserved: number;
+  monthly_limit: number;
+  job_limit: number;
+  month_remaining: number;
+  gpu_hours: number;
+  llm_total: number;
+  gpu_total: number;
+  ai_api_total: number;
+  unconfirmed: number;
+  by_service: Record<CostService, number>;
+  by_service_month: Record<CostService, number>;
+  timezone: string;
+  recent: CostJob[];
+}
+
+export interface CostSnapshot {
+  total: number;
+  month: number;
+  reserved: number;
+  monthly_limit: number;
+  job_limit: number;
 }
 
 export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness" | "note";
@@ -405,7 +543,10 @@ export interface Shot {
   quote: string;
 }
 
+export type VideoStyle = "structure" | "scientific" | "cinematic";
+
 export interface Storyboard {
+  style: VideoStyle;
   title: string;
   reference: string;
   subject: {
@@ -443,6 +584,8 @@ export interface Animation {
   data_time: DataTime;
   particles: ParticleSetting[];
   captions?: Caption[];
+  effects?: Effects;
+  cuts?: number[];
 }
 
 export interface Scene {
@@ -553,10 +696,11 @@ export interface RenderSettings {
   engine: "cycles" | "eevee";
   device: "auto" | "cpu" | "cuda" | "optix";
   target: "local" | "cloud_package";
-  look: "scientific" | "cinematic";
+  look: Look;
   captions: boolean;
   profile: "custom" | "preview" | "final";
   start: number;
+  cost_job_id?: number | null;
 }
 
 export interface RenderOutput {

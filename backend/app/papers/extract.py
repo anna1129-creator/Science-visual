@@ -26,7 +26,12 @@ BASES = ("stated_in_text", "measured_from_figure", "not_reported")
 # 1M 토큰당 달러(입력, 출력) — claude-api 문서 2026-11-03 표. 모르는 모델은 요금을 계산하지 않는다.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-fable-5-2": (8.0, 40.0)}
 MAX_OUTPUT_TOKENS = 16000
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+def _usage(response) -> dict:
+    usage = getattr(response, "usage", None)
+    return {"input_tokens": int(getattr(usage, "input_tokens", 0) or 0), "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+            "model": getattr(response, "model", None)}
 
 SYSTEM = """You extract structural values from a materials-science paper for a 3D model of the particle it describes.
 Rules:
@@ -174,17 +179,16 @@ class Refused(Exception):
 
 async def extract(client, model: str, pdf: bytes, focus: str) -> dict:
     """Claude 에 보내고 결과를 돌려준다. 인용마다 verified(원문에 있음) · verified_page 를 붙인다."""
-    response = await client.beta.messages.create(
+    # 거절 시 다른 모델로 넘기는 fallback 은 쓰지 않는다: 단가가 다른 모델이 돌면 승인한 비용 범위를 넘을 수 있다(비용 통제 규칙)
+    response = await client.messages.create(
         model=model,
         max_tokens=MAX_OUTPUT_TOKENS,
         system=SYSTEM,
         messages=request_messages(pdf, focus),
         output_config={"effort": "high", "format": {"type": "json_schema", "schema": SCHEMA}},
-        betas=[FALLBACK_BETA],
-        fallbacks="default",
     )
     if response.stop_reason == "refusal":
-        raise Refused(getattr(response.stop_details, "category", None) if response.stop_details else None)
+        raise Refused(getattr(response.stop_details, "category", None) if response.stop_details else None, _usage(response))
     text = next((b.text for b in response.content if b.type == "text"), "")
     result = json.loads(text)
     pages = quotes.page_texts(pdf)

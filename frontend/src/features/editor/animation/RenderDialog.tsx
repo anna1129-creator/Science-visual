@@ -1,16 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Field, Notice, Select, TextInput, Toggle } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
-import { renders } from "@/lib/api/endpoints";
-import type { GpuReport, RenderSettings } from "@/lib/api/types";
+import { costs, renders } from "@/lib/api/endpoints";
+import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
+import type { CostJob, GpuRate, GpuReport, RenderSettings } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
 import { ApprovalDialog } from "../publication/ApprovalDialog";
 import { usePublicationCheck, withApproval } from "../publication/publication";
 import { useEditor } from "../state/store";
 import { frameCount } from "./evaluate";
+
+/** 짧은 해시(멱등 키용, 보안용 아님). */
+function hashText(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16);
+}
 
 const SIZES: Record<Exclude<RenderSettings["resolution"], "custom">, [number, number]> = { "1080p": [1920, 1080], "2k": [2560, 1440], "4k": [3840, 2160] };
 
@@ -19,6 +27,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
   const { t, tCode, tError } = useI18n();
   const anim = useEditor((s) => s.scene.animation);
   const publication = useEditor((s) => s.scene.publication);
+  const sceneLook = useEditor((s) => s.scene.view.look);
   const edit = useEditor((s) => s.edit);
   const { check: policy } = usePublicationCheck(publication);
   const processing = policy?.features.find((f) => f.feature === "ai_processing") ?? null;
@@ -42,7 +51,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
     engine: "cycles",
     device: "auto",
     target: "local",
-    look: "scientific",
+    look: sceneLook ?? "scientific",
     captions: true,
     profile: "custom",
     start: 0,
@@ -72,9 +81,42 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
   const set = (patch: Partial<RenderSettings>) => setSettings((s) => ({ ...s, ...patch }));
   const [w, h] = settings.resolution === "custom" ? [settings.width, settings.height] : SIZES[settings.resolution];
   const frames = settings.still ? 1 : frameCount(anim);
+  const [rates, setRates] = useState<GpuRate[] | null>(null);
+  const [gpuName, setGpuName] = useState<string>("");
+  const [costJob, setCostJob] = useState<CostJob | null>(null);
+  useEffect(() => {
+    costs.settings().then((c) => {
+      setRates(c.settings.gpu_rates);
+      setGpuName((n) => n || c.settings.gpu_rates[0]?.name || "");
+    }, () => setRates([]));
+  }, []);
+  const isFinal = settings.profile === "final" && settings.target === "cloud_package";
+  const rate = rates?.find((r) => r.name === gpuName) ?? null;
+  const gpuFrames = settings.still ? 1 : Math.max(1, Math.round((settings.duration ?? Math.max(0, anim.duration - (settings.start ?? 0))) * (settings.fps ?? anim.fps)));
+  const gpuHours = rate?.seconds_per_frame ? (gpuFrames * rate.seconds_per_frame) / 3600 : null;
+
+  /** 최종(GPU) 꾸러미: GPU 비용 작업을 만들고 승인 창을 띄운다. 승인돼야 꾸러미를 만든다. */
+  const askGpuCost = async () => {
+    if (!rate || gpuHours === null) return;
+    const key = `gpu:${projectId}:${hashText(JSON.stringify({ ...settings, cost_job_id: null, gpu: rate.name, rev: useEditor.getState().revision }))}`;
+    setCostJob(await costs.createJob({
+      project_id: projectId, kind: "gpu_render", title: `GPU 4K render · ${gpuFrames} frames · ${rate.name}`,
+      items: [{ service: "cloud_gpu_instance", gpu_type: rate.name, hours: gpuHours, startup_minutes: 10 }],
+      idempotency_key: key, minutes: gpuHours * 60 + 10,
+    }));
+  };
   const oddForMp4 = settings.output === "mp4" && (w % 2 !== 0 || h % 2 !== 0);
 
-  const start = async () => {
+  const start = async (costJobId?: number) => {
+    if (isFinal && costJobId === undefined) {
+      setError(null);
+      try {
+        await askGpuCost();
+      } catch (e) {
+        setError(e);
+      }
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -82,7 +124,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         setError(useEditor.getState().saveError);
         return;
       }
-      const job = await renders.start(projectId, settings);
+      const job = await renders.start(projectId, { ...settings, cost_job_id: costJobId ?? null });
       setStarted(job.render.id);
     } catch (e) {
       setError(e);
@@ -128,6 +170,8 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
           <Field label={t("render.look")}>
             <Select value={settings.look} onChange={(e) => set({ look: e.target.value as RenderSettings["look"] })}>
               <option value="scientific">{t("render.lookScientific")}</option>
+              <option value="studio">{t("render.lookStudio")}</option>
+              <option value="bright">{t("render.lookBright")}</option>
               <option value="cinematic">{t("render.lookCinematic")}</option>
             </Select>
           </Field>
@@ -241,6 +285,38 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
               onChange={(e) => set({ start: Math.max(0, Number(e.target.value) || 0) })} />
           </Field>
         )}
+        {isFinal ? (
+          <div className="flex flex-col gap-1 rounded border border-line p-2">
+            {rates && rates.length ? (
+              <Field label={t("cost.gpuPick")}>
+                <Select value={gpuName} onChange={(e) => setGpuName(e.target.value)}>
+                  {rates.map((r) => (
+                    <option key={r.name} value={r.name}>{r.name} · ${r.usd_per_hour}/h</option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            {gpuHours !== null && rate ? (
+              <p className="text-[11px] text-muted">{t("cost.gpuEstimate", { frames: gpuFrames, spf: rate.seconds_per_frame ?? "?", hours: gpuHours.toFixed(2) })}</p>
+            ) : (
+              <Notice tone="warning">
+                {t("cost.needGpuRate")}{" "}
+                <Link className="text-accent underline" href="/costs">{t("cost.openPage")}</Link>
+              </Notice>
+            )}
+          </div>
+        ) : null}
+        {costJob ? (
+          <CostApprovalDialog
+            job={costJob}
+            onClose={() => setCostJob(null)}
+            onReduce={() => set({ resolution: "1080p", samples: 512 })}
+            onApproved={(approved) => {
+              setCostJob(null);
+              void start(approved.id);
+            }}
+          />
+        ) : null}
         {settings.profile !== "custom" ? <Notice tone="info">{t(settings.profile === "preview" ? "render.profilePreviewNote" : "render.profileFinalNote")}</Notice> : null}
         <Toggle label={t("render.transparent")} checked={settings.transparent} disabled={settings.output === "mp4"} onChange={(transparent) => set({ transparent })} />
         <p className="text-[11px] text-muted">
@@ -250,6 +326,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         </p>
         <p className="text-[11px] text-muted">{t("render.colorNote")}</p>
         {settings.look === "cinematic" ? <Notice tone="info">{t("render.lookNote")}</Notice> : null}
+        {settings.look === "studio" || settings.look === "bright" ? <Notice tone="info">{t(settings.look === "studio" ? "render.lookStudioNote" : "render.lookBrightNote")}</Notice> : null}
         {settings.engine === "eevee" ? <Notice tone="info">{t("render.eeveeNote")}</Notice> : null}
         {settings.engine === "cycles" && (settings.device === "cuda" || settings.device === "optix") ? (
           <p className="text-[11px] text-muted">{t("render.deviceNote")}</p>
@@ -269,7 +346,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         ) : null}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>{t("common.close")}</Button>
-          <Button variant="primary" disabled={busy || oddForMp4 || Boolean(started)} onClick={() => void start()}>
+          <Button variant="primary" disabled={busy || oddForMp4 || Boolean(started) || (isFinal && gpuHours === null)} onClick={() => void start()}>
             {settings.target === "cloud_package" ? t("render.makePackage") : t("render.start")}
           </Button>
         </div>

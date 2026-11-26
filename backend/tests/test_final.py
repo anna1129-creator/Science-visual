@@ -49,7 +49,7 @@ async def test_import_segments_and_encode(client, app):
 
     seg = await client.post(f"/projects/{project_id}/final/import", data={"render_id": str(part)},
                             files={"file": ("svs_frames.zip", frames_zip(4, color=(200, 0, 0)), "application/zip")})
-    assert seg.json() == {"imported": 4, "first": 16, "last": 19}  # 부분 렌더는 제자리만 바꿈
+    assert {k: seg.json()[k] for k in ("imported", "first", "last")} == {"imported": 4, "first": 16, "last": 19}  # 부분 렌더는 제자리만 바꿈
     await client.post(f"/projects/{project_id}/final/import", data={"render_id": str(full)},
                       files={"file": ("rest.zip", frames_zip(36), "application/zip")})
     # 마지막에 전체를 다시 넣으면 16~19 도 다시 전체 것으로

@@ -10,6 +10,7 @@ export const ja: Messages = {
   "nav.dashboard": "ダッシュボード",
   "nav.projects": "プロジェクトライブラリ",
   "nav.paper": "論文 → 動画",
+  "nav.costs": "費用",
   "nav.simulation": "科学シミュレーションラボ",
   "nav.dataviz": "データ可視化スタジオ",
   "nav.molecular": "分子可視化スタジオ",

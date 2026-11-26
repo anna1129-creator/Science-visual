@@ -183,12 +183,13 @@ class Section(Strict):
 
 
 class View(Strict):
-    """화면 설정."""
+    """화면 설정. look 은 렌더 창이 처음 고를 연출 틀(영상 방향에서 정함, 렌더 때 바꿀 수 있음)."""
 
     grid: bool = True
     axes: bool = True
     up_axis: Literal["y", "z"] = "y"
     background: Color = "#0d1117"
+    look: Literal["scientific", "studio", "bright", "cinematic"] | None = None
 
 
 class Camera(Strict):
@@ -318,6 +319,22 @@ class Caption(Strict):
 MAX_CAPTIONS = 200
 
 
+class Effects(Strict):
+    """영상 효과(보기용, 렌더 뒤 · 연출에만 쓰고 모양 값은 바꾸지 않는다).
+
+    scale_bar: 초점 거리에서 잰 축척 막대(오른쪽 아래). fade_cuts: cuts 시각마다 검게 바뀌었다 돌아옴(장면 전환).
+    dust: 떠다니는 빛 알갱이(시네마틱). light_sweep: 주광이 영상 동안 sweep_degrees 만큼 천천히 돎.
+    """
+
+    scale_bar: bool = False
+    fade_cuts: bool = False
+    fade_seconds: float = Field(0.5, gt=0, le=3)
+    dust: bool = False
+    dust_count: int = Field(120, ge=0, le=600)
+    light_sweep: bool = False
+    sweep_degrees: float = Field(40.0, ge=0, le=180)
+
+
 class Animation(Strict):
     """타임라인. 보간은 보기 설정(카메라 · 물체 · 색 범위)에만 쓰고 데이터 시각에는 쓰지 않는다."""
 
@@ -329,6 +346,8 @@ class Animation(Strict):
     data_time: DataTime = DataTime()
     particles: list[Particles] = Field(default_factory=list, max_length=50)
     captions: list[Caption] = Field(default_factory=list, max_length=MAX_CAPTIONS)
+    effects: Effects = Effects()
+    cuts: list[Seconds] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="after")
     def _within(self):

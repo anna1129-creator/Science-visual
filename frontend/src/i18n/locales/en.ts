@@ -9,6 +9,7 @@ export const en = {
   "nav.dashboard": "Dashboard",
   "nav.projects": "Project Library",
   "nav.paper": "Paper → video",
+  "nav.costs": "Costs",
   "nav.simulation": "Scientific Simulation Lab",
   "nav.dataviz": "Data Visualization Studio",
   "nav.molecular": "Molecular Visualization Studio",

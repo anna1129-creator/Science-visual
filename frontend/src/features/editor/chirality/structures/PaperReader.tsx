@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/lib/api/client";
 import { papers } from "@/lib/api/endpoints";
 import type { ChiralSource, ChiralStructure, PaperEstimate, PaperResult, PaperStatus, PaperValue } from "@/lib/api/types";
+import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { ApprovalDialog } from "../../publication/ApprovalDialog";
 import { usePublicationCheck, withApproval } from "../../publication/publication";
 import { saveScene } from "../../state/useAutosave";
@@ -32,6 +33,7 @@ export function PaperReader({ structure, onApply }: { structure: ChiralStructure
   const [result, setResult] = useState<PaperResult | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [asking, setAsking] = useState(false);
+  const [costAsk, setCostAsk] = useState(false);
 
   useEffect(() => {
     papers.status().then(setStatus, () => setStatus(null));
@@ -53,17 +55,22 @@ export function PaperReader({ structure, onApply }: { structure: ChiralStructure
     }
   };
 
-  const send = async () => {
-    if (!file) return;
+  const send = async (approvedJobId?: number) => {
+    if (!file || !estimate) return;
     if (feature && feature.state !== "confirmed") {
       setAsking(true);
+      return;
+    }
+    const job = approvedJobId ?? (estimate.cost_job.job_status === "approved" ? estimate.cost_job.id : null);
+    if (job === null) {
+      setCostAsk(true); // 비용 승인 창(지금까지 쓴 돈과 함께) — 승인해야 보냄
       return;
     }
     setStage("sending");
     setError(null);
     try {
       if (!(await saveScene())) throw useEditor.getState().saveError;
-      setResult(await papers.extract(projectId, file, focus));
+      setResult(await papers.extract(projectId, file, focus, job));
       setStage("done");
     } catch (e) {
       if (e instanceof ApiError && e.code === "publication_not_confirmed") setAsking(true);
@@ -125,6 +132,18 @@ export function PaperReader({ structure, onApply }: { structure: ChiralStructure
           </Notice>
         ) : null}
         {error ? <Notice tone="error">{tError(error)}</Notice> : null}
+        {costAsk && estimate ? (
+          <CostApprovalDialog
+            job={estimate.cost_job}
+            onClose={() => setCostAsk(false)}
+            onReduce={() => setError(new Error(t("cost.reducePaper")))}
+            onApproved={(job) => {
+              setCostAsk(false);
+              setEstimate({ ...estimate, cost_job: job });
+              void send(job.id);
+            }}
+          />
+        ) : null}
         {asking && feature && policy ? (
           <ApprovalDialog
             state={feature}

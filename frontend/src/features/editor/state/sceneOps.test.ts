@@ -47,7 +47,7 @@ describe("ids and defaults", () => {
     expect(emptyScene()).toEqual({
       version: 1,
       objects: [],
-      view: { grid: true, axes: true, up_axis: "y", background: "#0d1117" },
+      view: { grid: true, axes: true, up_axis: "y", background: "#0d1117", look: null },
       section: { enabled: false, axis: "x", position: 0, flip: false },
       camera: null,
       graph: { nodes: [], edges: [] },
@@ -60,6 +60,8 @@ describe("ids and defaults", () => {
         data_time: { enabled: false, steps_per_second: 1, start_step: 0, loop: false },
         particles: [],
         captions: [],
+        effects: { scale_bar: false, fade_cuts: false, fade_seconds: 0.5, dust: false, dust_count: 120, light_sweep: false, sweep_degrees: 40 },
+        cuts: [],
       },
       publication: { venue: null, custom: null, approvals: [] },
     });

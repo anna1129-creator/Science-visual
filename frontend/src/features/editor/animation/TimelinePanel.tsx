@@ -25,6 +25,7 @@ import {
   stepCounts,
 } from "./keys";
 import { CaptionsSection } from "./CaptionsSection";
+import { EffectsSection } from "./EffectsSection";
 import { FinalCutSection } from "./FinalCutSection";
 import { RenderDialog } from "./RenderDialog";
 
@@ -265,6 +266,8 @@ export function TimelinePanel({ projectId, datasets, series, capabilities, flush
       </section>
 
       <CaptionsSection anim={anim} time={time} setAnim={setAnim} onJump={jump} />
+
+      <EffectsSection anim={anim} setAnim={setAnim} />
 
       <FinalCutSection projectId={projectId} />
 

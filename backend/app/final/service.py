@@ -51,10 +51,17 @@ def import_frames(base: Path, archive: Path, *, render_id: int, report: dict) ->
     frames_dir = base / "frames"
     frames_dir.mkdir(parents=True, exist_ok=True)
     imported = []
+    worker_report = None
     with zipfile.ZipFile(archive) as zf:
         entries = []
         for info in zf.infolist():
             name = info.filename.replace("\\", "/")
+            if name.endswith("worker_report.json") and info.file_size < 5_000_000:
+                try:
+                    worker_report = json.loads(zf.read(info))
+                except ValueError:
+                    worker_report = None
+                continue
             if info.is_dir() or name.endswith((".json", ".txt")):
                 continue
             match = FRAME_NAME.match(name)
@@ -79,7 +86,7 @@ def import_frames(base: Path, archive: Path, *, render_id: int, report: dict) ->
     meta.update(fps=fps, width=width, height=height)
     save_meta(base, meta)
     (base / "video.mp4").unlink(missing_ok=True)  # 프레임이 바뀌었으니 예전 영상은 버림
-    return {"imported": len(imported), "first": min(imported), "last": max(imported)}
+    return {"imported": len(imported), "first": min(imported), "last": max(imported), "worker_report": worker_report}
 
 
 def status(base: Path, expected: int | None) -> dict:
