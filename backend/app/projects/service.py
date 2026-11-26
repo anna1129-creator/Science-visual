@@ -153,4 +153,10 @@ async def delete_project(session: AsyncSession, storage: LocalStorage, project: 
     await remove_datasets(session, storage, await project_datasets(session, project.id))
     await session.execute(delete(ProjectVersion).where(ProjectVersion.project_id == project.id))
     await session.execute(delete(Job).where(Job.project_id == project.id))
+    # 모드별 파일(표 · AI 생성물 · 줄거리)도 함께. 논문 보관함과 비용 장부는 프로젝트와 따로라 남긴다
+    import shutil
+
+    for part in (storage.root / "tables" / str(project.id), storage.root / "ai_media" / str(project.id), storage.root / "sims" / str(project.id)):
+        shutil.rmtree(part, ignore_errors=True)
+    (storage.root / "storyboards" / f"{project.id}.json").unlink(missing_ok=True)
     await session.delete(project)

@@ -5,21 +5,21 @@ export const MODES: StudioMode[] = ["animation", "dataviz", "simulation"];
 
 export const MODE_ACCENT: Record<StudioMode, string> = { animation: "#b48cff", dataviz: "#4fb3ff", simulation: "#43cf94" };
 
-export type LeftTab = "scene" | "data" | "compute";
-export type RightTab = "build" | "style" | "paper" | "inspector" | "assistant" | "presets" | "versions" | "publication";
+export type LeftTab = "tables" | "scene" | "data" | "compute";
+export type RightTab = "build" | "chart" | "style" | "paper" | "inspector" | "assistant" | "presets" | "versions" | "publication";
 export type BottomTab = "timeline" | "jobs" | "nodes" | "history";
 
 /** 모드별 편집기 배치: 첫 칸이 처음 열리는 칸. 쓰지 않는 칸은 아예 보이지 않는다. */
 export const LAYOUT: Record<StudioMode, { left: LeftTab[]; right: RightTab[]; bottom: BottomTab[] }> = {
   animation: { left: ["scene", "data"], right: ["build", "style", "paper", "assistant", "versions", "publication"], bottom: ["timeline", "jobs", "history"] },
-  dataviz: { left: ["data", "scene"], right: ["style", "inspector", "paper", "presets", "assistant", "versions", "publication"], bottom: ["jobs", "nodes", "history", "timeline"] },
+  dataviz: { left: ["tables", "data", "scene"], right: ["chart", "style", "inspector", "paper", "presets", "assistant", "versions", "publication"], bottom: ["jobs", "nodes", "history", "timeline"] },
   simulation: { left: ["compute", "data", "scene"], right: ["style", "inspector", "paper", "presets", "versions", "publication"], bottom: ["jobs", "timeline", "history"] },
 };
 
 /** 모드별로 올릴 수 있는 파일 분류(capabilities.formats 의 category). 논문 PDF 는 어느 모드든 받는다. */
 export const UPLOAD_CATEGORIES: Record<StudioMode, string[]> = {
   animation: ["molecular"],
-  dataviz: ["general", "simulation"],
+  dataviz: ["simulation"], // CSV · 엑셀은 '표' 칸(그래프)으로
   simulation: ["simulation"],
 };
 

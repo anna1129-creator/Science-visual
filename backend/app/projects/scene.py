@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from app.analysis.params import AnalysisParams
+from app.charts.schema import ChartSpec
 from app.chiral.schemas import MAX_SOURCES, ChiralStructure, ParticleHelix, Source
 from app.projects.graph import Graph
 from app.publication.schemas import Publication
@@ -385,6 +386,7 @@ class Scene(Strict):
     graph: Graph = Graph()
     animation: Animation = Animation()
     publication: Publication = Publication()
+    charts: list[ChartSpec] = Field(default_factory=list, max_length=50)  # 데이터 시각화 스튜디오의 그래프(보기 설정)
 
     @model_validator(mode="after")
     def _check_tree(self):

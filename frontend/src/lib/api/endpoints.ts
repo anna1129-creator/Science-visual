@@ -1,4 +1,5 @@
 import { binary, request, sendJson, upload, url } from "./client";
+import type { ChartData, ChartSpec, TableMeta } from "@/features/studios/dataviz/chartTypes";
 import type {
   GenMediaIn,
   GenMediaItem,
@@ -266,6 +267,24 @@ export const cinematic = {
     sendJson<CinematicRunState>(`/projects/${projectId}/cinematic/run`, "POST", { storyboard, resolution, cost_job_id: costJobId, stills }),
   runs: (projectId: number) => request<CinematicRunState[]>(`/projects/${projectId}/cinematic/runs`),
   videoUrl: (projectId: number, mediaId: string) => url(`/projects/${projectId}/genmedia/${mediaId}/file`),
+};
+
+/** 데이터 시각화: 표(원본 보존) · 그래프 데이터 · 내보내기. */
+export const tables = {
+  list: (projectId: number) => request<TableMeta[]>(`/projects/${projectId}/tables`),
+  get: (projectId: number, tableId: string) => request<TableMeta>(`/projects/${projectId}/tables/${tableId}`),
+  upload: (projectId: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<TableMeta>(`/projects/${projectId}/tables`, { method: "POST", body: form });
+  },
+  remove: (projectId: number, tableId: string) => request<void>(`/projects/${projectId}/tables/${tableId}`, { method: "DELETE" }),
+};
+
+export const charts = {
+  data: (projectId: number, spec: ChartSpec) => sendJson<ChartData>(`/projects/${projectId}/charts/data`, "POST", spec),
+  exportUrl: (projectId: number, format: "png" | "svg" | "pdf") => url(`/projects/${projectId}/charts/export?format=${format}`),
+  videoUrl: (projectId: number) => url(`/projects/${projectId}/charts/video`),
 };
 
 export const renders = {

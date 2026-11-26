@@ -14,6 +14,7 @@
     "@react-three/fiber": "9.8.2",
     "@xyflow/react": "12.12.1",
     "next": "16.4.6",
+    "plotly.js-dist-min": "2.35.2",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "three": "0.187.0",

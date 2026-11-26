@@ -42,7 +42,7 @@ async def _inputs(task: str, project_id: int, payload: str, file: UploadFile | N
         images = _final_frames(settings, project_id)
         if not images:
             raise api_error(409, "ai_no_frames")
-    if task in ("summary", "accuracy_check") and pdf is None:
+    if task in ("summary", "accuracy_check", "sim_conditions") and pdf is None:
         raise api_error(422, "ai_needs_pdf")
     if task == "figure_analysis" and not images:
         raise api_error(422, "ai_needs_image")

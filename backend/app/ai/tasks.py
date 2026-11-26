@@ -13,7 +13,8 @@ import json
 
 from app.papers import quotes
 
-MAX_OUTPUT = {"summary": 8000, "narration": 4000, "accuracy_check": 8000, "figure_analysis": 4000, "quality_review": 6000}
+MAX_OUTPUT = {"summary": 8000, "narration": 4000, "accuracy_check": 8000, "figure_analysis": 4000, "quality_review": 6000,
+              "data_columns": 4000, "sim_conditions": 6000}
 TASKS = tuple(MAX_OUTPUT)
 
 _QUOTED = {"type": "object", "properties": {"text": {"type": "string"}, "page": {"type": ["integer", "null"]}, "quote": {"type": "string"}},
@@ -37,6 +38,23 @@ SCHEMAS = {
                              "measurements": {"type": "array", "items": _obj({"name": {"type": "string"}, "value": {"type": ["number", "null"]},
                                                                               "unit": {"type": "string"}, "uncertainty": {"type": "string"},
                                                                               "method": {"type": "string"}})}}),
+    # 데이터 시각화: 열 이름 · 단위 · 앞 몇 행만 보고 뜻을 짐작 + 그래프 추천(값은 고치지 않음, 사용자가 확인)
+    "data_columns": _obj({"columns": {"type": "array", "items": _obj({
+                              "key": {"type": "string"}, "meaning": {"type": "string"},
+                              "kind": {"type": "string", "enum": ["independent", "measured", "uncertainty", "category", "identifier", "other"]},
+                              "unit_guess": {"type": ["string", "null"]}, "needs_confirmation": {"type": "boolean"}})},
+                          "recommendations": {"type": "array", "items": _obj({
+                              "kind": {"type": "string", "enum": ["line", "scatter", "bar", "histogram", "box"]},
+                              "x": {"type": ["string", "null"]}, "y": {"type": "array", "items": {"type": "string"}},
+                              "error": {"type": ["string", "null"]}, "reason": {"type": "string"}})},
+                          "suspicious": {"type": "array", "items": _obj({"key": {"type": "string"}, "problem": {"type": "string"}})}}),
+    # 과학 시뮬레이션: 논문에서 계산 조건(모형에 넣을 값)을 쪽 · 인용과 함께. 없으면 null.
+    "sim_conditions": _obj({"model": {"type": "string", "enum": ["diffusion2d", "sphere_growth", "none"]},
+                            "params": {"type": "array", "items": _obj({
+                                "name": {"type": "string"}, "value": {"type": ["number", "null"]}, "unit": {"type": "string"},
+                                "basis": {"type": "string", "enum": ["stated_in_text", "measured_from_figure", "not_reported"]},
+                                "page": {"type": ["integer", "null"]}, "quote": {"type": "string"}})},
+                            "notes": {"type": "string"}}),
     "quality_review": _obj({"overall": {"type": "string"},
                             "items": {"type": "array", "items": _obj({"frame": {"type": "integer"},
                                                                       "category": {"type": "string", "enum": ["lighting", "camera", "model", "noise", "caption", "composition", "other"]},
@@ -54,6 +72,15 @@ SYSTEM = {
                       "If everything matches, return verdict ok with no issues.",
     "figure_analysis": "Analyse the scientific figure. If there is a scale bar, measure the requested features against it, say how you measured, "
                        "and give a realistic uncertainty. Never guess values that cannot be measured; use null.",
+    "data_columns": "You see the column names, units and the first rows of a scientific data table. For each column, say what it most likely "
+                    "means and its role (independent variable, measured value, uncertainty, category, identifier). Mark needs_confirmation when "
+                    "unsure. Recommend up to 3 charts that show the data honestly. List suspicious columns (mixed units, impossible values). "
+                    "Never change, invent or fill in values.",
+    "sim_conditions": "Find the conditions needed to compute the process in this paper with one of these models: diffusion2d (2D diffusion of "
+                      "a species: params D [m^2/s], size [m], total_time [s], initial_concentration, boundary) or sphere_growth (diffusion-limited "
+                      "growth of a spherical particle: params D [m^2/s], molar_volume [m^3/mol], c_bulk [mol/m^3], c_surface [mol/m^3], "
+                      "r0 [m], total_time [s]). Give each value with its unit, the PDF page (1 = first page of the file) and a verbatim quote. "
+                      "Use null when the paper does not state it; never invent values. Choose model none if neither fits.",
     "quality_review": "Review frames from a scientific 3D video for visual quality (lighting, camera framing, model artefacts, render noise, "
                       "caption readability, composition). Be specific and practical; do not comment on scientific content.",
 }
@@ -89,7 +116,7 @@ def verify(result: dict, pdf: bytes | None) -> dict:
     """인용이 있는 결과는 PDF 원문과 대조(두 공급자 공통)."""
     if pdf is not None:
         pages = quotes.page_texts(pdf)
-        for key in ("concepts", "structures", "issues"):
+        for key in ("concepts", "structures", "issues", "params"):
             for item in result.get(key, []):
                 found = quotes.find_quote(item.get("quote", ""), pages, item.get("page"))
                 item["verified"], item["verified_page"] = found is not None, found

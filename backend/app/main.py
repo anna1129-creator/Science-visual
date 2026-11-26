@@ -10,6 +10,7 @@ from app.ai.router import router as ai_router
 from app.analysis.models import Derivation
 from app.analysis.router import router as analysis_router
 from app.assistant.router import router as assistant_router
+from app.charts.router import router as charts_router
 from app.chiral.router import router as chiral_router
 from app.cinematic.router import router as cinematic_router
 from app.config import Settings
@@ -112,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
         render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, storyboard_router, final_router, costs_router, genmedia_router, gpu_router, ai_router,
-        cinematic_router,
+        cinematic_router, charts_router,
     ):
         app.include_router(router)
     return app

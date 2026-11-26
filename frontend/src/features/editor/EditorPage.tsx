@@ -33,6 +33,9 @@ import { ModePicker } from "@/features/studios/ModePicker";
 import { StylePanel } from "@/features/studios/StylePanel";
 import { PaperLibrary } from "@/features/papers/PaperLibrary";
 import { AnimationPanel } from "@/features/studios/animation/AnimationPanel";
+import { ChartEditor } from "@/features/studios/dataviz/ChartEditor";
+import { ChartView } from "@/features/studios/dataviz/ChartView";
+import { TablesPanel } from "@/features/studios/dataviz/TablesPanel";
 import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
 const LAST_PROJECT = "svs.lastProject";
@@ -72,6 +75,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const [left, setLeft] = useState<LeftTab>("scene");
   const [right, setRight] = useState<RightTab>("style");
   const [bottom, setBottom] = useState<BottomTab>("jobs");
+  const [center, setCenter] = useState<"chart" | "view3d">("chart");
   const timeline = useEditor((s) => s.timeline);
   const setTimeline = useEditor((s) => s.setTimeline);
 
@@ -163,9 +167,9 @@ export function EditorPage({ projectId }: { projectId: number }) {
       </div>
     );
   }
-  const leftLabel: Record<LeftTab, string> = { scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
+  const leftLabel: Record<LeftTab, string> = { tables: t("dv.tables"), scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
   const rightLabel: Record<RightTab, string> = {
-    build: t("anim.tab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
+    build: t("anim.tab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
     versions: t("editor.versions"), publication: t("editor.publication"),
   };
   const bottomLabel: Record<BottomTab, string> = { jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
@@ -204,6 +208,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           />
         }
       >
+        {left === "tables" ? <TablesPanel projectId={projectId} /> : null}
         {left === "scene" ? <SceneHierarchy /> : null}
         {left === "data" ? (
           <DataPanel projectId={projectId} mode={mode} datasets={data.datasets} series={data.series} capabilities={capabilities} refresh={data.refresh} addWhenReady={data.addWhenReady} />
@@ -216,6 +221,13 @@ export function EditorPage({ projectId }: { projectId: number }) {
       </Panel>
 
       <div className="order-2 flex min-h-0 flex-col lg:order-none">
+        {mode === "dataviz" ? (
+          <div className="flex gap-1 border-b border-line bg-panel px-2 py-1">
+            <Tabs value={center} onChange={setCenter} items={[["chart", t("dv.centerChart")], ["view3d", t("dv.center3d")]]} />
+          </div>
+        ) : null}
+        {mode === "dataviz" && center === "chart" ? <div className="min-h-0 flex-1 overflow-auto"><ChartView projectId={projectId} /></div> : null}
+        <div className={mode === "dataviz" && center === "chart" ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
         <ViewportToolbar />
         <div className="relative min-h-0 flex-1">
           <Viewport datasets={data.datasets} series={data.series} />
@@ -235,6 +247,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
             </div>
           ) : null}
         </div>
+        </div>
       </div>
 
       <Panel
@@ -251,6 +264,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <AnimationPanel projectId={projectId} datasets={data.datasets} series={data.series} flush={save}
             onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} />
         ) : null}
+        {right === "chart" ? <ChartEditor projectId={projectId} /> : null}
         {right === "style" ? <StylePanel /> : null}
         {right === "paper" ? <PaperLibrary compact /> : null}
         {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} /> : null}

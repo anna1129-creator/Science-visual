@@ -672,6 +672,8 @@ export interface Animation {
 export interface Scene {
   version: 1;
   mode?: StudioMode | null;
+  /** 데이터 시각화 스튜디오의 그래프 사양(features/studios/dataviz/chartTypes.ts). */
+  charts?: import("@/features/studios/dataviz/chartTypes").ChartSpec[];
   objects: SceneObject[];
   view: SceneView;
   section: Section;
