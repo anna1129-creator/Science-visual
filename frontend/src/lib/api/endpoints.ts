@@ -1,5 +1,6 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type { ChartData, ChartSpec, TableMeta } from "@/features/studios/dataviz/chartTypes";
+import type { SimFrame, SimModel, SimRun } from "@/features/studios/simulation/simTypes";
 import type {
   GenMediaIn,
   GenMediaItem,
@@ -285,6 +286,20 @@ export const charts = {
   data: (projectId: number, spec: ChartSpec) => sendJson<ChartData>(`/projects/${projectId}/charts/data`, "POST", spec),
   exportUrl: (projectId: number, format: "png" | "svg" | "pdf") => url(`/projects/${projectId}/charts/export?format=${format}`),
   videoUrl: (projectId: number) => url(`/projects/${projectId}/charts/video`),
+};
+
+/** 과학 시뮬레이션: 계산 모델 · 조건 확인 · 실행(무료, 이 컴퓨터) · 결과 · 검증. */
+export const simStudio = {
+  models: () => request<SimModel[]>("/simulation/models"),
+  check: (projectId: number, model: string, params: Record<string, unknown>) =>
+    sendJson<{ params: Record<string, number | string>; plan: Record<string, unknown> & { warnings: { code: string; params: Record<string, unknown> }[] } }>(`/projects/${projectId}/sims/check`, "POST", { model, params }),
+  run: (projectId: number, model: string, params: Record<string, unknown>, label = "") => sendJson<SimRun>(`/projects/${projectId}/sims`, "POST", { model, params, label }),
+  runs: (projectId: number) => request<SimRun[]>(`/projects/${projectId}/sims`),
+  get: (projectId: number, runId: string) => request<SimRun>(`/projects/${projectId}/sims/${runId}`),
+  frame: (projectId: number, runId: string, index: number) => request<SimFrame>(`/projects/${projectId}/sims/${runId}/frame/${index}`),
+  csvUrl: (projectId: number, runId: string) => url(`/projects/${projectId}/sims/${runId}/csv`),
+  videoUrl: (projectId: number, runId: string) => url(`/projects/${projectId}/sims/${runId}/video`),
+  remove: (projectId: number, runId: string) => request<void>(`/projects/${projectId}/sims/${runId}`, { method: "DELETE" }),
 };
 
 export const renders = {

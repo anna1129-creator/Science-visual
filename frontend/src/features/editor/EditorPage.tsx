@@ -36,6 +36,8 @@ import { AnimationPanel } from "@/features/studios/animation/AnimationPanel";
 import { ChartEditor } from "@/features/studios/dataviz/ChartEditor";
 import { ChartView } from "@/features/studios/dataviz/ChartView";
 import { TablesPanel } from "@/features/studios/dataviz/TablesPanel";
+import { SimPanel } from "@/features/studios/simulation/SimPanel";
+import { SimResultView } from "@/features/studios/simulation/SimResultView";
 import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
 const LAST_PROJECT = "svs.lastProject";
@@ -214,20 +216,25 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <DataPanel projectId={projectId} mode={mode} datasets={data.datasets} series={data.series} capabilities={capabilities} refresh={data.refresh} addWhenReady={data.addWhenReady} />
         ) : null}
         {left === "compute" ? (
-          <div className="overflow-auto p-2">
-            <OpenFoamPanel projectId={projectId} datasets={data.datasets} refresh={data.refresh} addWhenReady={data.addWhenReady} />
+          <div className="overflow-auto">
+            <SimPanel projectId={projectId} />
+            <details className="m-2 rounded border border-line p-2">
+              <summary className="cursor-pointer text-[12px] font-medium">{t("sim.openfoam")}</summary>
+              <OpenFoamPanel projectId={projectId} datasets={data.datasets} refresh={data.refresh} addWhenReady={data.addWhenReady} />
+            </details>
           </div>
         ) : null}
       </Panel>
 
       <div className="order-2 flex min-h-0 flex-col lg:order-none">
-        {mode === "dataviz" ? (
+        {mode === "dataviz" || mode === "simulation" ? (
           <div className="flex gap-1 border-b border-line bg-panel px-2 py-1">
-            <Tabs value={center} onChange={setCenter} items={[["chart", t("dv.centerChart")], ["view3d", t("dv.center3d")]]} />
+            <Tabs value={center} onChange={setCenter} items={[["chart", mode === "dataviz" ? t("dv.centerChart") : t("sim.centerResult")], ["view3d", t("dv.center3d")]]} />
           </div>
         ) : null}
         {mode === "dataviz" && center === "chart" ? <div className="min-h-0 flex-1 overflow-auto"><ChartView projectId={projectId} /></div> : null}
-        <div className={mode === "dataviz" && center === "chart" ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+        {mode === "simulation" && center === "chart" ? <div className="min-h-0 flex-1 overflow-auto"><SimResultView projectId={projectId} /></div> : null}
+        <div className={(mode === "dataviz" || mode === "simulation") && center === "chart" ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
         <ViewportToolbar />
         <div className="relative min-h-0 flex-1">
           <Viewport datasets={data.datasets} series={data.series} />
