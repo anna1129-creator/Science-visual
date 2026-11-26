@@ -10,10 +10,10 @@ import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 
 const RESOLUTION = "1080p" as const;
 
-/** 참고 그림: 시네마틱 연출 · 자막 없음 · 잡음 제거 없음(AI 가 다시 그리므로), 1280×720. */
+/** 참고 그림: 시네마틱 연출 · 자막 없음 · 잡음 제거 없음. AI 가 1080p 로 다시 그리므로 작고 빠르게(640×360 · 표본 24, CPU 로 한 장 1분 안팎). */
 function referenceStill(time: number): RenderSettings {
   return {
-    resolution: "custom", width: 1280, height: 720, output: "png", still: true, time, fps: null, duration: null, samples: 48,
+    resolution: "custom", width: 640, height: 360, output: "png", still: true, time, fps: null, duration: null, samples: 24,
     shading: "lit", shadows: "soft", anti_aliasing: "standard", denoise: false, transparent: false, projection: "perspective",
     engine: "cycles", device: "auto", target: "local", look: "cinematic", captions: false, profile: "custom", start: 0,
   };
@@ -63,7 +63,10 @@ export function AiCinematic({ projectId, storyboard }: { projectId: number; stor
     setError(null);
     try {
       const est = await cinematic.estimate(projectId, storyboard, RESOLUTION);
-      setAsk({ job: est.cost_job, gate: await projectGate(projectId, "ai_video"), clips: est.clips });
+      const gate = await projectGate(projectId, "ai_video");
+      // 같은 사양을 이미 승인했으면(중간에 멈췄다가 다시 시작) 창을 다시 띄우지 않고 이어서
+      if (est.cost_job.job_status === "approved" && !gate) void go(est.cost_job, est.clips);
+      else setAsk({ job: est.cost_job, gate, clips: est.clips });
     } catch (e) {
       setError(e);
     } finally {
