@@ -1,6 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { ModePicker } from "@/features/studios/ModePicker";
+import { afterCreate } from "@/features/studios/modes";
+import type { StudioMode } from "@/lib/api/types";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ConfirmDialog, PromptDialog } from "@/components/Dialog";
@@ -19,6 +22,7 @@ export function ProjectLibrary() {
   const router = useRouter();
   const list = useAsync(() => projects.list());
   const [name, setName] = useState("");
+  const [mode, setMode] = useState<StudioMode>("animation");
   const [description, setDescription] = useState("");
   const [pending, setPending] = useState<Pending>(null);
   const [error, setError] = useState<unknown>(null);
@@ -43,15 +47,18 @@ export function ProjectLibrary() {
     <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
       <h1 className="text-lg font-semibold">{t("library.title")}</h1>
       <Panel title={t("library.new")} className="rounded border">
+        <div className="px-3 pt-3">
+          <ModePicker value={mode} onChange={setMode} />
+        </div>
         <form
           className="flex flex-col gap-2 p-3 sm:flex-row"
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              const project = await projects.create(name, description);
+              const project = await projects.create(name, description, mode);
               setName("");
               setDescription("");
-              router.push(`/paper?project=${project.id}`); // 새 프로젝트는 논문 넣기부터
+              router.push(afterCreate(mode, project.id)); // 3D 애니메이션은 논문 넣기부터, 나머지는 편집기
             });
           }}
         >

@@ -188,3 +188,21 @@ async def test_delete_project_removes_versions_and_jobs(client, app):
     await client.delete(f"/projects/{project['id']}")
     jobs = (await client.get("/jobs", params={"project_id": project["id"]})).json()
     assert jobs == []
+
+
+@pytest.mark.asyncio
+async def test_mode_is_chosen_at_creation_or_inferred(client):
+    """프로젝트 하나 = 모드 하나: 만들 때 고르고, 예전 프로젝트는 내용으로 짐작."""
+    made = (await client.post("/projects", json={"name": "Sim", "mode": "simulation"})).json()
+    assert made["mode"] == "simulation" and made["scene"]["mode"] == "simulation"
+    blank = (await client.post("/projects", json={"name": "Old"})).json()
+    assert blank["mode"] is None  # 모르면 화면이 고르게 함
+    bad = await client.post("/projects", json={"name": "Bad", "mode": "music"})
+    assert bad.status_code == 422
+    from app.projects.scene import infer_mode
+
+    assert infer_mode({"objects": [{"type": "geometry", "shape": {"kind": "chiral"}}]}) == "animation"
+    assert infer_mode({"objects": [{"type": "dataset"}]}) == "dataviz"
+    assert infer_mode({"objects": [{"type": "dataset"}]}, has_simulation=True) == "simulation"
+    listed = {p["name"]: p["mode"] for p in (await client.get("/projects")).json()}
+    assert listed["Sim"] == "simulation" and listed["Old"] is None

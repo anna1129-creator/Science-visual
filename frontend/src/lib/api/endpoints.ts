@@ -12,6 +12,7 @@ import type {
   CostSummary,
   FinalStatus,
   Storyboard,
+  StudioMode,
   StoryboardExample,
   PaperEstimate,
   PaperResult,
@@ -65,7 +66,7 @@ export const system = {
 export const projects = {
   list: () => request<ProjectSummary[]>("/projects"),
   get: (id: number) => request<Project>(`/projects/${id}`),
-  create: (name: string, description = "") => sendJson<Project>("/projects", "POST", { name, description }),
+  create: (name: string, description = "", mode: StudioMode | null = null) => sendJson<Project>("/projects", "POST", { name, description, mode }),
   update: (id: number, patch: { name?: string; description?: string }) =>
     sendJson<Project>(`/projects/${id}`, "PATCH", patch),
   remove: (id: number) => request<void>(`/projects/${id}`, { method: "DELETE" }),

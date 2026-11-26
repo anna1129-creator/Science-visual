@@ -307,6 +307,7 @@ class Caption(Strict):
     title: str = Field(min_length=1, max_length=160)
     subtitle: str = Field("", max_length=240)
     place: Literal["lower_left", "lower_center", "upper_left"] = "lower_left"
+    visible: bool = True  # 끄면 화면 · 렌더에서 빠짐(글은 그대로 남음)
 
     @model_validator(mode="after")
     def _ordered(self):
@@ -346,6 +347,7 @@ class Animation(Strict):
     data_time: DataTime = DataTime()
     particles: list[Particles] = Field(default_factory=list, max_length=50)
     captions: list[Caption] = Field(default_factory=list, max_length=MAX_CAPTIONS)
+    captions_on: bool = True  # 자막 전체 켜기 · 끄기
     effects: Effects = Effects()
     cuts: list[Seconds] = Field(default_factory=list, max_length=200)
 
@@ -367,10 +369,15 @@ class Animation(Strict):
         return self
 
 
+Mode = Literal["animation", "dataviz", "simulation"]
+MODES = ("animation", "dataviz", "simulation")
+
+
 class Scene(Strict):
-    """프로젝트 장면 전체."""
+    """프로젝트 장면 전체. mode: 제작 모드(3D 애니메이션 · 데이터 시각화 · 과학 시뮬레이션) — 프로젝트 하나에 하나."""
 
     version: Literal[1] = 1
+    mode: Mode | None = None
     objects: list[SceneObject] = Field(default_factory=list, max_length=MAX_OBJECTS)
     view: View = View()
     section: Section = Section()
@@ -423,9 +430,25 @@ class Scene(Strict):
         return [o.data for o in self.objects if o.data is not None and o.data.series_id is not None]
 
 
-def empty_scene() -> dict:
+def empty_scene(mode: str | None = None) -> dict:
     """빈 장면(JSON)."""
-    return Scene().model_dump()
+    return Scene(mode=mode).model_dump()
+
+
+def infer_mode(scene: dict | None, has_simulation: bool = False) -> str | None:
+    """모드가 적히지 않은 예전 프로젝트: 내용으로 짐작(계산 기록 → 시뮬레이션, 카이럴 · 자막 · 카메라 키 → 3D 애니메이션, 데이터 → 데이터 시각화)."""
+    scene = scene or {}
+    if scene.get("mode") in MODES:
+        return scene["mode"]
+    if has_simulation:
+        return "simulation"
+    objects = scene.get("objects") or []
+    anim = scene.get("animation") or {}
+    if any((o.get("shape") or {}).get("kind") in ("chiral", "helix") for o in objects) or anim.get("captions") or anim.get("camera"):
+        return "animation"
+    if any(o.get("type") in ("dataset", "analysis") for o in objects):
+        return "dataviz"
+    return None
 
 
 def remap_datasets(scene: dict, mapping: dict[int, int], series: dict[int, int] | None = None) -> dict:

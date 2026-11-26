@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useEditor } from "@/features/editor/state/store";
 import { Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { LOCALES, type Locale } from "@/i18n/messages";
@@ -12,7 +13,12 @@ import { activeKey, NAV_ITEMS } from "./nav";
 export function AppShell({ children }: { children: ReactNode }) {
   const { t, locale, setLocale } = useI18n();
   const pathname = usePathname() ?? "/";
-  const current = activeKey(pathname);
+  const editorMode = useEditor((s) => s.scene.mode);
+  const [urlMode, setUrlMode] = useState<string | null>(null);
+  useEffect(() => {
+    setUrlMode(new URLSearchParams(window.location.search).get("mode"));
+  }, [pathname]);
+  const current = activeKey(pathname, pathname.startsWith("/studio") ? urlMode : editorMode);
   const [open, setOpen] = useState(false);
 
   return (

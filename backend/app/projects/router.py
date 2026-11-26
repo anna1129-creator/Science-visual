@@ -13,7 +13,7 @@ from app.errors import api_error
 from app.jobs.runner import JobRunner
 from app.projects import bundle
 from app.projects.models import Project, ProjectVersion
-from app.projects.scene import Scene, empty_scene
+from app.projects.scene import Scene, empty_scene, infer_mode
 from app.projects.schemas import (
     DuplicateIn,
     ProjectIn,
@@ -34,6 +34,7 @@ from app.projects.service import (
     duplicate_project,
     missing_datasets,
     series_problem,
+    simulation_projects,
 )
 from app.storage.local import LocalStorage, TooLarge
 
@@ -57,9 +58,10 @@ async def _version(session: AsyncSession, project_id: int, version_id: int) -> P
     return version
 
 
-def _summary(project: Project, datasets: int) -> dict:
-    """목록 줄."""
+def _summary(project: Project, datasets: int, simulated: bool = False) -> dict:
+    """목록 줄. mode 는 장면에 적힌 값, 없으면 내용으로 짐작(그래도 모르면 None → 화면이 고르게 함)."""
     return {
+        "mode": infer_mode(project.scene, simulated),
         "id": project.id,
         "name": project.name,
         "description": project.description,
@@ -74,7 +76,8 @@ def _summary(project: Project, datasets: int) -> dict:
 async def _out(session: AsyncSession, project: Project) -> dict:
     """장면까지 담은 응답."""
     counts = await dataset_counts(session)
-    return {**_summary(project, counts.get(project.id, 0)), "scene": project.scene}
+    simulated = project.id in await simulation_projects(session)
+    return {**_summary(project, counts.get(project.id, 0), simulated), "scene": project.scene}
 
 
 def _version_out(version: ProjectVersion, with_scene: bool = False) -> dict:
@@ -98,13 +101,14 @@ async def list_projects(session: AsyncSession = Depends(get_session)):
     """최근에 고친 순서."""
     counts = await dataset_counts(session)
     projects = await session.scalars(select(Project).order_by(Project.updated_at.desc(), Project.id.desc()))
-    return [_summary(p, counts.get(p.id, 0)) for p in projects]
+    simulated = await simulation_projects(session)
+    return [_summary(p, counts.get(p.id, 0), p.id in simulated) for p in projects]
 
 
 @router.post("", status_code=201, response_model=ProjectOut)
 async def create_project(body: ProjectIn, session: AsyncSession = Depends(get_session)):
     """빈 장면으로 새 프로젝트."""
-    project = Project(name=body.name, description=body.description, scene=empty_scene(), scene_revision=0)
+    project = Project(name=body.name, description=body.description, scene=empty_scene(body.mode), scene_revision=0)
     session.add(project)
     await session.commit()
     return await _out(session, project)

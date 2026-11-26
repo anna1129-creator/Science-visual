@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -15,6 +15,7 @@ class ProjectIn(BaseModel):
 
     name: Name
     description: Description = ""
+    mode: Literal["animation", "dataviz", "simulation"] | None = None  # 만들 때 고르는 제작 모드
 
 
 class ProjectPatch(BaseModel):
@@ -43,6 +44,7 @@ class ProjectSummary(BaseModel):
     updated_at: datetime
     dataset_count: int = 0
     object_count: int = 0
+    mode: str | None = None
 
 
 class ProjectOut(ProjectSummary):

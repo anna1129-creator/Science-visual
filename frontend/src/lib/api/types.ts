@@ -614,7 +614,12 @@ export interface Caption {
   title: string;
   subtitle: string;
   place: CaptionPlace;
+  /** false 면 화면 · 렌더에서 빠짐(글은 남음). */
+  visible?: boolean;
 }
+
+/** 제작 모드 — 프로젝트 하나에 하나. */
+export type StudioMode = "animation" | "dataviz" | "simulation";
 
 export interface Animation {
   duration: number;
@@ -625,12 +630,15 @@ export interface Animation {
   data_time: DataTime;
   particles: ParticleSetting[];
   captions?: Caption[];
+  /** 자막 전체 켜기 · 끄기(없으면 켜짐). */
+  captions_on?: boolean;
   effects?: Effects;
   cuts?: number[];
 }
 
 export interface Scene {
   version: 1;
+  mode?: StudioMode | null;
   objects: SceneObject[];
   view: SceneView;
   section: Section;
@@ -809,6 +817,8 @@ export interface ProjectSummary {
   updated_at: string;
   dataset_count: number;
   object_count: number;
+  /** 장면에 적힌 모드, 없으면 서버가 내용으로 짐작(모르면 null). */
+  mode?: StudioMode | null;
 }
 
 export interface Project extends ProjectSummary {

@@ -33,5 +33,7 @@ describe("navigation", () => {
     expect(activeKey("/render")).toBe("render");
     expect(activeKey("/figure/3")).toBe("figure");
     expect(activeKey("/elsewhere")).toBe("");
+    expect(activeKey("/projects/4", "animation")).toBe("animation");
+    expect(activeKey("/studio", "simulation")).toBe("simulation");
   });
 });

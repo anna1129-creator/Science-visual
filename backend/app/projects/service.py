@@ -26,6 +26,14 @@ async def dataset_counts(session: AsyncSession) -> dict[int, int]:
     return {pid: count for pid, count in rows.all()}
 
 
+async def simulation_projects(session: AsyncSession) -> set[int]:
+    """계산(시뮬레이션) 기록이 있는 프로젝트 번호 — 예전 프로젝트의 모드 짐작에 씀."""
+    from app.simulations.models import Simulation
+
+    rows = await session.execute(select(Simulation.project_id).distinct())
+    return {pid for (pid,) in rows.all()}
+
+
 async def next_version_number(session: AsyncSession, project_id: int) -> int:
     """다음 버전 번호."""
     current = await session.scalar(

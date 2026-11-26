@@ -198,7 +198,7 @@ export const CAPTION_DEFAULT_LENGTH = 3;
 export function captionsAt(captions: Caption[], t: number): (Caption & { index: number; alpha: number })[] {
   const shown: (Caption & { index: number; alpha: number })[] = [];
   captions.forEach((c, index) => {
-    if (!(c.start <= t && t < c.end)) return;
+    if (c.visible === false || !(c.start <= t && t < c.end)) return; // 끈 자막은 빼고
     const fade = Math.min(CAPTION_FADE, (c.end - c.start) / 2);
     const alpha = fade <= 0 ? 1 : Math.min(1, (t - c.start) / fade, (c.end - t) / fade);
     shown.push({ ...c, index, alpha: Math.max(0, alpha) });

@@ -13,20 +13,22 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "projects", label: "nav.projects", href: "/projects", phase: 1 },
   { key: "paper", label: "nav.paper", href: "/paper", phase: 6 },
   { key: "costs", label: "nav.costs", href: "/costs", phase: 6 },
-  { key: "simulation", label: "nav.simulation", href: "/studio", phase: 2 },
-  { key: "dataviz", label: "nav.dataviz", href: "/studio", phase: 1 },
+  { key: "simulation", label: "nav.simulation", href: "/studio?mode=simulation", phase: 2 },
+  { key: "dataviz", label: "nav.dataviz", href: "/studio?mode=dataviz", phase: 1 },
   { key: "molecular", label: "nav.molecular", href: null, phase: null },
   { key: "medical", label: "nav.medical", href: null, phase: null },
-  { key: "animation", label: "nav.animation", href: "/studio?panel=timeline", phase: 4 },
+  { key: "animation", label: "nav.animation", href: "/studio?mode=animation", phase: 4 },
   { key: "figure", label: "nav.figure", href: "/figure", phase: 5 },
   { key: "render", label: "nav.render", href: "/render", phase: 4 },
   { key: "settings", label: "nav.settings", href: "/settings", phase: 1 },
 ];
 
-/** 지금 주소에서 켜질 메뉴. */
-export function activeKey(pathname: string): string {
+const MODE_KEY: Record<string, string> = { animation: "animation", dataviz: "dataviz", simulation: "simulation" };
+
+/** 지금 주소에서 켜질 메뉴. 편집기 · 스튜디오는 프로젝트 모드(mode)에 맞는 메뉴(모르면 데이터 시각화). */
+export function activeKey(pathname: string, mode?: string | null): string {
   if (pathname === "/") return "dashboard";
-  if (pathname.startsWith("/projects/") || pathname.startsWith("/studio")) return "dataviz";
+  if (pathname.startsWith("/projects/") || pathname.startsWith("/studio")) return MODE_KEY[mode ?? ""] ?? "dataviz";
   if (pathname.startsWith("/projects")) return "projects";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/render")) return "render";

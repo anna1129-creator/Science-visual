@@ -7,16 +7,16 @@ import { Badge, Button, Notice, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { datasets as datasetApi, series as seriesApi } from "@/lib/api/endpoints";
-import type { AnalysisKind, Capabilities, Dataset, Series } from "@/lib/api/types";
+import type { AnalysisKind, Capabilities, Dataset, Series, StudioMode } from "@/lib/api/types";
 import { formatBytes } from "@/lib/format";
 import { availableKinds, defaultParams } from "../analysis/analysisDefaults";
 import { analysisObject, datasetObject } from "../state/defaults";
 import { addObject, usesDataset } from "../state/sceneOps";
 import { useEditor } from "../state/store";
-import { OpenFoamPanel } from "../simulation/OpenFoamPanel";
 import { DatasetDetails } from "./DatasetDetails";
 import { SeriesPanel } from "./SeriesPanel";
 import { isPdf, setPendingPdf } from "../../storyboard/pendingPdf";
+import { UPLOAD_CATEGORIES } from "../../studios/modes";
 
 const VTK = ["vtk", "vtu", "vtp", "vti"];
 
@@ -24,6 +24,8 @@ const STATUS_TONE = { processing: "info", ready: "ok", failed: "err", cancelled:
 
 interface Props {
   projectId: number;
+  /** 모드마다 올릴 수 있는 파일이 다르다(3D 애니메이션: 분자 파일, 데이터 시각화: CSV · 격자, 시뮬레이션: 계산 결과). */
+  mode?: StudioMode | null;
   datasets: Dataset[];
   series: Series[];
   capabilities: Capabilities | null;
@@ -32,7 +34,7 @@ interface Props {
 }
 
 /** 데이터 패널: 올리기 · 견본 · 목록 · 장면에 넣기 · 계산 · 시계열 · 자세히 · 삭제. */
-export function DataPanel({ projectId, datasets, series, capabilities, refresh, addWhenReady }: Props) {
+export function DataPanel({ projectId, mode, datasets, series, capabilities, refresh, addWhenReady }: Props) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const scene = useEditor((s) => s.scene);
@@ -45,8 +47,9 @@ export function DataPanel({ projectId, datasets, series, capabilities, refresh, 
   const [picked, setPicked] = useState<number[]>([]);
   const [naming, setNaming] = useState(false);
   const formats = capabilities?.formats ?? [];
-  const supported = formats.filter((f) => f.implemented);
-  const notYet = formats.filter((f) => !f.implemented);
+  const inMode = (f: { category: string }) => !mode || UPLOAD_CATEGORIES[mode].includes(f.category);
+  const supported = formats.filter((f) => f.implemented && inMode(f));
+  const notYet = formats.filter((f) => !f.implemented && inMode(f));
 
   const run = async (action: () => Promise<unknown>) => {
     setError(null);
@@ -196,7 +199,6 @@ export function DataPanel({ projectId, datasets, series, capabilities, refresh, 
           }}
         />
       ) : null}
-      <OpenFoamPanel projectId={projectId} datasets={datasets} refresh={refresh} addWhenReady={addWhenReady} />
       {details !== null ? <DatasetDetails datasetId={details} onClose={() => setDetails(null)} onChanged={refresh} /> : null}
       {deleting ? (
         <ConfirmDialog

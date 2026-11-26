@@ -28,6 +28,10 @@ import { ColorBar } from "./viewport/ColorBar";
 import { Viewport } from "./viewport/Viewport";
 import { ViewportStatus } from "./viewport/ViewportStatus";
 import { ViewportToolbar } from "./viewport/ViewportToolbar";
+import { OpenFoamPanel } from "./simulation/OpenFoamPanel";
+import { ModePicker } from "@/features/studios/ModePicker";
+import { StylePanel } from "@/features/studios/StylePanel";
+import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
 const LAST_PROJECT = "svs.lastProject";
 
@@ -49,7 +53,7 @@ function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange
   );
 }
 
-/** 메인 3D 편집기: 왼쪽 계층 · 데이터, 가운데 뷰포트, 오른쪽 속성 · 버전, 아래 작업. */
+/** 편집기: 가운데 뷰포트는 같고, 둘레 칸은 프로젝트 모드(3D 애니메이션 · 데이터 시각화 · 과학 시뮬레이션)마다 다르다(LAYOUT). */
 export function EditorPage({ projectId }: { projectId: number }) {
   const { t, tError } = useI18n();
   const load = useEditor((s) => s.load);
@@ -61,17 +65,21 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const save = useAutosave();
   const [loadError, setLoadError] = useState<unknown>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [left, setLeft] = useState<"scene" | "data">("scene");
-  const [right, setRight] = useState<"inspector" | "assistant" | "presets" | "versions" | "publication">("inspector");
-  const [bottom, setBottom] = useState<"jobs" | "nodes" | "history" | "timeline">("jobs");
+  const mode = scene.mode ?? null;
+  const layout = LAYOUT[mode ?? "dataviz"];
+  const [left, setLeft] = useState<LeftTab>("scene");
+  const [right, setRight] = useState<RightTab>("style");
+  const [bottom, setBottom] = useState<BottomTab>("jobs");
   const timeline = useEditor((s) => s.timeline);
   const setTimeline = useEditor((s) => s.setTimeline);
 
   useEffect(() => {
+    // 모드가 정해지면 그 모드의 첫 칸들로(주소의 ?panel= 이 있으면 그 칸)
     const panel = new URLSearchParams(window.location.search).get("panel");
-    if (panel === "timeline") setBottom("timeline");
-    if (panel === "publication") setRight("publication");
-  }, []);
+    setLeft(layout.left[0]);
+    setRight(panel === "publication" ? "publication" : layout.right[0]);
+    setBottom(panel === "timeline" && layout.bottom.includes("timeline") ? "timeline" : layout.bottom[0]);
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
   const canUndo = useEditor((s) => s.past.length > 0);
@@ -114,9 +122,13 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const open = useCallback(async () => {
     setLoadError(null);
     try {
-      load(await projects.get(projectId));
+      const project = await projects.get(projectId);
+      // 예전 프로젝트는 서버가 짐작한 모드를 장면에 넣어 둔다(다음 저장 때 함께 저장)
+      load(project.scene.mode || !project.mode ? project : { ...project, scene: { ...project.scene, mode: project.mode } });
       try {
         window.localStorage.setItem(LAST_PROJECT, String(projectId));
+        const known = project.scene.mode ?? project.mode;
+        if (known) window.localStorage.setItem(lastProjectKey(known), String(projectId));
       } catch {
         /* 기억 못 해도 편집은 된다 */
       }
@@ -140,6 +152,21 @@ export function EditorPage({ projectId }: { projectId: number }) {
     );
   }
   if (loadedId !== projectId) return <p className="p-4 text-muted">{t("common.loading")}</p>;
+  if (!mode) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-3 p-6">
+        <h1 className="text-[15px] font-semibold">{t("studio.chooseTitle", { name: projectName })}</h1>
+        <p className="text-[12px] text-muted">{t("studio.chooseAbout")}</p>
+        <ModePicker value={null} onChange={(picked) => edit((s) => ({ ...s, mode: picked }))} />
+      </div>
+    );
+  }
+  const leftLabel: Record<LeftTab, string> = { scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
+  const rightLabel: Record<RightTab, string> = {
+    style: t("style.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
+    versions: t("editor.versions"), publication: t("editor.publication"),
+  };
+  const bottomLabel: Record<BottomTab, string> = { jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
 
   return (
     <div
@@ -150,6 +177,9 @@ export function EditorPage({ projectId }: { projectId: number }) {
       }`}
     >
       <div className="flex h-9 items-center gap-2 border-b border-line bg-panel px-3 lg:col-span-3">
+        <span className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-black" style={{ background: MODE_ACCENT[mode] }}>
+          {t(`studio.${mode}`)}
+        </span>
         <h1 className="truncate text-[13px] font-semibold">{projectName}</h1>
         <Button variant="ghost" disabled={!canUndo} onClick={undo} title={`${t("history.undo")} (Ctrl+Z)`} aria-label={t("history.undo")}>
           ↶
@@ -168,18 +198,19 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <Tabs
             value={left}
             onChange={setLeft}
-            items={[
-              ["scene", t("editor.hierarchy")],
-              ["data", t("editor.data")],
-            ]}
+            items={layout.left.map((k) => [k, leftLabel[k]] as [LeftTab, string])}
           />
         }
       >
-        {left === "scene" ? (
-          <SceneHierarchy />
-        ) : (
-          <DataPanel projectId={projectId} datasets={data.datasets} series={data.series} capabilities={capabilities} refresh={data.refresh} addWhenReady={data.addWhenReady} />
-        )}
+        {left === "scene" ? <SceneHierarchy /> : null}
+        {left === "data" ? (
+          <DataPanel projectId={projectId} mode={mode} datasets={data.datasets} series={data.series} capabilities={capabilities} refresh={data.refresh} addWhenReady={data.addWhenReady} />
+        ) : null}
+        {left === "compute" ? (
+          <div className="overflow-auto p-2">
+            <OpenFoamPanel projectId={projectId} datasets={data.datasets} refresh={data.refresh} addWhenReady={data.addWhenReady} />
+          </div>
+        ) : null}
       </Panel>
 
       <div className="order-2 flex min-h-0 flex-col lg:order-none">
@@ -188,7 +219,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <Viewport datasets={data.datasets} series={data.series} />
           <ColorBar scene={shown.scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={shown.scene} datasets={data.datasets} />
-          {shown.animated ? <CaptionOverlay captions={shown.scene.animation.captions} time={timeline.time} /> : null}
+          {shown.animated && shown.scene.animation.captions_on !== false ? <CaptionOverlay captions={shown.scene.animation.captions} time={timeline.time} /> : null}
           {shown.animated ? (
             <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded border border-accent bg-panel/95 px-3 py-1 text-[12px]">
               <span className="num text-accent">{t("timeline.previewing", { time: timeline.time.toFixed(3) })}</span>
@@ -210,16 +241,11 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <Tabs
             value={right}
             onChange={setRight}
-            items={[
-              ["inspector", t("editor.inspector")],
-              ["assistant", t("editor.assistant")],
-              ["presets", t("editor.presets")],
-              ["versions", t("editor.versions")],
-              ["publication", t("editor.publication")],
-            ]}
+            items={layout.right.map((k) => [k, rightLabel[k]] as [RightTab, string])}
           />
         }
       >
+        {right === "style" ? <StylePanel /> : null}
         {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} /> : null}
         {right === "assistant" ? <AssistantPanel projectId={projectId} datasets={data.datasets} /> : null}
         {right === "presets" ? <PresetsPanel datasets={data.datasets} /> : null}
@@ -233,12 +259,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <Tabs
             value={bottom}
             onChange={setBottom}
-            items={[
-              ["jobs", t("editor.jobs")],
-              ["nodes", t("editor.nodes")],
-              ["history", t("editor.history")],
-              ["timeline", t("editor.timeline")],
-            ]}
+            items={layout.bottom.map((k) => [k, bottomLabel[k]] as [BottomTab, string])}
           />
         }
       >

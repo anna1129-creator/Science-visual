@@ -413,7 +413,8 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         b.warn("render_section_ignored")
 
     frames = [_frame(scene, anim, t, objects, steps, ranges) for t in times]
-    caption_list = anim.get("captions", []) if settings.get("captions", True) else []
+    caption_list = ([c for c in anim.get("captions", []) if c.get("visible", True)]
+                    if settings.get("captions", True) and anim.get("captions_on", True) else [])  # 끈 자막은 빼고
     preview_mark = settings.get("profile") == "preview"
     for f in frames:
         f["captions"] = captions.active(caption_list, f["time"])

@@ -49,6 +49,7 @@ async def preview(body: StoryboardIn):
 async def make_project(body: StoryboardIn, session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
     """줄거리로 장면을 만들어 새 프로젝트에(또는 비어 있는 프로젝트에) 저장. 물체가 있는 프로젝트는 덮어쓰지 않는다."""
     scene, warnings = await _scene(body.storyboard)
+    scene["mode"] = "animation"  # 논문 → 영상 장면은 3D 애니메이션 모드
     sb = body.storyboard
     description = "\n".join([sb.reference, sb.note]).strip()[:2000]
     if body.project_id is not None:

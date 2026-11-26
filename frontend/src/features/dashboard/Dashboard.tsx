@@ -1,5 +1,8 @@
 "use client";
 
+import { ModePicker } from "@/features/studios/ModePicker";
+import { afterCreate, MODE_ACCENT } from "@/features/studios/modes";
+import type { StudioMode } from "@/lib/api/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -27,6 +30,7 @@ export function Dashboard() {
   const caps = useAsync(() => system.capabilities());
   const list = useAsync(() => projects.list());
   const [name, setName] = useState("");
+  const [mode, setMode] = useState<StudioMode>("animation");
   const [createError, setCreateError] = useState<unknown>(null);
 
   const all = list.data ?? [];
@@ -35,8 +39,8 @@ export function Dashboard() {
 
   const create = async () => {
     try {
-      const project = await projects.create(name);
-      router.push(`/paper?project=${project.id}`); // 새 프로젝트는 논문 넣기부터
+      const project = await projects.create(name, "", mode);
+      router.push(afterCreate(mode, project.id)); // 3D 애니메이션은 논문 넣기부터, 나머지는 편집기
     } catch (e) {
       setCreateError(e);
     }
@@ -68,6 +72,7 @@ export function Dashboard() {
           }
         >
           <div className="flex flex-col gap-3 p-3">
+            <ModePicker value={mode} onChange={setMode} />
             <form
               className="flex gap-2"
               onSubmit={(e) => {
@@ -85,7 +90,8 @@ export function Dashboard() {
             <ul className="divide-y divide-line">
               {all.slice(0, 6).map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-                  <Link href={`/projects/${p.id}`} className="min-w-0 truncate font-medium hover:text-accent">
+                  <Link href={`/projects/${p.id}`} className="flex min-w-0 items-center gap-1.5 truncate font-medium hover:text-accent">
+                    {p.mode ? <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: MODE_ACCENT[p.mode] }} title={t(`studio.${p.mode}`)} /> : null}
                     {p.name}
                   </Link>
                   <span className="num shrink-0 text-[11px] text-muted">
