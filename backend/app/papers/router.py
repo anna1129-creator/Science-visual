@@ -59,8 +59,19 @@ async def _project(session: AsyncSession, project_id: int) -> Project:
 
 
 def _ai_error(exc: Exception):
-    """Anthropic 오류 → 화면이 번역할 코드."""
+    """Anthropic · Gemini 오류 → 화면이 번역할 코드."""
     import anthropic
+    from google.genai import errors as gerrors
+
+    if isinstance(exc, gerrors.APIError):
+        code = int(getattr(exc, "code", 0) or 0)
+        if code in (401, 403) or "API key" in str(exc):
+            return api_error(401, "paper_ai_key_invalid")
+        if code == 429:
+            return api_error(429, "paper_ai_rate_limited")
+        if 400 <= code < 500:
+            return api_error(400, "paper_ai_bad_request", message=str(getattr(exc, "message", exc))[:300])
+        return api_error(502, "paper_ai_server_error", status=code)
 
     if isinstance(exc, anthropic.AuthenticationError):
         return api_error(401, "paper_ai_key_invalid")
