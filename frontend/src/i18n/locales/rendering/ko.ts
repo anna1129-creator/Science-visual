@@ -84,6 +84,8 @@ export const renderingKo: Record<keyof typeof renderingEn, string> = {
   "error.ai_needs_image": "그림 파일이 필요해요.",
   "cost.reducePaper": "비용을 줄이려면: 쪽 수가 적은 PDF(본문만)를 쓰거나, 서버 설정 SVS_PAPER_MODEL 을 더 싼 모델(예: claude-sonnet-5-5)로 바꾼 뒤 다시 요금 확인을 해 주세요.",
   "cost.title": "유료 작업 비용 승인",
+  "cost.policyTitle": "제출처 규정: {feature}",
+  "cost.policyNote": "이 프로젝트에서 처음 한 번만 물어요. 승인하면 확인한 내용이 프로젝트에 기록돼요.",
   "cost.titleOver": "한도 초과 — 이번 작업만 따로 승인할까요?",
   "cost.spentSoFar": "지금까지 쓴 돈",
   "cost.snapshot": "전체 {total} · 이번 달 {month} / 한도 {limit} · 승인했지만 아직 안 쓴 예약 {reserved}",

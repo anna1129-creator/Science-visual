@@ -29,12 +29,12 @@ async def test_capabilities_features_up_to_phase5(client):
     features = (await client.get("/capabilities")).json()["features"]
     done = sorted(name for name, f in features.items() if f["implemented"])
     assert done == [
-        "animation_studio", "command_assistant", "dashboard", "data_visualization_studio", "molecule_chirality", "node_editor",
+        "ai_assistant", "animation_studio", "command_assistant", "dashboard", "data_visualization_studio", "molecule_chirality", "node_editor",
         "presets", "project_library", "publication_figure_studio", "render_queue", "scalar_field", "scientific_simulation_lab",
         "streamlines", "time_series", "undo_redo", "vector_field", "volume_rendering",
     ]
-    assert all(f["phase"] in (1, 2, 3, 4, 5, None) for f in features.values() if f["implemented"])
-    assert features["ai_assistant"]["implemented"] is False
+    assert all(f["phase"] in (1, 2, 3, 4, 5, 6, None) for f in features.values() if f["implemented"])
+    assert features["ai_assistant"]["implemented"] is True
 
 
 @pytest.mark.asyncio
@@ -102,6 +102,8 @@ async def test_capabilities_render_tools(client):
 
 @pytest.mark.asyncio
 async def test_capabilities_simulation_engine(client):
+    first = (await client.get("/simulations/engine")).json()  # 찾은 뒤에는 기능 목록에도 그 값
     sim = (await client.get("/capabilities")).json()["simulation"]
+    assert sim["available"] == first["available"]
     assert set(sim) >= {"wsl", "distro", "openfoam", "available", "cases"}
     assert sim["cases"] == ["cavity"]

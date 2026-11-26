@@ -84,6 +84,8 @@ export const renderingJa: Record<keyof typeof renderingEn, string> = {
   "error.ai_needs_image": "An image file is needed.",
   "cost.reducePaper": "To lower the cost: use a shorter PDF (main text only), or set SVS_PAPER_MODEL on the server to a cheaper model (e.g. claude-sonnet-5-5) and check the cost again.",
   "cost.title": "有料作業の費用を承認",
+  "cost.policyTitle": "投稿先の規定: {feature}",
+  "cost.policyNote": "このプロジェクトで最初の一回だけ聞きます。承認すると確認内容がプロジェクトに記録されます。",
   "cost.titleOver": "上限超過 — この作業だけ別に承認しますか？",
   "cost.spentSoFar": "これまでの支出",
   "cost.snapshot": "Total {total} · this month {month} / limit {limit} · approved but not yet spent {reserved}",

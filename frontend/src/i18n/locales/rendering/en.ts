@@ -83,6 +83,8 @@ export const renderingEn = {
   "error.ai_needs_image": "An image file is needed.",
   "cost.reducePaper": "To lower the cost: use a shorter PDF (main text only), or set SVS_PAPER_MODEL on the server to a cheaper model (e.g. claude-sonnet-5-5) and check the cost again.",
   "cost.title": "Approve the cost of a paid job",
+  "cost.policyTitle": "Venue policy: {feature}",
+  "cost.policyNote": "Asked only once per project. Approving records this confirmation in the project.",
   "cost.titleOver": "Over the limit — approve this job separately?",
   "cost.spentSoFar": "Spent so far",
   "cost.snapshot": "Total {total} · this month {month} / limit {limit} · approved but not yet spent {reserved}",

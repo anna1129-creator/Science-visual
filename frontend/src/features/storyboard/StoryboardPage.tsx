@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Field, Notice, Select, TextInput } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/lib/api/client";
@@ -10,6 +10,8 @@ import { papers, projects, renders, storyboard as api } from "@/lib/api/endpoint
 import type { Look, PaperEstimate, PaperResult, RenderSettings, Shot, ShotKind, Storyboard, StoryboardExample, VideoStyle } from "@/lib/api/types";
 import { AiTaskButton } from "@/features/costs/AiTaskButton";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
+import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
+import { isPdf, takePendingPdf } from "./pendingPdf";
 import { formatNumber } from "@/lib/format";
 
 const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness", "note"];
@@ -34,7 +36,7 @@ interface Made {
 }
 
 /**
- * 논문 → 영상: ① 예시 줄거리나 논문 PDF(Claude)로 줄거리 얻기 → ② 장면 · 값 고치기 → ③ 장면 만들기(새 프로젝트) → 편집기에서 렌더.
+ * 논문 → 영상: ① 예시 줄거리나 논문 PDF(AI)로 줄거리 얻기 → ② 장면 · 값 고치기 → ③ 장면 만들기(새 프로젝트) → 편집기에서 렌더.
  * 줄거리는 정해진 동작만 쓰고, 값마다 근거(논문 문장 · 그림에서 잼 · 가정)를 보여 준다.
  */
 export function StoryboardPage() {
@@ -43,7 +45,14 @@ export function StoryboardPage() {
   const [examples, setExamples] = useState<StoryboardExample[]>([]);
   const [board, setBoard] = useState<Storyboard | null>(null);
   const [checks, setChecks] = useState<PaperResult["storyboard_quotes"]>([]);
-  const [draftId, setDraftId] = useState<number | null>(null);
+  const [draftId, setDraftIdState] = useState<number | null>(null);
+  const draftRef = useRef<number | null>(null);
+  const setDraftId = (id: number | null) => {
+    draftRef.current = id;
+    setDraftIdState(id);
+  };
+  const [gate, setGate] = useState<PolicyGate | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [estimate, setEstimate] = useState<PaperEstimate | null>(null);
   const [busy, setBusy] = useState<"" | "estimate" | "read" | "preview" | "make">("");
@@ -54,9 +63,10 @@ export function StoryboardPage() {
   const [costAsk, setCostAsk] = useState(false);
   const [aiResult, setAiResult] = useState<{ task: string; result: Record<string, unknown> } | null>(null);
 
+  const fileRef = useRef<File | null>(null);
   const readPaper = (jobId: number) =>
     void run("read", async () => {
-      const result = await papers.extract(await draft(), file!, "", jobId);
+      const result = await papers.extract(await draft(), fileRef.current!, "", jobId);
       if (result.storyboard) {
         setBoard(result.storyboard);
         setChecks(result.storyboard_quotes);
@@ -92,7 +102,11 @@ export function StoryboardPage() {
 
   useEffect(() => {
     api.examples().then(setExamples, setError);
-  }, []);
+    const fromUrl = Number(new URLSearchParams(window.location.search).get("project"));
+    if (Number.isInteger(fromUrl) && fromUrl > 0) setDraftId(fromUrl);
+    const handed = takePendingPdf();
+    if (handed) void choose(handed);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async <T,>(what: typeof busy, job: () => Promise<T>): Promise<T | undefined> => {
     setBusy(what);
@@ -107,12 +121,36 @@ export function StoryboardPage() {
     }
   };
 
-  const draft = async () => {
-    if (draftId) return draftId;
-    const created = await projects.create(file?.name.replace(/\.pdf$/i, "") || t("story.draftName"));
+  const draft = async (name?: string) => {
+    if (draftRef.current) return draftRef.current;
+    const created = await projects.create((name ?? file?.name ?? "").replace(/\.pdf$/i, "") || t("story.draftName"));
     setDraftId(created.id);
     return created.id;
   };
+
+  /** PDF 를 고르면 바로 요금을 세고(무료) 확인 창을 띄운다. 돈이 드는 일은 승인해야만 한다. */
+  const choose = async (picked: File | null) => {
+    fileRef.current = picked;
+    setFile(picked);
+    setEstimate(null);
+    setGate(null);
+    if (!picked) return;
+    if (!isPdf(picked)) {
+      setError(new Error(t("story.notPdf")));
+      return;
+    }
+    await askCost(picked);
+  };
+
+  const askCost = (picked: File) =>
+    run("estimate", async () => {
+      const id = await draft(picked.name);
+      const est = await papers.estimate(id, picked, "");
+      setEstimate(est);
+      setGate(await projectGate(id, "ai_text_assist"));
+      if (est.cost_job.job_status === "approved") readPaper(est.cost_job.id);
+      else setCostAsk(true);
+    });
 
   const change = (patch: Partial<Storyboard>) => {
     setBoard((b) => (b ? { ...b, ...patch } : b));
@@ -159,25 +197,42 @@ export function StoryboardPage() {
         </div>
         <div className="flex flex-col gap-2">
           <h2 className="font-semibold">{t("story.fromPaper")}</h2>
-          <input type="file" accept="application/pdf" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setEstimate(null); }} />
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={!file || busy !== ""} onClick={() => void run("estimate", async () => setEstimate(await papers.estimate(await draft(), file!, "")))}>
-              {busy === "estimate" ? t("paper.estimating") : t("paper.estimate")}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!estimate || busy !== ""}
-              onClick={() => (estimate?.cost_job.job_status === "approved" ? readPaper(estimate.cost_job.id) : setCostAsk(true))}
-            >
-              {busy === "read" ? t("paper.sending") : t("paper.send")}
-            </Button>
-          </div>
+          <label
+            className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded border-2 border-dashed p-5 text-center ${dragging ? "border-accent bg-accent/10" : "border-line"}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              void choose(e.dataTransfer.files?.[0] ?? null);
+            }}
+          >
+            <span className="text-[13px] font-semibold">{file ? file.name : t("story.dropPdf")}</span>
+            <span className="text-[11px] text-muted">{busy === "estimate" ? t("paper.estimating") : busy === "read" ? t("paper.sending") : t("story.dropHint")}</span>
+            <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => {
+              const picked = e.target.files?.[0] ?? null;
+              e.target.value = "";
+              void choose(picked);
+            }} />
+          </label>
+          {file && !busy && !board ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={() => void (estimate ? (estimate.cost_job.job_status === "approved" ? readPaper(estimate.cost_job.id) : setCostAsk(true)) : askCost(file))}>
+                {t("paper.send")}
+              </Button>
+            </div>
+          ) : null}
           {costAsk && estimate ? (
             <CostApprovalDialog
+              gate={gate}
               job={estimate.cost_job}
               onClose={() => setCostAsk(false)}
               onApproved={(job) => {
                 setCostAsk(false);
+                setGate(null);
                 setEstimate({ ...estimate, cost_job: job });
                 readPaper(job.id);
               }}

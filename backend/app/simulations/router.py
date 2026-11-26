@@ -79,6 +79,20 @@ async def engine_status(refresh: bool = False) -> dict:
     return _engine
 
 
+_warming: asyncio.Task | None = None
+CHECKING = {"wsl": None, "distro": None, "openfoam": None, "available": None, "checking": True}
+
+
+def cached_engine() -> dict:
+    """기다리지 않는 상태: 이미 찾았으면 그 값, 아니면 뒤에서 찾기 시작하고 '확인 중'(WSL 첫 실행은 1~2분 걸림)."""
+    global _warming
+    if _engine is not None:
+        return _engine
+    if _warming is None or _warming.done():
+        _warming = asyncio.get_running_loop().create_task(engine_status())
+    return CHECKING
+
+
 @router.get("/simulations/engine")
 async def get_engine(refresh: bool = Query(False)):
     """계산 엔진 상태."""

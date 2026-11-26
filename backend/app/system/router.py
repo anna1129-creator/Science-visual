@@ -10,7 +10,7 @@ from app.datasets.formats import FORMATS
 from app.datasets.samples import SAMPLES
 from app.deps import get_settings
 from app.render.router import tool_versions
-from app.simulations.router import engine_status
+from app.simulations.router import cached_engine
 
 router = APIRouter(tags=["system"])
 
@@ -26,7 +26,7 @@ FEATURES = {
     "render_queue": {"implemented": True, "phase": 4},
     "node_editor": {"implemented": True, "phase": 3},
     "command_assistant": {"implemented": True, "phase": 3},
-    "ai_assistant": {"implemented": False, "phase": None},
+    "ai_assistant": {"implemented": True, "phase": 6},  # 논문 읽기 · 요약 · 내레이션 · 정확성 검토 (Gemini 또는 Claude)
     "presets": {"implemented": True, "phase": 3},
     "undo_redo": {"implemented": True, "phase": 3},
     "scalar_field": {"implemented": True, "phase": 2},
@@ -84,7 +84,7 @@ async def capabilities(settings: Settings = Depends(get_settings)):
             "targets": ["local", "cloud_package"],
             "outputs": ["mp4", "png", "tiff"],
         },
-        "simulation": {**(await engine_status()), "cases": ["cavity"]},
+        "simulation": {**cached_engine(), "cases": ["cavity"]},  # WSL 검사를 기다리지 않음(화면이 멈추지 않게)
         "limits": {
             "max_upload_mb": settings.max_upload_mb,
             "max_display_points": settings.max_display_points,

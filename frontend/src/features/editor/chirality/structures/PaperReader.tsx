@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import { papers } from "@/lib/api/endpoints";
 import type { ChiralSource, ChiralStructure, PaperEstimate, PaperResult, PaperStatus, PaperValue } from "@/lib/api/types";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
+import type { PolicyGate } from "@/features/costs/policyGate";
 import { ApprovalDialog } from "../../publication/ApprovalDialog";
 import { usePublicationCheck, withApproval } from "../../publication/publication";
 import { saveScene } from "../../state/useAutosave";
@@ -34,6 +35,17 @@ export function PaperReader({ structure, onApply }: { structure: ChiralStructure
   const [error, setError] = useState<unknown>(null);
   const [asking, setAsking] = useState(false);
   const [costAsk, setCostAsk] = useState(false);
+  const gate: PolicyGate | null =
+    feature && policy && feature.state !== "confirmed"
+      ? {
+          state: feature,
+          entry: policy.entry,
+          record: async (approval) => {
+            edit((s) => ({ ...s, publication: withApproval(s.publication, approval) }));
+            if (!(await saveScene())) throw useEditor.getState().saveError;
+          },
+        }
+      : null;
 
   useEffect(() => {
     papers.status().then(setStatus, () => setStatus(null));
@@ -57,11 +69,11 @@ export function PaperReader({ structure, onApply }: { structure: ChiralStructure
 
   const send = async (approvedJobId?: number) => {
     if (!file || !estimate) return;
-    if (feature && feature.state !== "confirmed") {
-      setAsking(true);
+    const job = approvedJobId ?? (estimate.cost_job.job_status === "approved" ? estimate.cost_job.id : null);
+    if (job !== null && feature && feature.state !== "confirmed") {
+      setAsking(true); // 비용은 이미 승인했고 규정 확인만 남은 드문 경우
       return;
     }
-    const job = approvedJobId ?? (estimate.cost_job.job_status === "approved" ? estimate.cost_job.id : null);
     if (job === null) {
       setCostAsk(true); // 비용 승인 창(지금까지 쓴 돈과 함께) — 승인해야 보냄
       return;
@@ -134,6 +146,7 @@ export function PaperReader({ structure, onApply }: { structure: ChiralStructure
         {error ? <Notice tone="error">{tError(error)}</Notice> : null}
         {costAsk && estimate ? (
           <CostApprovalDialog
+            gate={gate}
             job={estimate.cost_job}
             onClose={() => setCostAsk(false)}
             onReduce={() => setError(new Error(t("cost.reducePaper")))}

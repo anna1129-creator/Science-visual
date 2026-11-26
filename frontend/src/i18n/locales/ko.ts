@@ -233,6 +233,7 @@ export const ko: Messages = {
 
   "data.upload": "파일 올리기",
   "data.formats": "지원 형식: {formats}",
+  "data.pdfHint": "논문 PDF 를 고르면 이 프로젝트 그대로 논문 → 영상 화면으로 넘어가요.",
   "data.notYet": "아직 지원하지 않는 형식: {formats}",
   "data.samples": "견본 추가",
   "data.sampleHint": "견본은 수식으로 만든 데이터예요. 측정한 데이터가 아니에요.",

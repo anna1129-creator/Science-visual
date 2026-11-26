@@ -120,7 +120,7 @@ async def test_assistant_rejects_bad_input(client, project):
 async def test_capabilities_say_rules_only(client):
     body = (await client.get("/capabilities")).json()
     assert body["assistant"] == {"planner": "rules", "external_requests": False}
-    assert body["features"]["ai_assistant"]["implemented"] is False
+    assert body["features"]["ai_assistant"]["implemented"] is True
     assert body["features"]["command_assistant"]["implemented"] is True
     assert body["processing"] == ["threshold", "calculator", "resample", "cell_to_point"]
 

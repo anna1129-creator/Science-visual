@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ConfirmDialog, PromptDialog } from "@/components/Dialog";
@@ -15,6 +16,7 @@ type Pending = { kind: "rename" | "duplicate" | "delete"; project: ProjectSummar
 /** 프로젝트 목록 · 만들기 · 이름 바꾸기 · 복제 · 내보내기 · 가져오기 · 삭제. */
 export function ProjectLibrary() {
   const { t, tError, locale } = useI18n();
+  const router = useRouter();
   const list = useAsync(() => projects.list());
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -46,9 +48,10 @@ export function ProjectLibrary() {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              await projects.create(name, description);
+              const project = await projects.create(name, description);
               setName("");
               setDescription("");
+              router.push(`/paper?project=${project.id}`); // 새 프로젝트는 논문 넣기부터
             });
           }}
         >

@@ -84,6 +84,8 @@ export const renderingZh: Record<keyof typeof renderingEn, string> = {
   "error.ai_needs_image": "An image file is needed.",
   "cost.reducePaper": "To lower the cost: use a shorter PDF (main text only), or set SVS_PAPER_MODEL on the server to a cheaper model (e.g. claude-sonnet-5-5) and check the cost again.",
   "cost.title": "批准付费任务费用",
+  "cost.policyTitle": "投稿规定：{feature}",
+  "cost.policyNote": "每个项目只问一次。批准后会把确认内容记录到项目里。",
   "cost.titleOver": "超出限额 — 仅为此任务单独批准？",
   "cost.spentSoFar": "目前已花费",
   "cost.snapshot": "Total {total} · this month {month} / limit {limit} · approved but not yet spent {reserved}",

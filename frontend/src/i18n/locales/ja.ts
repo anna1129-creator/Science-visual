@@ -233,6 +233,7 @@ export const ja: Messages = {
 
   "data.upload": "ファイルをアップロード",
   "data.formats": "対応形式：{formats}",
+  "data.pdfHint": "論文 PDF を選ぶと、このプロジェクトのまま 論文 → 動画 に移ります。",
   "data.notYet": "未対応：{formats}",
   "data.samples": "サンプルを追加",
   "data.sampleHint": "サンプルは数式から生成したデータで、測定データではありません。",

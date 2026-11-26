@@ -232,6 +232,7 @@ export const en = {
 
   "data.upload": "Upload file",
   "data.formats": "Supported: {formats}",
+  "data.pdfHint": "Pick a paper PDF to continue in Paper → video with this project.",
   "data.notYet": "Not supported yet: {formats}",
   "data.samples": "Add sample",
   "data.sampleHint": "Samples are generated from formulas. They are not measured data.",

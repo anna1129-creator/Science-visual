@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className={`${open ? "flex" : "hidden"} absolute inset-y-10 left-0 z-40 w-60 flex-col gap-0.5 border-r border-line bg-panel p-2 md:static md:flex`}
           aria-label={t("nav.menu")}
         >
-          {NAV_ITEMS.map((item) =>
+          {NAV_ITEMS.filter((item) => item.href).map((item) => // 아직 없는 기능은 메뉴에 보이지 않게
             item.href ? (
               <Link
                 key={item.key}

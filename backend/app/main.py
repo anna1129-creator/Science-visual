@@ -66,8 +66,20 @@ async def recover(db: Database) -> None:
         await session.commit()
 
 
+def _warm_up(settings: Settings) -> None:
+    """서버를 켜자마자 느린 검사(WSL · OpenFOAM, Blender · ffmpeg 버전)를 뒤에서 시작해 첫 화면이 기다리지 않게."""
+    import asyncio
+
+    from app.render.router import tool_versions
+    from app.simulations.router import cached_engine
+
+    cached_engine()
+    asyncio.get_running_loop().create_task(tool_versions(settings))
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """앱 만들기. uvicorn app.main:create_app --factory 로 실행."""
+    real_server = settings is None  # 시험에서는 Settings 를 넘김 → 미리 검사하지 않음
     settings = settings or Settings.from_env()
     db = Database(settings.database_url)
     storage = LocalStorage(settings.storage_dir)
@@ -78,6 +90,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """켤 때 테이블 · 복구, 끌 때 연결 닫기."""
         await db.create_all()
         await recover(db)
+        if real_server:
+            _warm_up(settings)
         yield
         await db.dispose()
 

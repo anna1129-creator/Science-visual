@@ -5,6 +5,8 @@ import { Badge, Button, Notice } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { costs } from "@/lib/api/endpoints";
 import type { CostJob, CostSnapshot } from "@/lib/api/types";
+import { answersComplete, makeApproval, type Answers } from "@/features/editor/publication/publication";
+import type { PolicyGate } from "./policyGate";
 
 export const usd = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `$${v.toFixed(v !== 0 && Math.abs(v) < 0.1 ? 4 : 2)}`);
 
@@ -13,13 +15,18 @@ export const usd = (v: number | null | undefined) => (v === null || v === undefi
  * 한도를 넘으면 일반 승인과 다른 '이번 작업만 한도 초과 승인'(확인 표시 필요) · 비용 줄이기 · 취소 세 가지를 준다.
  * 승인 판단은 서버가 다시 한다(사양 해시 · 예약 · 한도) — 이 창의 버튼만으로는 우회할 수 없다.
  */
-export function CostApprovalDialog({ job, onApproved, onReduce, onClose }: {
+export function CostApprovalDialog({ job, onApproved, onReduce, onClose, gate }: {
   job: CostJob;
   onApproved: (job: CostJob) => void;
   onReduce?: () => void;
   onClose: () => void;
+  /** 아직 확인하지 않은 제출처 규정이 있으면 같은 창에서 함께 받는다(창을 두 번 띄우지 않게). */
+  gate?: PolicyGate | null;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tCode, tError } = useI18n();
+  const [answers, setAnswers] = useState<Answers>({ read: false, checked_rules: false, written_permission: false, note: "" });
+  const setAnswer = (patch: Partial<Answers>) => setAnswers((a) => ({ ...a, ...patch }));
+  const policyOk = !gate || answersComplete(gate.state, answers);
   const [snap, setSnap] = useState<CostSnapshot | null>(null);
   const [fresh, setFresh] = useState<CostJob>(job);
   const [ack, setAck] = useState(false);
@@ -40,7 +47,10 @@ export function CostApprovalDialog({ job, onApproved, onReduce, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      if (approve) onApproved(await costs.approve(fresh.id, fresh.spec_hash, over && ack));
+      if (approve) {
+        if (gate) await gate.record(makeApproval(gate.state, answers));
+        onApproved(await costs.approve(fresh.id, fresh.spec_hash, over && ack));
+      }
       else {
         await costs.reject(fresh.id);
         onClose();
@@ -108,11 +118,36 @@ export function CostApprovalDialog({ job, onApproved, onReduce, onClose }: {
             </label>
           </Notice>
         ) : null}
+        {gate ? (
+          <div className="flex flex-col gap-1.5 rounded border border-line p-2">
+            <div className="font-medium">
+              {t("cost.policyTitle", { feature: tCode("publication.feature", gate.state.feature) })} ·{" "}
+              {gate.state.venue ? gate.entry.name : t("publication.undecided")} · {tCode("publication.level", gate.state.level)}
+            </div>
+            {gate.state.level === "prohibited" ? <Notice tone="error">{t("publication.prohibitedWarning")}</Notice> : null}
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={answers.read} onChange={(e) => setAnswer({ read: e.target.checked })} />
+              <span>{t("publication.answerRead")}</span>
+            </label>
+            {gate.state.requires !== "read" ? (
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={answers.checked_rules || answers.written_permission}
+                  onChange={(e) => setAnswer(gate.state.requires === "written_permission" ? { written_permission: e.target.checked } : { checked_rules: e.target.checked })} />
+                <span>{gate.state.requires === "written_permission" ? t("publication.answerWritten") : t("publication.answerChecked")}</span>
+              </label>
+            ) : null}
+            {gate.state.requires === "written_permission" ? (
+              <textarea className="min-h-[40px] w-full rounded border border-line bg-bg px-1.5 py-1 text-[12px]" maxLength={1000}
+                placeholder={t("publication.notePlaceholder")} value={answers.note} onChange={(e) => setAnswer({ note: e.target.value })} />
+            ) : null}
+            <p className="text-[11px] text-muted">{t("cost.policyNote")}</p>
+          </div>
+        ) : null}
         {error ? <Notice tone="error">{tError(error)}</Notice> : null}
         <div className="flex flex-wrap justify-end gap-2">
           <Button disabled={busy} onClick={() => void decide(false)}>{t("cost.cancelJob")}</Button>
           {over && onReduce ? <Button disabled={busy} onClick={() => { onReduce(); onClose(); }}>{t("cost.reduce")}</Button> : null}
-          <Button variant="primary" disabled={busy || (over && !ack)} onClick={() => void decide(true)}>
+          <Button variant="primary" disabled={busy || (over && !ack) || !policyOk} onClick={() => void decide(true)}>
             {over ? t("cost.approveOver") : t("cost.approve")}
           </Button>
         </div>

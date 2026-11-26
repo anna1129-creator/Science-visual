@@ -233,6 +233,7 @@ export const zh: Messages = {
 
   "data.upload": "上传文件",
   "data.formats": "支持：{formats}",
+  "data.pdfHint": "选择论文 PDF 后，会用这个项目进入 论文 → 视频。",
   "data.notYet": "暂不支持：{formats}",
   "data.samples": "添加示例",
   "data.sampleHint": "示例由公式生成，不是测量数据。",

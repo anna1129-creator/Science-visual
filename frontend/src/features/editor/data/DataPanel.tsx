@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ConfirmDialog, PromptDialog } from "@/components/Dialog";
 import { Badge, Button, Notice, Select } from "@/components/ui";
@@ -15,6 +16,7 @@ import { useEditor } from "../state/store";
 import { OpenFoamPanel } from "../simulation/OpenFoamPanel";
 import { DatasetDetails } from "./DatasetDetails";
 import { SeriesPanel } from "./SeriesPanel";
+import { isPdf, setPendingPdf } from "../../storyboard/pendingPdf";
 
 const VTK = ["vtk", "vtu", "vtp", "vti"];
 
@@ -32,6 +34,7 @@ interface Props {
 /** 데이터 패널: 올리기 · 견본 · 목록 · 장면에 넣기 · 계산 · 시계열 · 자세히 · 삭제. */
 export function DataPanel({ projectId, datasets, series, capabilities, refresh, addWhenReady }: Props) {
   const { t, tError } = useI18n();
+  const router = useRouter();
   const scene = useEditor((s) => s.scene);
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
@@ -97,16 +100,23 @@ export function DataPanel({ projectId, datasets, series, capabilities, refresh, 
           type="file"
           multiple
           className="hidden"
-          accept={supported.map((f) => `.${f.ext}`).join(",")}
+          accept={[...supported.map((f) => `.${f.ext}`), ".pdf"].join(",")}
           onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
+            const all = [...(e.target.files ?? [])];
             e.target.value = "";
+            const paper = all.find(isPdf);
+            if (paper) {
+              setPendingPdf(paper); // 논문 PDF 는 이 프로젝트 그대로 논문 → 영상 화면으로
+              router.push(`/paper?project=${projectId}`);
+              return;
+            }
             void run(async () => {
-              for (const file of files) addWhenReady((await datasetApi.upload(projectId, file)).dataset.id);
+              for (const file of all) addWhenReady((await datasetApi.upload(projectId, file)).dataset.id);
             });
           }}
         />
         <p className="text-[11px] text-muted">{t("data.formats", { formats: supported.map((f) => f.label) })}</p>
+        <p className="text-[11px] text-muted">{t("data.pdfHint")}</p>
         <p className="text-[11px] text-muted/70">{t("data.notYet", { formats: notYet.map((f) => f.label) })}</p>
         <p className="text-[11px] text-muted/70">{t("data.sampleHint")}</p>
         {error ? <Notice tone="error">{tError(error)}</Notice> : null}

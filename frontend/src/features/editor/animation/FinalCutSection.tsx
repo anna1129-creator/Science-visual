@@ -5,6 +5,7 @@ import { Button, Field, Notice, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { url } from "@/lib/api/client";
 import { AiTaskButton } from "@/features/costs/AiTaskButton";
+import { editorGate } from "@/features/costs/policyGate";
 import { finalCut, renders, runpod } from "@/lib/api/endpoints";
 import type { FinalStatus, GpuRun, Render } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
@@ -154,7 +155,7 @@ export function FinalCutSection({ projectId }: { projectId: number }) {
             {runs[0].message ? ` · ${runs[0].message}` : ""}
           </span>
         ) : null}
-        <AiTaskButton projectId={async () => projectId} task="quality_review" label={t("ai.qualityReview")} payload={{}} disabled={!status?.count} onResult={setReview} />
+        <AiTaskButton projectId={async () => projectId} task="quality_review" label={t("ai.qualityReview")} payload={{}} disabled={!status?.count} onResult={setReview} gateFor={() => editorGate("ai_text_assist")} />
       </div>
       {review ? (
         <ul className="list-disc pl-5 text-[11px]">

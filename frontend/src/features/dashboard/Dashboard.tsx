@@ -36,7 +36,7 @@ export function Dashboard() {
   const create = async () => {
     try {
       const project = await projects.create(name);
-      router.push(`/projects/${project.id}`);
+      router.push(`/paper?project=${project.id}`); // 새 프로젝트는 논문 넣기부터
     } catch (e) {
       setCreateError(e);
     }
@@ -119,9 +119,8 @@ export function Dashboard() {
         </Panel>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4">
         <FeatureList title={t("dashboard.available")} items={features.filter(([, f]) => f.implemented)} tone="ok" />
-        <FeatureList title={t("dashboard.planned")} items={features.filter(([, f]) => !f.implemented)} tone="muted" />
       </div>
     </div>
   );
