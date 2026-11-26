@@ -82,11 +82,15 @@ async def run(client, model: str, task: str, msgs: list[dict], pdf: bytes | None
     if response.stop_reason == "refusal":
         return {"refused": True}, usage
     text = next((b.text for b in response.content if b.type == "text"), "{}")
-    result = json.loads(text)
+    return verify(json.loads(text), pdf), usage
+
+
+def verify(result: dict, pdf: bytes | None) -> dict:
+    """인용이 있는 결과는 PDF 원문과 대조(두 공급자 공통)."""
     if pdf is not None:
         pages = quotes.page_texts(pdf)
         for key in ("concepts", "structures", "issues"):
             for item in result.get(key, []):
                 found = quotes.find_quote(item.get("quote", ""), pages, item.get("page"))
                 item["verified"], item["verified_page"] = found is not None, found
-    return result, usage
+    return result

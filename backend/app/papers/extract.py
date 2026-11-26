@@ -24,7 +24,8 @@ PROMPT_VERSION = "paper-values-storyboard-2026-11-25"
 FIELDS = ("edge", "gap_width", "gap_depth", "corner_radius", "shell_thickness", "seed_diameter", "other")
 BASES = ("stated_in_text", "measured_from_figure", "not_reported")
 # 1M 토큰당 달러(입력, 출력) — claude-api 문서 2026-11-03 표. 모르는 모델은 요금을 계산하지 않는다.
-PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-fable-5-2": (8.0, 40.0)}
+PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-fable-5-2": (8.0, 40.0),
+          "gemini-4-hydrogen": (1.50, 7.50), "gemini-4-neon": (3.00, 15.00), "gemini-3.5-flash-lite": (0.30, 2.50)}
 MAX_OUTPUT_TOKENS = 16000
 
 
@@ -190,18 +191,47 @@ async def extract(client, model: str, pdf: bytes, focus: str) -> dict:
     if response.stop_reason == "refusal":
         raise Refused(getattr(response.stop_details, "category", None) if response.stop_details else None, _usage(response))
     text = next((b.text for b in response.content if b.type == "text"), "")
-    result = json.loads(text)
+    usage = response.usage
+    return finish(json.loads(text), pdf, {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens},
+                  response.model, getattr(response, "_request_id", None))
+
+
+def ask_text(focus: str) -> str:
+    ask = "Extract the structural values and the synthesis steps for the 3D model."
+    return ask + (f" Focus on: {focus}" if focus else "")
+
+
+async def estimate_google(client, model: str, pdf: bytes, focus: str) -> dict:
+    from app.llm import google_text
+
+    pages = len(quotes.page_texts(pdf))
+    tokens, exact = await google_text.count(client, model, SYSTEM, pdf, [], ask_text(focus), pages)
+    return {"model": model, "pages": pages, "input_tokens": tokens, "input_exact": exact, "max_output_tokens": MAX_OUTPUT_TOKENS,
+            "max_cost_usd": cost_usd(model, tokens, MAX_OUTPUT_TOKENS)}
+
+
+async def extract_google(client, model: str, pdf: bytes, focus: str) -> dict:
+    """Gemini 로 같은 일(같은 스키마 · 같은 인용 대조)."""
+    from app.llm import google_text
+
+    text, usage = await google_text.generate(client, model, SYSTEM, pdf, [], ask_text(focus), SCHEMA, MAX_OUTPUT_TOKENS)
+    return finish(google_text.parse(text), pdf, usage, model, None)
+
+
+def finish(result: dict, pdf: bytes, usage: dict, model: str, request_id) -> dict:
+    """인용 대조 · 줄거리 검사 · 사용량(두 공급자 공통)."""
+    result.setdefault("values", [])
+    result.setdefault("steps", [])
     pages = quotes.page_texts(pdf)
     for item in [*result["values"], *result["steps"]]:
         found = quotes.find_quote(item["quote"], pages, item.get("page"))
         item["verified"] = found is not None
         item["verified_page"] = found
     result["storyboard"], result["storyboard_error"], result["storyboard_quotes"] = check_storyboard(result.get("storyboard"), pages)
-    usage = response.usage
-    result["usage"] = {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
-                       "cost_usd": cost_usd(response.model, usage.input_tokens, usage.output_tokens)}
-    result["model"] = response.model
-    result["request_id"] = getattr(response, "_request_id", None)
+    result["usage"] = {"input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
+                       "cost_usd": cost_usd(model, usage["input_tokens"], usage["output_tokens"])}
+    result["model"] = model
+    result["request_id"] = request_id
     result["prompt_version"] = PROMPT_VERSION
     return result
 

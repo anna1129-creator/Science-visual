@@ -108,7 +108,7 @@ async def test_status_without_key(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     body = (await client.get("/papers/status")).json()
-    assert body == {"key_configured": False, "model": "claude-opus-5-5", "priced": True}
+    assert body == {"key_configured": False, "provider": "anthropic", "model": "claude-opus-5-5", "priced": True}
 
 
 @pytest.mark.asyncio

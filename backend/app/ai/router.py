@@ -13,6 +13,9 @@ from app.costs import service as cs
 from app.deps import get_session, get_settings
 from app.errors import api_error
 from app.final import service as final
+from app.llm import google_text
+from app.llm import provider as llm_provider
+from app.papers import quotes
 from app.papers.router import FEATURE, _ai_error, _charge, _client, _pdf, _project
 from app.projects.scene import Scene
 from app.publication import rules as publication_rules
@@ -70,14 +73,20 @@ async def estimate(project_id: int, task: str, request: Request, payload: str = 
                    image: UploadFile | None = File(None), session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
     await _project(session, project_id)
     data, pdf, images, digest = await _inputs(task, project_id, payload, file, image, settings)
-    msgs = tasks.messages(task, payload=data, pdf=pdf, images=images)
+    provider, model = llm_provider.current(settings.paper_model)
+    exact = True
     try:
-        input_tokens = await tasks.count(_client(request), settings.paper_model, task, msgs)
+        client = _client(request, provider)
+        if provider == "google":
+            pages = len(quotes.page_texts(pdf)) if pdf else 0
+            input_tokens, exact = await google_text.count(client, model, tasks.SYSTEM[task], pdf, images, json.dumps(data, ensure_ascii=False), pages)
+        else:
+            input_tokens = await tasks.count(client, model, task, tasks.messages(task, payload=data, pdf=pdf, images=images))
     except Exception as exc:  # noqa: BLE001
         raise _ai_error(exc) from exc
-    item = {"service": "llm_api", "provider": "anthropic", "model": settings.paper_model, "input_tokens": input_tokens,
-            "output_tokens": tasks.MAX_OUTPUT[task], "output_is_upper_bound": True}
-    extra = {"task": task, "inputs": digest, "model": settings.paper_model}
+    item = {"service": "llm_api", "provider": provider, "model": model, "input_tokens": input_tokens,
+            "output_tokens": tasks.MAX_OUTPUT[task], "output_is_upper_bound": provider == "anthropic" and exact}
+    extra = {"task": task, "inputs": digest, "provider": provider, "model": model}
     try:
         job, checks = await cs.estimate(session, project_id=project_id, kind=f"claude_{task}", title=f"Claude {task}", items=[item],
                                         idempotency_key=f"claude:{project_id}:{task}:{digest[:40]}", extra=extra, minutes=2.0)
@@ -98,17 +107,23 @@ async def run(project_id: int, task: str, request: Request, payload: str = Form(
         raise api_error(409, "publication_not_confirmed", feature=FEATURE, level=exc.state["level"], state=exc.state["state"]) from exc
     data, pdf, images, digest = await _inputs(task, project_id, payload, file, image, settings)
     try:
+        provider, model = llm_provider.current(settings.paper_model)
         job = await cs.require_approved(session, cost_job_id, project_id=project_id, kind=f"claude_{task}",
-                                        extra={"task": task, "inputs": digest, "model": settings.paper_model})
+                                        extra={"task": task, "inputs": digest, "provider": provider, "model": model})
     except cs.CostError as exc:
         raise api_error(exc.http, exc.code, **exc.params) from exc
-    client = _client(request)
+    client = _client(request, provider)
     try:
-        result, usage = await tasks.run(client, settings.paper_model, task, tasks.messages(task, payload=data, pdf=pdf, images=images), pdf)
+        if provider == "google":
+            text, usage = await google_text.generate(client, model, tasks.SYSTEM[task], pdf, images, json.dumps(data, ensure_ascii=False)[:20000],
+                                                     tasks.SCHEMAS[task], tasks.MAX_OUTPUT[task])
+            result = tasks.verify(google_text.parse(text), pdf)
+        else:
+            result, usage = await tasks.run(client, model, task, tasks.messages(task, payload=data, pdf=pdf, images=images), pdf)
     except Exception as exc:  # noqa: BLE001
         await cs.finish(session, job, "failed")
         raise _ai_error(exc) from exc
-    await _charge(session, job, usage, settings.paper_model, note="refused" if result.get("refused") else "")
+    await _charge(session, job, usage, model, note="refused" if result.get("refused") else "", provider=provider)
     await cs.finish(session, job, "failed" if result.get("refused") else "completed")
     if result.get("refused"):
         raise api_error(422, "paper_ai_refused", category=None)

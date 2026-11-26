@@ -1,6 +1,5 @@
 """논문 PDF 읽기(Claude API): 상태 · 견적 · 값 뽑기. PDF 는 저장하지 않는다."""
 
-import os
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +8,7 @@ import hashlib
 
 from app.config import Settings
 from app.costs import service as cs
+from app.llm import provider as llm_provider
 from app.deps import get_session, get_settings
 from app.errors import api_error
 from app.papers import extract as paper_extract
@@ -22,17 +22,21 @@ FEATURE = "ai_text_assist"
 
 
 def key_configured() -> bool:
-    """API 키가 있는지(값은 읽지 않음)."""
-    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+    """지금 고른 공급자의 API 키가 있는지(값은 읽지 않음)."""
+    return llm_provider.key_configured(llm_provider.current("")[0])
 
 
-def _client(request: Request):
-    """시험에서는 app.state.paper_client 를 쓰고, 아니면 환경변수의 키로 Anthropic 비동기 클라이언트."""
-    injected = getattr(request.app.state, "paper_client", None)
+def _client(request: Request, provider: str = "anthropic"):
+    """시험에서는 app.state.paper_client(Claude) · google_text_client(Gemini), 아니면 환경변수 키로 만든 클라이언트."""
+    injected = getattr(request.app.state, "paper_client" if provider == "anthropic" else "google_text_client", None)
     if injected is not None:
         return injected
-    if not key_configured():
-        raise api_error(400, "paper_ai_key_missing")
+    if not llm_provider.key_configured(provider):
+        raise api_error(400, "paper_ai_key_missing" if provider == "anthropic" else "genmedia_key_missing")
+    if provider == "google":
+        from google import genai
+
+        return genai.Client()
     import anthropic
 
     return anthropic.AsyncAnthropic()
@@ -73,31 +77,33 @@ def _ai_error(exc: Exception):
     raise exc
 
 
-async def _charge(session: AsyncSession, job, usage: dict, approved_model: str, note: str = "") -> None:
+async def _charge(session: AsyncSession, job, usage: dict, approved_model: str, note: str = "", provider: str = "anthropic") -> None:
     """실제 토큰으로 비용 기록(확정 전 추정 — 공급자 청구로 확정할 수 있음)."""
     model = usage.get("model") or approved_model
     settings = await cs.get_settings(session)
     try:
-        price = cs.llm_price(settings, "anthropic", model)
+        price = cs.llm_price(settings, provider, model)
     except cs.CostError:
-        price = cs.llm_price(settings, "anthropic", approved_model)
+        price = cs.llm_price(settings, provider, approved_model)
         note = f"{note} price of {model} unknown, approved model price used".strip()
     tin, tout = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
     amount = tin / 1e6 * price["input"] + tout / 1e6 * price["output"]
-    await cs.record(session, job, service="llm_api", provider="anthropic", model=model, amount_usd=amount, input_tokens=tin, output_tokens=tout,
+    await cs.record(session, job, service="llm_api", provider=provider, model=model, amount_usd=amount, input_tokens=tin, output_tokens=tout,
                     note=note or "from API usage")
 
 
 @router.get("/papers/status")
 async def status(settings: Settings = Depends(get_settings)):
     """키가 들어 있는지와 쓸 모델."""
-    return {"key_configured": key_configured(), "model": settings.paper_model, "priced": settings.paper_model in paper_extract.PRICES}
+    provider, model = llm_provider.current(settings.paper_model)
+    return {"key_configured": llm_provider.key_configured(provider), "provider": provider, "model": model,
+            "priced": f"{provider}/{model}" in cs.BUILTIN_LLM_PRICES}
 
 
-def _spec(project_id: int, pdf: bytes, model: str, focus: str) -> tuple[str, dict]:
-    """이 요청의 사양(같은 PDF · 모델 · 찾을 것 · 프롬프트 판) → 멱등 키와 승인 대상."""
+def _spec(project_id: int, pdf: bytes, model: str, focus: str, provider: str = "anthropic") -> tuple[str, dict]:
+    """이 요청의 사양(같은 PDF · 공급자 · 모델 · 찾을 것 · 프롬프트 판) → 멱등 키와 승인 대상."""
     digest = hashlib.sha256(pdf).hexdigest()
-    extra = {"sha256": digest, "model": model, "focus": focus, "prompt": paper_extract.PROMPT_VERSION}
+    extra = {"sha256": digest, "provider": provider, "model": model, "focus": focus, "prompt": paper_extract.PROMPT_VERSION}
     key = f"paper_read:{project_id}:{digest[:20]}:{hashlib.sha256(repr(sorted(extra.items())).encode()).hexdigest()[:20]}"
     return key, extra
 
@@ -109,13 +115,17 @@ async def estimate(project_id: int, request: Request, file: UploadFile = File(..
     await _project(session, project_id)
     pdf = await _pdf(file)
     focus = focus[:500]
+    provider, model = llm_provider.current(settings.paper_model)
     try:
-        found = await paper_extract.estimate(_client(request), settings.paper_model, pdf, focus)
-    except Exception as exc:  # noqa: BLE001 — Anthropic 오류만 바꾸고 나머지는 다시 올림
+        client = _client(request, provider)
+        found = await (paper_extract.estimate_google(client, model, pdf, focus) if provider == "google"
+                       else paper_extract.estimate(client, model, pdf, focus))
+    except Exception as exc:  # noqa: BLE001 — 공급자 오류만 바꾸고 나머지는 다시 올림
         raise _ai_error(exc) from exc
-    key, extra = _spec(project_id, pdf, settings.paper_model, focus)
-    item = {"service": "llm_api", "provider": "anthropic", "model": settings.paper_model, "input_tokens": found["input_tokens"],
-            "output_tokens": paper_extract.MAX_OUTPUT_TOKENS, "output_is_upper_bound": True}
+    key, extra = _spec(project_id, pdf, model, focus, provider)
+    # Claude 는 max_tokens 가 출력 상한(생각 포함)이라 최댓값, Gemini 는 생각 토큰이 따로 셀 수 있어 상한이 아님 → 여유를 붙임
+    item = {"service": "llm_api", "provider": provider, "model": model, "input_tokens": found["input_tokens"],
+            "output_tokens": paper_extract.MAX_OUTPUT_TOKENS, "output_is_upper_bound": provider == "anthropic" and found.get("input_exact", True)}
     try:
         job, state = await cs.estimate(session, project_id=project_id, kind="paper_read", title=f"Paper read: {file.filename or 'paper.pdf'}"[:200],
                                        items=[item], idempotency_key=key, extra=extra, minutes=3.0)
@@ -136,24 +146,26 @@ async def extract(project_id: int, request: Request, file: UploadFile = File(...
         raise api_error(409, "publication_not_confirmed", feature=FEATURE, level=exc.state["level"], state=exc.state["state"]) from exc
     pdf = await _pdf(file)
     focus = focus[:500]
-    client = _client(request)
-    _, extra = _spec(project_id, pdf, settings.paper_model, focus)
+    provider, model = llm_provider.current(settings.paper_model)
+    client = _client(request, provider)
+    _, extra = _spec(project_id, pdf, model, focus, provider)
     try:
         job = await cs.require_approved(session, cost_job_id, project_id=project_id, kind="paper_read", extra=extra)
     except cs.CostError as exc:
         raise api_error(exc.http, exc.code, **exc.params) from exc
     try:
-        result = await paper_extract.extract(client, settings.paper_model, pdf, focus)
+        result = await (paper_extract.extract_google(client, model, pdf, focus) if provider == "google"
+                        else paper_extract.extract(client, model, pdf, focus))
     except paper_extract.Refused as exc:
         usage = exc.args[1] if len(exc.args) > 1 else {}
-        await _charge(session, job, usage, settings.paper_model, note="refused")
+        await _charge(session, job, usage, model, note="refused", provider=provider)
         await cs.finish(session, job, "failed")
         raise api_error(422, "paper_ai_refused", category=exc.args[0] if exc.args else None) from exc
     except Exception as exc:  # noqa: BLE001 — 오류 응답은 보통 청구되지 않음(공급자 청구 화면에서 확인)
         await cs.finish(session, job, "failed")
         raise _ai_error(exc) from exc
     await _charge(session, job, {"input_tokens": result["usage"]["input_tokens"], "output_tokens": result["usage"]["output_tokens"],
-                                 "model": result.get("model")}, settings.paper_model)
+                                 "model": result.get("model")}, model, provider=provider)
     await cs.finish(session, job, "completed")
     result["cost_job"] = await cs.job_out(session, job)
     paper_extract.log_request(settings.storage_dir / "ai_requests.jsonl", project_id=project_id, filename=file.filename or "paper.pdf",

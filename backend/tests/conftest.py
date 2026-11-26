@@ -12,6 +12,12 @@ from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _llm_provider(monkeypatch):
+    """컴퓨터의 키 설정과 상관없이 기본은 Claude 갈래(Gemini 시험은 직접 바꿈)."""
+    monkeypatch.setenv("SVS_LLM_PROVIDER", "anthropic")
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     """테스트마다 새 DB · 저장소. TEST_DATABASE_URL 이 있으면 PostgreSQL."""

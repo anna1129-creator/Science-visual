@@ -47,8 +47,13 @@ BUILTIN_LLM_PRICES = {
     "anthropic/claude-sonnet-5-5": {"input": 2.0, "output": 10.0},
     "anthropic/claude-haiku-5-5": {"input": 0.10, "output": 0.50},
     "anthropic/claude-fable-5-2": {"input": 8.0, "output": 40.0},
+    # Gemini 표준 유료 등급(aistudio.google.com/docs/pricing, 2026-11-26 확인). 날짜에 따라 값이 바뀌는 모델(4 Carbon · Argon, 3.8 · 3.6 Flash)은 넣지 않음
+    "google/gemini-4-hydrogen": {"input": 1.50, "output": 7.50},
+    "google/gemini-4-neon": {"input": 3.00, "output": 15.00},
+    "google/gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
 }
 BUILTIN_SOURCE = "Anthropic first-party API price table (claude-api reference, cached 2026-11-03)"
+GOOGLE_SOURCE = "Gemini API pricing page, Standard paid tier (aistudio.google.com/docs/pricing), checked 2026-11-26"
 
 _lock = asyncio.Lock()  # 승인 · 예약 · 기록은 한 번에 하나씩(동시 작업이 함께 한도를 넘지 않게)
 
@@ -91,7 +96,7 @@ def llm_price(settings: dict, provider: str, model: str) -> dict:
     if user and user.get("input") is not None and user.get("output") is not None:
         return {"input": float(user["input"]), "output": float(user["output"]), "source": user.get("source") or "user"}
     if key in BUILTIN_LLM_PRICES:
-        return {**BUILTIN_LLM_PRICES[key], "source": BUILTIN_SOURCE}
+        return {**BUILTIN_LLM_PRICES[key], "source": GOOGLE_SOURCE if provider == "google" else BUILTIN_SOURCE}
     raise CostError("cost_price_unknown", 409, service="llm_api", name=key)
 
 
