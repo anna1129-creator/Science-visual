@@ -28,3 +28,6 @@ Thumbs.db
 
 # 설치형 도구(Blender 등). 저장소에 넣지 않는다
 tools/
+
+# 설치 중 임시 폴더
+backend/.install_tmp/
