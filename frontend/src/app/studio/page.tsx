@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { Button, Notice, Panel, TextInput } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { projects } from "@/lib/api/endpoints";
@@ -14,8 +14,18 @@ import { afterCreate, isMode, lastProjectKey, MODE_ACCENT } from "@/features/stu
  * mode 가 없으면 예전처럼 마지막에 연 프로젝트로.
  */
 export default function Page() {
+  return (
+    <Suspense fallback={null}>
+      <StudioHome />
+    </Suspense>
+  );
+}
+
+/** 주소의 ?mode= 가 바뀌면(메뉴에서 다른 스튜디오를 누르면) 새로 고침 없이 바로 그 모드 화면으로. */
+function StudioHome() {
   const { t, tError } = useI18n();
   const router = useRouter();
+  const wanted = useSearchParams().get("mode");
   const [mode, setMode] = useState<StudioMode | null | undefined>(undefined);
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   const [last, setLast] = useState<number | null>(null);
@@ -23,7 +33,9 @@ export default function Page() {
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("mode");
+    setList(null);
+    setName("");
+    setError(null);
     if (!isMode(wanted)) {
       let id: string | null = null;
       try {
@@ -43,7 +55,7 @@ export default function Page() {
       setLast(null);
     }
     projects.list().then((all) => setList(all.filter((p) => p.mode === wanted)), setError);
-  }, [router]);
+  }, [router, wanted]);
 
   if (mode === undefined) return <p className="p-4 text-muted">{t("common.loading")}</p>;
   if (mode === null) {
