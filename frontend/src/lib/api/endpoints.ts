@@ -12,6 +12,8 @@ import type {
   CostSummary,
   FinalStatus,
   Storyboard,
+  LibraryPaper,
+  PaperRead,
   StudioMode,
   StoryboardExample,
   PaperEstimate,
@@ -212,6 +214,9 @@ export const runpod = {
 
 export const papers = {
   status: () => request<PaperStatus>("/papers/status"),
+  /** 논문 보관함: 읽은 결과는 프로젝트 · 모드와 상관없이 다시 쓴다(무료). */
+  library: () => request<LibraryPaper[]>("/papers/library"),
+  read: (sha256: string, readId: string) => request<PaperRead>(`/papers/library/${sha256}/reads/${readId}`),
   estimate: (projectId: number, file: File, focus: string) =>
     request<PaperEstimate>(`/projects/${projectId}/papers/estimate`, { method: "POST", body: paperForm(file, focus) }),
   extract: (projectId: number, file: File, focus: string, costJobId: number) => {

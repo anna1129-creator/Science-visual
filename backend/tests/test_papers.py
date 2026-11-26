@@ -207,3 +207,31 @@ def test_env_file_loads_values_but_skips_blanks_and_existing(tmp_path, monkeypat
     assert os.environ["SVS_TEST_A"] == "hello" and os.environ["SVS_TEST_B"] == "quoted" and os.environ["SVS_TEST_C"] == "old"
     monkeypatch.delenv("SVS_TEST_A")
     monkeypatch.delenv("SVS_TEST_B")
+
+
+@pytest.mark.asyncio
+async def test_reads_go_to_shared_library_and_are_offered_again(client, app):
+    """읽은 결과는 논문 보관함에 남고(PDF 는 저장 안 함), 같은 논문을 다른 프로젝트에서 견적하면 '이미 읽음'을 알려 준다."""
+    app.state.paper_client = FakeClient(PAYLOAD)
+    project = await make_project(client, "Library A")
+    await _approve(client, project["id"])
+    pdf = make_pdf([PAGE1, PAGE2])
+    files = {"file": ("ha2024.pdf", pdf, "application/pdf")}
+    job_id = await _cost_approve(client, project["id"], files)
+    res = await client.post(f"/projects/{project['id']}/papers/extract", files=files, data={"cost_job_id": str(job_id)})
+    assert res.status_code == 200, res.text
+    summary = res.json()["read"]
+    assert summary["kind"] == "structure" and summary["values_count"] == 3 and summary["verified_count"] == 2
+    shelf = (await client.get("/papers/library")).json()
+    assert len(shelf) == 1 and shelf[0]["file"] == "ha2024.pdf" and shelf[0]["pages"] == 2
+    sha = shelf[0]["sha256"]
+    full = (await client.get(f"/papers/library/{sha}/reads/{summary['id']}")).json()
+    assert [v["field"] for v in full["result"]["values"]] == ["edge", "shell_thickness", "gap_depth"]
+    assert not list((app.state.settings.storage_dir / "papers").rglob("*.pdf"))  # PDF 는 남기지 않음
+    other = await make_project(client, "Library B")
+    est = (await client.post(f"/projects/{other['id']}/papers/estimate", files=files)).json()
+    assert est["previous_read"]["id"] == summary["id"] and est["sha256"] == sha
+    missing = await client.get(f"/papers/library/{sha}/reads/20260101000000_abcdef")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "paper_read_not_found"
+    bad = await client.get("/papers/library/notasha/reads/x")
+    assert bad.status_code == 404

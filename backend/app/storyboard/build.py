@@ -64,6 +64,19 @@ def structure_for(sb: Storyboard, warnings: list[dict], **override) -> dict:
         raise StoryboardError("storyboard_bad_structure", message=str(exc)[:300]) from exc
 
 
+SOURCE_KIND = {"stated_in_text": "paper", "measured_from_figure": "estimate", "assumed": "user"}
+
+
+def sources_for(sb: Storyboard, structure: dict) -> dict:
+    """줄거리 값의 출처(쪽 · 인용 · 근거 종류)를 장면의 구조 값마다 붙인다. 값이 줄거리와 같은 칸만(비교 장면에서 바꾼 금속 등은 뺌)."""
+    out = {}
+    for p in sb.subject.params:
+        if p.name in structure and structure[p.name] == p.value:
+            out[p.name] = {"kind": SOURCE_KIND[p.basis], "value": p.value, "label": (sb.reference or sb.title)[:300],
+                           "page": p.page, "quote": p.quote or None, "note": None}
+    return out
+
+
 def radius_of(structure: dict) -> float:
     """만든 모양을 덮는 구의 반지름(원점 기준)."""
     coarse = {**structure, "resolution": 48} if structure.get("model") == "helicoid" else structure  # 크기만 재므로 거칠게
@@ -199,7 +212,7 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
     def add(oid: str, name: str, structure: dict, material: dict, position=(0.0, 0.0, 0.0), visible=False) -> Track:
         objects.append({"id": oid, "name": name, "type": "geometry", "visible": True, "opacity": 1.0,
                         "transform": {"position": list(position), "rotation": rotation, "scale": [1.0, 1.0, 1.0]},
-                        "material": material, "shape": {"kind": "chiral", "chiral": structure}})
+                        "material": material, "shape": {"kind": "chiral", "chiral": structure, "sources": sources_for(sb, structure)}})
         tracks[oid] = Track(position, visible=visible, opacity=1.0 if visible else 0.0)
         return tracks[oid]
 

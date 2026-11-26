@@ -1,17 +1,18 @@
 """논문 PDF 읽기(Claude API): 상태 · 견적 · 값 뽑기. PDF 는 저장하지 않는다."""
 
 
+import hashlib
+
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import hashlib
-
 from app.config import Settings
 from app.costs import service as cs
-from app.llm import provider as llm_provider
 from app.deps import get_session, get_settings
 from app.errors import api_error
+from app.llm import provider as llm_provider
 from app.papers import extract as paper_extract
+from app.papers import library
 from app.projects.models import Project
 from app.projects.scene import Scene
 from app.publication import rules as publication_rules
@@ -142,7 +143,10 @@ async def estimate(project_id: int, request: Request, file: UploadFile = File(..
                                        items=[item], idempotency_key=key, extra=extra, minutes=3.0)
     except cs.CostError as exc:
         raise api_error(exc.http, exc.code, **exc.params) from exc
-    return {**found, "cost_job": await cs.job_out(session, job, state)}
+    previous = library.latest_read(settings.storage_dir, hashlib.sha256(pdf).hexdigest(), "structure")
+    # 이미 읽은 논문이면 알려 준다(보관함의 결과를 무료로 다시 쓸 수 있게)
+    return {**found, "cost_job": await cs.job_out(session, job, state), "previous_read": previous,
+            "sha256": hashlib.sha256(pdf).hexdigest()}
 
 
 @router.post("/projects/{project_id}/papers/extract")
@@ -182,4 +186,25 @@ async def extract(project_id: int, request: Request, file: UploadFile = File(...
     paper_extract.log_request(settings.storage_dir / "ai_requests.jsonl", project_id=project_id, filename=file.filename or "paper.pdf",
                               pdf=pdf, result=result)
     result["disclosure"] = publication_rules.disclosures(publication, [FEATURE])
+    result["read"] = library.save_read(settings.storage_dir, sha256=hashlib.sha256(pdf).hexdigest(), file=file.filename or "paper.pdf",
+                                       pages=len(paper_extract.quotes.page_texts(pdf)), kind="structure",
+                                       project_id=project_id, provider=provider, focus=focus, result=result)
     return result
+
+
+@router.get("/papers/library")
+async def paper_library(settings: Settings = Depends(get_settings)):
+    """논문 보관함: 읽은 논문과 읽기 요약(모든 프로젝트 · 모드 공통)."""
+    return library.listing(settings.storage_dir)
+
+
+@router.get("/papers/library/{sha256}/reads/{read_id}")
+async def paper_read(sha256: str, read_id: str, settings: Settings = Depends(get_settings)):
+    """읽은 결과 하나(값 · 쪽 · 인용 · 확인 여부 · 단계 · 줄거리). 다시 쓰는 데 돈이 들지 않는다."""
+    try:
+        read = library.get_read(settings.storage_dir, sha256, read_id)
+    except ValueError:
+        read = None
+    if read is None:
+        raise api_error(404, "paper_read_not_found")
+    return read

@@ -13,6 +13,8 @@ import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 import { isPdf, takePendingPdf } from "./pendingPdf";
 import { AiCinematic } from "./AiCinematic";
+import { PaperLibrary } from "@/features/papers/PaperLibrary";
+import type { PaperRead, PaperReadSummary } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
 
 const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness", "note"];
@@ -53,6 +55,7 @@ export function StoryboardPage() {
     setDraftIdState(id);
   };
   const [gate, setGate] = useState<PolicyGate | null>(null);
+  const [previous, setPrevious] = useState<{ sha: string; read: PaperReadSummary } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [estimate, setEstimate] = useState<PaperEstimate | null>(null);
@@ -150,8 +153,19 @@ export function StoryboardPage() {
       setEstimate(est);
       setGate(await projectGate(id, "ai_text_assist"));
       if (est.cost_job.job_status === "approved") readPaper(est.cost_job.id);
+      else if (est.previous_read && est.sha256) setPrevious({ sha: est.sha256, read: est.previous_read }); // 이미 읽은 논문: 먼저 무료로 다시 쓸지 묻는다
       else setCostAsk(true);
     });
+
+  /** 보관함의 읽기 결과로 줄거리 불러오기(돈이 들지 않음). */
+  const useRead = (read: PaperRead) => {
+    setPrevious(null);
+    if (read.result.storyboard) {
+      setBoard(read.result.storyboard);
+      setChecks(read.result.storyboard_quotes ?? []);
+      setPreview(null);
+    } else setError(new Error(t("story.aiFailed", { reason: read.result.storyboard_error ?? "" })));
+  };
 
   const change = (patch: Partial<Storyboard>) => {
     setBoard((b) => (b ? { ...b, ...patch } : b));
@@ -226,6 +240,23 @@ export function StoryboardPage() {
               </Button>
             </div>
           ) : null}
+          {previous ? (
+            <Notice tone="info">
+              <div>{t("paper.previous", { date: previous.read.created_at.slice(0, 16).replace("T", " "), values: previous.read.values_count })}</div>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <Button variant="primary" onClick={() => void run("read", async () => useRead(await papers.read(previous.sha, previous.read.id)))}>
+                  {t("paper.loadPrevious")}
+                </Button>
+                <Button onClick={() => { setPrevious(null); setCostAsk(true); }}>{t("paper.readAgain")}</Button>
+              </div>
+            </Notice>
+          ) : null}
+          <details className="rounded border border-line p-2">
+            <summary className="cursor-pointer text-[12px] font-medium">{t("paper.library")}</summary>
+            <div className="mt-2">
+              <PaperLibrary onUse={useRead} />
+            </div>
+          </details>
           {costAsk && estimate ? (
             <CostApprovalDialog
               gate={gate}

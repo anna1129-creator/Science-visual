@@ -357,6 +357,37 @@ export interface PaperEstimate {
   max_output_tokens: number;
   max_cost_usd: number | null;
   cost_job: CostJob;
+  /** 이 논문을 이미 읽었으면 그 요약(보관함에서 무료로 다시 씀). */
+  previous_read?: PaperReadSummary | null;
+  sha256?: string;
+}
+
+/** 논문 보관함의 읽기 요약(모든 프로젝트 · 모드 공통). kind: structure = 3D 구조 값 · 줄거리. */
+export interface PaperReadSummary {
+  id: string;
+  kind: string;
+  created_at: string;
+  project_id: number;
+  model: string | null;
+  provider: string;
+  cost_usd: number | null;
+  focus: string;
+  prompt_version: string | null;
+  values_count: number;
+  verified_count: number;
+}
+
+export interface LibraryPaper {
+  sha256: string;
+  file: string;
+  title: string;
+  pages: number;
+  first_seen: string;
+  reads: PaperReadSummary[];
+}
+
+export interface PaperRead extends PaperReadSummary {
+  result: Pick<PaperResult, "values" | "steps" | "storyboard" | "storyboard_error" | "storyboard_quotes" | "usage" | "model">;
 }
 
 export interface PaperValue {
@@ -393,6 +424,8 @@ export interface PaperResult {
   storyboard_error: string | null;
   storyboard_quotes: { name: string; basis: string; verified: boolean; verified_page: number | null }[];
   cost_job?: CostJob;
+  /** 보관함에 저장된 이 읽기의 요약. */
+  read?: PaperReadSummary;
 }
 
 /** 최종 영상(GPU 결과 모음) 상태. missing 은 빠진 프레임 번호 구간 [처음, 끝]. */
