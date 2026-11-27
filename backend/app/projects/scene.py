@@ -347,6 +347,7 @@ class Effects(Strict):
     dust_count: int = Field(120, ge=0, le=600)
     light_sweep: bool = False
     sweep_degrees: float = Field(40.0, ge=0, le=180)
+    floor: bool = True  # 시네마틱 연출의 광택 바닥(끄면 물체만 떠 있음)
 
 
 CameraMove = Literal["manual", "static", "scale_zoom_in", "pull_back_reveal", "orbit_left", "orbit_right", "crane_over", "push_hold_pull",

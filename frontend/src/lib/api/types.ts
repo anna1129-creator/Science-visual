@@ -269,6 +269,8 @@ export interface Effects {
   dust_count: number;
   light_sweep: boolean;
   sweep_degrees: number;
+  /** 시네마틱 광택 바닥(없으면 켜짐). */
+  floor?: boolean;
 }
 
 export interface Section {

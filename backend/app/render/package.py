@@ -464,7 +464,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "warnings": b.warnings,
         "materials": list(b.materials.values()),
         "captions": {"count": len(caption_list), "font": captions.font_report()} if caption_list else None,
-        "look": {"name": look, "decorative": LOOK_DECOR.get(look, []) + _effect_decor(effects),
+        "look": {"name": look, "decorative": [d for d in LOOK_DECOR.get(look, []) if not (d == "glossy floor" and effects.get("floor") is False)] + _effect_decor(effects),
                  "view_transform": "AgX" if look in ("cinematic", "studio") else "Standard"},
     }
 

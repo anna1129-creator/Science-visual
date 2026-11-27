@@ -481,7 +481,7 @@ def setup_cinematic(scene, pkg, camera, look="cinematic"):
 
     # 광택 바닥(위쪽 축 기준 장면 아래) — 시네마틱만
     floor_h = Vector(bounds["min"]).dot(up) - 0.04 * r  # 물체마다 반지름으로 잡은 최저점(회전해도 안 뚫음)
-    if L["floor"]:
+    if L["floor"] and effects.get("floor", True):  # 사용자가 바닥을 끌 수 있음
         _floor(scene, c, r, up, side, floor_h)
     _bokeh(scene, pkg, cam0, up, r, L["bokeh"])
     dust = _dust(scene, c, r, int(effects.get("dust_count", 0)) if effects.get("dust") else 0)

@@ -63,6 +63,15 @@ export function StylePanel() {
   return (
     <div className="flex flex-col gap-3 p-2 text-[12px]">
       <section className="flex flex-col gap-1.5">
+        <h3 className="text-[11px] font-semibold tracking-wide text-muted uppercase">{t("style.show")}</h3>
+        <Toggle label={t("style.grid")} checked={scene.view.grid} onChange={(grid) => edit((s) => ({ ...s, view: { ...s.view, grid } }))} />
+        <Toggle label={t("style.axes")} checked={scene.view.axes} onChange={(axes) => edit((s) => ({ ...s, view: { ...s.view, axes } }))} />
+        <p className="text-[11px] text-muted">{t("style.helpersNote")}</p>
+        <Toggle label={t("style.floor")} checked={fx.floor !== false} onChange={(floor) => setAnim((a) => ({ ...a, effects: { ...(a.effects ?? emptyEffects()), floor } }))} />
+        <p className="text-[11px] text-muted">{t("style.floorNote")}</p>
+      </section>
+
+      <section className="flex flex-col gap-1.5">
         <h3 className="text-[11px] font-semibold tracking-wide text-muted uppercase">{t("style.texts")}</h3>
         <Toggle label={t("style.captionsOn")} checked={captionsOn} onChange={(on) => setAnim((a) => ({ ...a, captions_on: on }))} />
         <Toggle label={t("effects.scaleBar")} checked={fx.scale_bar} onChange={(scale_bar) => setAnim((a) => ({ ...a, effects: { ...(a.effects ?? emptyEffects()), scale_bar } }))} />

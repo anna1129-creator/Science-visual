@@ -12,6 +12,7 @@ import { sameBounds, visibleBounds } from "./bounds";
 import { fitDistance, gridCell, sectionPlane, sphereOfBounds, upVector, viewDirection, type ViewPreset } from "./cameraViews";
 import { SceneContent } from "./SceneContent";
 import { DrawLayer } from "@/features/studios/shots/DrawLayer";
+import { SpinHelper } from "@/features/studios/animation/SpinHelper";
 import { useDraw } from "@/features/studios/shots/drawStore";
 import { AnimationCamera } from "../animation/AnimationCamera";
 import { useShownScene } from "../animation/useShownScene";
@@ -219,6 +220,7 @@ export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Se
       {view.axes ? <axesHelper args={[cell * 5]} userData={{ helper: true }} /> : null}
       <OrbitControls key={view.up_axis} makeDefault enableDamping={false} enabled={!drawing} />
       <DrawLayer />
+      {preview || animated ? null : <SpinHelper />}
       <CameraController />
       <BoundsTracker />
       {preview || animated ? null : <Gizmo />}

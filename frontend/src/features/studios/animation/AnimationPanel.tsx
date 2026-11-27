@@ -16,6 +16,8 @@ import { useEditor } from "@/features/editor/state/store";
 import { centerDistance, MAX_DURATION, rescaleAnimation, SPEEDS } from "./motion";
 import { AiCinematic } from "@/features/storyboard/AiCinematic";
 import { PhotoMeasure } from "./PhotoMeasure";
+import { ModelDiagram } from "./ModelDiagram";
+import { SpinPanel } from "./SpinPanel";
 import { TubeFields } from "@/features/studios/shots/TubeFields";
 
 const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic"];
@@ -53,6 +55,7 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
   const setTimeline = useEditor((s) => s.setTimeline);
   const [other, setOther] = useState<string>("");
   const [rendering, setRendering] = useState(false);
+  const [spinOpen, setSpinOpen] = useState(false);
   void series;
 
   const object = findObject(scene, selectedId);
@@ -78,6 +81,17 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
         </Select>
       </div>
 
+      <details open={spinOpen} onToggle={(e) => setSpinOpen((e.currentTarget as HTMLDetailsElement).open)} className="border-b border-line">
+        <summary className="flex cursor-pointer items-baseline gap-2 px-2 py-1.5 text-[12px] font-semibold">
+          <span className="num text-muted">↻</span>
+          {t("spin.title")}
+          <span className="truncate text-[10px] font-normal text-muted">{t("spin.hint")}</span>
+        </summary>
+        <div className="pb-2">
+          {spinOpen && object && object.type !== "light" ? <SpinPanel object={object} /> : <p className="px-2 text-muted">{t("anim.pickObject")}</p>}
+        </div>
+      </details>
+
       <Group n={1} title={t("anim.structure")} hint={t("anim.structureHint")}>
         {!object ? <p className="px-2 text-muted">{t("anim.pickObject")}</p> : null}
         {object?.shape?.kind === "chiral" ? (
@@ -85,6 +99,7 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
             <div className="px-2">
               <Badge tone={sourced ? "ok" : "warn"}>{sourced ? t("anim.sourced", { count: sourced }) : t("anim.noSources")}</Badge>
             </div>
+            {object.shape.chiral ? <ModelDiagram structure={object.shape.chiral} /> : null}
             <ChiralStructureSection object={object} patch={patchOf(object.id)} />
             <PhotoMeasure object={object} patch={patchOf(object.id)} />
           </>
