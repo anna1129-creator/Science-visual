@@ -16,6 +16,7 @@ from app.storyboard.examples import EXAMPLES
 from app.storyboard.schema import Storyboard
 
 router = APIRouter(tags=["storyboard"])
+STYLE_MODE = {"structure": "molecular", "scientific": "dataviz", "cinematic": "animation"}
 
 
 class StoryboardIn(BaseModel):
@@ -49,7 +50,8 @@ async def preview(body: StoryboardIn):
 async def make_project(body: StoryboardIn, session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
     """줄거리로 장면을 만들어 새 프로젝트에(또는 비어 있는 프로젝트에) 저장. 물체가 있는 프로젝트는 덮어쓰지 않는다."""
     scene, warnings = await _scene(body.storyboard)
-    scene["mode"] = "animation"  # 논문 → 영상 장면은 3D 애니메이션 모드
+    # 영상 방향 → 편집 스튜디오(사용자 결정 2026-11-27): ① 분자 · 나노구조 3D → 분자 시각화, ② 과학 시각화 → 데이터 시각화, ③ 시네마틱 → 3D 애니메이션
+    scene["mode"] = STYLE_MODE[body.storyboard.style]
     sb = body.storyboard
     description = "\n".join([sb.reference, sb.note]).strip()[:2000]
     if body.project_id is not None:

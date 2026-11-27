@@ -370,8 +370,8 @@ class Animation(Strict):
         return self
 
 
-Mode = Literal["animation", "dataviz", "simulation"]
-MODES = ("animation", "dataviz", "simulation")
+Mode = Literal["animation", "molecular", "dataviz", "simulation"]
+MODES = ("animation", "molecular", "dataviz", "simulation")
 
 
 class Scene(Strict):

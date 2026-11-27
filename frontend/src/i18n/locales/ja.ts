@@ -102,6 +102,8 @@ export const ja: Messages = {
   "editor.hierarchy": "シーン階層",
   "editor.inspector": "プロパティ",
   "editor.data": "データ",
+  "studio.molecular": "分子可視化",
+  "studio.molecularAbout": "分子・ナノ構造を正確な形で作り、構造が見えるように見せます（論文 → 動画の ①）。",
   "cine.show": "演出を見る・AI 動画を作る（1080p）",
   "cine.about": "劇的な印象はカメラだけで作ります。遠くからスケールを越えて一気に寄る、引いて見せる、向きを変えて回る。形は変えず、光の粒などの装飾も入れません。",
   "cine.plan": "{count} 場面 · {seconds} 秒 · 約 ${usd}",

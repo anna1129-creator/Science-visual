@@ -652,7 +652,7 @@ export interface Caption {
 }
 
 /** 제작 모드 — 프로젝트 하나에 하나. */
-export type StudioMode = "animation" | "dataviz" | "simulation";
+export type StudioMode = "animation" | "molecular" | "dataviz" | "simulation";
 
 export interface Animation {
   duration: number;

@@ -101,6 +101,8 @@ export const en = {
   "editor.hierarchy": "Scene Hierarchy",
   "editor.inspector": "Properties Inspector",
   "editor.data": "Data",
+  "studio.molecular": "Molecular Visualization",
+  "studio.molecularAbout": "Build molecules and nanostructures with accurate shapes and show the structure clearly (Paper → video direction ①).",
   "cine.show": "View direction · make AI video (1080p)",
   "cine.about": "The drama comes only from the camera: a scale-crossing zoom in from far away, pull-back reveals, orbits that change direction. The shape is not changed and no decorative particles are added.",
   "cine.plan": "{count} scenes · {seconds} s · about ${usd}",

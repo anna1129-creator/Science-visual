@@ -87,6 +87,8 @@ export function EditorPage({ projectId }: { projectId: number }) {
     setLeft(layout.left[0]);
     setRight(panel === "publication" ? "publication" : layout.right[0]);
     setBottom(panel === "timeline" && layout.bottom.includes("timeline") ? "timeline" : layout.bottom[0]);
+    const s = useEditor.getState().scene;
+    setCenter(mode === "dataviz" && !(s.charts ?? []).length && s.objects.length ? "view3d" : "chart");
   }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);

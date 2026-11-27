@@ -102,6 +102,8 @@ export const ko: Messages = {
   "editor.hierarchy": "장면 계층",
   "editor.inspector": "속성",
   "editor.data": "데이터",
+  "studio.molecular": "분자 시각화",
+  "studio.molecularAbout": "분자 · 나노구조를 정확한 모양으로 만들고 구조를 잘 보이게 보여 줘요(논문 → 영상의 ① 분자 · 나노구조 3D).",
   "cine.show": "연출 보기 · AI 영상 만들기 (1080p)",
   "cine.about": "극적인 느낌은 카메라로만 만들어요: 멀리서 크기를 넘나들며 확 다가가기, 물러나며 드러내기, 방향을 틀며 돌기. 모양은 바꾸지 않고 빛 알갱이 같은 장식도 넣지 않아요.",
   "cine.plan": "장면 {count}개 · {seconds}초 · 예상 ${usd}",

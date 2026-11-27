@@ -102,6 +102,8 @@ export const zh: Messages = {
   "editor.hierarchy": "场景层级",
   "editor.inspector": "属性检查器",
   "editor.data": "数据",
+  "studio.molecular": "分子可视化",
+  "studio.molecularAbout": "以准确形状构建分子和纳米结构并清楚展示结构（论文 → 视频的 ①）。",
   "cine.show": "查看镜头 · 生成 AI 视频（1080p）",
   "cine.about": "戏剧感只靠镜头：从远处跨越尺度快速推进、拉远揭示、转向环绕。不改变形状，也不加光点之类的装饰。",
   "cine.plan": "{count} 个场景 · {seconds} 秒 · 约 ${usd}",

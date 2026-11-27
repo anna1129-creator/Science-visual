@@ -15,7 +15,7 @@ class ProjectIn(BaseModel):
 
     name: Name
     description: Description = ""
-    mode: Literal["animation", "dataviz", "simulation"] | None = None  # 만들 때 고르는 제작 모드
+    mode: Literal["animation", "molecular", "dataviz", "simulation"] | None = None  # 만들 때 고르는 제작 모드
 
 
 class ProjectPatch(BaseModel):

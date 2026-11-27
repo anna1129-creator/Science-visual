@@ -21,7 +21,7 @@ describe("navigation", () => {
 
   it("features that are not built have no link", () => {
     const linked = NAV_ITEMS.filter((n) => n.href).map((n) => n.key);
-    expect(linked).toEqual(["dashboard", "projects", "paper", "costs", "simulation", "dataviz", "animation", "figure", "render", "settings"]);
+    expect(linked).toEqual(["dashboard", "projects", "paper", "costs", "simulation", "dataviz", "molecular", "animation", "figure", "render", "settings"]);
   });
 
   it("marks the active item", () => {
@@ -35,5 +35,6 @@ describe("navigation", () => {
     expect(activeKey("/elsewhere")).toBe("");
     expect(activeKey("/projects/4", "animation")).toBe("animation");
     expect(activeKey("/studio", "simulation")).toBe("simulation");
+    expect(activeKey("/projects/7", "molecular")).toBe("molecular");
   });
 });

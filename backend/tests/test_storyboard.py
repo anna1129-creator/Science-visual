@@ -198,3 +198,17 @@ def test_video_directions(style, look, effect):
         assert len(cam) == 2 * len(raw["shots"])
     if style == "cinematic":  # 처음은 높은 곳에서
         assert cam[0]["position"][1] > cam[1]["position"][1]
+
+
+
+@pytest.mark.asyncio
+async def test_direction_opens_matching_studio(client):
+    """① 분자 · 나노구조 3D → 분자 시각화, ② 과학 시각화 → 데이터 시각화, ③ 시네마틱 → 3D 애니메이션."""
+    import copy
+
+    for style, mode in (("structure", "molecular"), ("scientific", "dataviz"), ("cinematic", "animation")):
+        sb = copy.deepcopy(EXAMPLES["ha2024_silica_mould"])
+        sb["style"] = style
+        made = (await client.post("/storyboard/project", json={"storyboard": sb})).json()
+        project = (await client.get(f"/projects/{made['project_id']}")).json()
+        assert project["mode"] == mode and project["scene"]["mode"] == mode

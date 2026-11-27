@@ -15,7 +15,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "costs", label: "nav.costs", href: "/costs", phase: 6 },
   { key: "simulation", label: "nav.simulation", href: "/studio?mode=simulation", phase: 2 },
   { key: "dataviz", label: "nav.dataviz", href: "/studio?mode=dataviz", phase: 1 },
-  { key: "molecular", label: "nav.molecular", href: null, phase: null },
+  { key: "molecular", label: "nav.molecular", href: "/studio?mode=molecular", phase: 6 },
   { key: "medical", label: "nav.medical", href: null, phase: null },
   { key: "animation", label: "nav.animation", href: "/studio?mode=animation", phase: 4 },
   { key: "figure", label: "nav.figure", href: "/figure", phase: 5 },
@@ -23,7 +23,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "settings", label: "nav.settings", href: "/settings", phase: 1 },
 ];
 
-const MODE_KEY: Record<string, string> = { animation: "animation", dataviz: "dataviz", simulation: "simulation" };
+const MODE_KEY: Record<string, string> = { animation: "animation", molecular: "molecular", dataviz: "dataviz", simulation: "simulation" };
 
 /** 지금 주소에서 켜질 메뉴. 편집기 · 스튜디오는 프로젝트 모드(mode)에 맞는 메뉴(모르면 데이터 시각화). */
 export function activeKey(pathname: string, mode?: string | null): string {
