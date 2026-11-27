@@ -15,6 +15,7 @@ import { findObject, updateObject } from "@/features/editor/state/sceneOps";
 import { useEditor } from "@/features/editor/state/store";
 import { centerDistance, MAX_DURATION, rescaleAnimation, SPEEDS } from "./motion";
 import { AiCinematic } from "@/features/storyboard/AiCinematic";
+import { PhotoMeasure } from "./PhotoMeasure";
 
 const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic"];
 
@@ -84,6 +85,7 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
               <Badge tone={sourced ? "ok" : "warn"}>{sourced ? t("anim.sourced", { count: sourced }) : t("anim.noSources")}</Badge>
             </div>
             <ChiralStructureSection object={object} patch={patchOf(object.id)} />
+            <PhotoMeasure object={object} patch={patchOf(object.id)} />
           </>
         ) : null}
         {object && kind === "molecule" && dataset ? <MoleculeSection object={object} dataset={dataset} onCreated={onDatasetCreated} /> : null}
