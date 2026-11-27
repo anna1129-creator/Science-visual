@@ -10,6 +10,7 @@ import { useEditor } from "@/features/editor/state/store";
 import { sphereOfBounds } from "@/features/editor/viewport/cameraViews";
 import { useViewport } from "@/features/editor/viewport/viewportStore";
 import { applyShots, newShot, type ShotPlan } from "./shotCamera";
+import { ImageTo3D } from "./ImageTo3D";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
@@ -43,7 +44,7 @@ function Card({ icon, label, note, onClick }: { icon: ReactNode; label: string; 
  * 도형 모음: 눌러서 장면에 넣는다. 카이럴 모형은 실제 크기(nm) 기본값, 논문 견본은 값마다 출처가 붙는다.
  * 장면 목록이 비어 있으면 넣은 도형으로 첫 장면(크기를 넘나드는 줌인)을 만들어 바로 미리 볼 수 있게 한다.
  */
-export function ShapeGallery({ onOpenData }: { onOpenData: () => void }) {
+export function ShapeGallery({ projectId, onOpenData, onDatasetCreated }: { projectId: number; onOpenData: () => void; onDatasetCreated: (id: number) => void }) {
   const { t, tCode } = useI18n();
   const { catalog } = useChiralCatalog();
   const edit = useEditor((s) => s.edit);
@@ -93,6 +94,12 @@ export function ShapeGallery({ onOpenData }: { onOpenData: () => void }) {
           <Card key={k} icon={ICON[k]} label={t(`hierarchy.add${k[0].toUpperCase()}${k.slice(1)}` as never)} onClick={() => place(geometryObject(k, t(`hierarchy.add${k[0].toUpperCase()}${k.slice(1)}` as never)))} />
         ))}
       </div>
+      <details className="rounded border border-line p-1.5">
+        <summary className="cursor-pointer font-semibold">{t("img3d.title")}</summary>
+        <div className="mt-1">
+          <ImageTo3D projectId={projectId} onCreated={onDatasetCreated} />
+        </div>
+      </details>
       <div className="font-semibold">{t("shapes.molecule")}</div>
       <button type="button" className="rounded border border-dashed border-line p-2 text-left hover:border-accent" onClick={onOpenData}>
         {t("shapes.moleculeNote")}

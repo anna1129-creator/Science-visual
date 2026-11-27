@@ -214,7 +214,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           />
         }
       >
-        {left === "shapes" ? <ShapeGallery onOpenData={() => setLeft("data")} /> : null}
+        {left === "shapes" ? <ShapeGallery projectId={projectId} onOpenData={() => setLeft("data")} onDatasetCreated={(id) => { data.addWhenReady(id); void data.refresh(); }} /> : null}
         {left === "tables" ? <TablesPanel projectId={projectId} /> : null}
         {left === "scene" ? <SceneHierarchy /> : null}
         {left === "data" ? (
