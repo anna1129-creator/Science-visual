@@ -40,6 +40,7 @@ export function ShotList({ projectId, flush }: { projectId: number; flush: () =>
   };
   const startOf = (i: number) => shots.slice(0, i).reduce((sum, s) => sum + s.duration, 0);
   const total = shots.reduce((sum, s) => sum + s.duration, 0);
+  const view = () => (scene.camera ? { position: scene.camera.position, target: scene.camera.target, fov: scene.camera.fov } : null);
 
   return (
     <div className="flex h-full flex-col gap-1 overflow-auto p-2 text-[12px]">
@@ -72,6 +73,12 @@ export function ShotList({ projectId, flush }: { projectId: number; flush: () =>
             {objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </Select>
           <div className="flex items-center gap-0.5">
+            {s.move === "manual" ? (
+              <>
+                <Button title={t("shots.saveStartHint")} onClick={() => { const v = view(); if (v) change(i, { start_view: v }); }}>{s.start_view ? "✓ " : ""}{t("shots.saveStart")}</Button>
+                <Button title={t("shots.saveEndHint")} onClick={() => { const v = view(); if (v) change(i, { end_view: v }); }}>{s.end_view ? "✓ " : ""}{t("shots.saveEnd")}</Button>
+              </>
+            ) : null}
             <input type="checkbox" title={t("shots.caption")} aria-label={t("shots.caption")} checked={s.caption} onChange={(e) => change(i, { caption: e.target.checked })} />
             <Button variant="ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="up">↑</Button>
             <Button variant="ghost" disabled={i === shots.length - 1} onClick={() => move(i, 1)} aria-label="down">↓</Button>

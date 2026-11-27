@@ -36,4 +36,13 @@ describe("shot camera", () => {
     expect(shots.map((s) => [s.title, s.duration])).toEqual([["A", 3], ["B", 5]]);
     expect(shots[0].move).not.toBe(shots[1].move);
   });
+
+  it("manual shot moves from the saved start view to the saved end view", () => {
+    const start = { position: [0, 0, 10] as [number, number, number], target: [0, 0, 0] as [number, number, number], fov: 35 };
+    const end = { position: [10, 0, 0] as [number, number, number], target: [0, 0, 0] as [number, number, number], fov: 50 };
+    const shots: ShotPlan[] = [{ ...newShot(null, "Mine", 0), move: "manual", duration: 4, start_view: start, end_view: end }, { ...newShot(null, "Next", 1), duration: 2 }];
+    const out = applyShots(anim, shots, scene, whole);
+    expect(out.camera[0]).toEqual({ time: 0, ...start });
+    expect(out.camera[1]).toMatchObject({ time: 3.98, position: [10, 0, 0], fov: 50 });
+  });
 });

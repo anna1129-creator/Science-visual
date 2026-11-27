@@ -337,7 +337,7 @@ class Effects(Strict):
     sweep_degrees: float = Field(40.0, ge=0, le=180)
 
 
-CameraMove = Literal["static", "scale_zoom_in", "pull_back_reveal", "orbit_left", "orbit_right", "crane_over", "push_hold_pull",
+CameraMove = Literal["manual", "static", "scale_zoom_in", "pull_back_reveal", "orbit_left", "orbit_right", "crane_over", "push_hold_pull",
                      "tracking_turn", "arc_tilt"]
 
 
@@ -351,6 +351,9 @@ class ShotPlan(Strict):
     move: CameraMove = "orbit_left"
     target: str | None = Field(None, pattern=ID_PATTERN)  # 카메라가 볼 물체(없으면 장면 전체)
     caption: bool = True
+    # move = manual: 사용자가 화면을 움직여 저장한 시작 · 끝 화면(그 사이를 부드럽게 잇는다)
+    start_view: Camera | None = None
+    end_view: Camera | None = None
 
 
 class Animation(Strict):

@@ -2,8 +2,8 @@ import type { Animation, CameraKey, Caption, Scene, SceneObject, Vec3 } from "@/
 import { chiralWidth } from "@/features/editor/chirality/structures/catalog";
 
 /** 장면 목록의 카메라 움직임(서버 scene.py CameraMove 와 같은 이름). 극적인 느낌은 카메라로만, 모양 값은 바꾸지 않는다. */
-export type CameraMove = "static" | "scale_zoom_in" | "pull_back_reveal" | "orbit_left" | "orbit_right" | "crane_over" | "push_hold_pull" | "tracking_turn" | "arc_tilt";
-export const CAMERA_MOVES: CameraMove[] = ["scale_zoom_in", "pull_back_reveal", "orbit_left", "orbit_right", "crane_over", "push_hold_pull", "tracking_turn", "arc_tilt", "static"];
+export type CameraMove = "manual" | "static" | "scale_zoom_in" | "pull_back_reveal" | "orbit_left" | "orbit_right" | "crane_over" | "push_hold_pull" | "tracking_turn" | "arc_tilt";
+export const CAMERA_MOVES: CameraMove[] = ["manual", "scale_zoom_in", "pull_back_reveal", "orbit_left", "orbit_right", "crane_over", "push_hold_pull", "tracking_turn", "arc_tilt", "static"];
 
 export interface ShotPlan {
   id: string;
@@ -13,11 +13,15 @@ export interface ShotPlan {
   move: CameraMove;
   target: string | null;
   caption: boolean;
+  /** move = manual: 화면을 직접 움직여 저장한 시작 · 끝 화면. */
+  start_view?: View | null;
+  end_view?: View | null;
 }
+export interface View { position: Vec3; target: Vec3; fov: number }
 
 /** 움직임 하나 = 시간 비율 f(0~1)마다 방향(방위각 · 고도, 도) · 거리(반지름의 배수) · 옆으로 비켜 감(반지름의 배수). */
 type Point = { f: number; az: number; el: number; d: number; shift?: number };
-const PATHS: Record<CameraMove, Point[]> = {
+const PATHS: Record<Exclude<CameraMove, "manual">, Point[]> = {
   static: [{ f: 0, az: 0, el: 20, d: 3.5 }, { f: 1, az: 0, el: 20, d: 3.5 }],
   // 크기를 넘나드는 줌인: 아주 멀리(작은 점)에서 확 다가가 표면 접사까지
   scale_zoom_in: [{ f: 0, az: 0, el: 15, d: 60 }, { f: 0.55, az: 6, el: 18, d: 6 }, { f: 1, az: 12, el: 20, d: 1.8 }],
@@ -50,7 +54,17 @@ export function objectSphere(obj: SceneObject | null, scene: { center: Vec3; rad
 }
 
 /** 장면 하나의 카메라 키. last 가 아니면 마지막 키를 GAP 만큼 앞당긴다. */
-export function shotKeys(move: CameraMove, t0: number, duration: number, sphere: { center: Vec3; radius: number }, up: "y" | "z", baseAz: number, fov: number, last: boolean): CameraKey[] {
+/** 직접 정한 장면: 저장한 시작 화면 → 끝 화면(없으면 시작 화면에 머묾). */
+export function manualKeys(start: View, end: View | null | undefined, t0: number, duration: number, last: boolean): CameraKey[] {
+  const t1 = last ? t0 + duration : Math.max(t0 + duration * 0.9, t0 + duration - GAP);
+  const b = end ?? start;
+  return [
+    { time: round(t0), position: start.position, target: start.target, fov: start.fov },
+    { time: round(t1), position: b.position, target: b.target, fov: b.fov },
+  ];
+}
+
+export function shotKeys(move: Exclude<CameraMove, "manual">, t0: number, duration: number, sphere: { center: Vec3; radius: number }, up: "y" | "z", baseAz: number, fov: number, last: boolean): CameraKey[] {
   const { center, radius } = sphere;
   const r = radius > 0 ? radius : 1;
   return PATHS[move].map((p, i, all) => {
@@ -77,7 +91,9 @@ export function applyShots(anim: Animation, shots: ShotPlan[], scene: Pick<Scene
   shots.forEach((shot, i) => {
     const obj = shot.target ? (scene.objects.find((o) => o.id === shot.target) ?? null) : null;
     const sphere = objectSphere(obj, whole);
-    camera.push(...shotKeys(shot.move, t, shot.duration, sphere, up, 35 + i * 25, fov, i === shots.length - 1));
+    const last = i === shots.length - 1;
+    if (shot.move === "manual" && shot.start_view) camera.push(...manualKeys(shot.start_view, shot.end_view, t, shot.duration, last));
+    else camera.push(...shotKeys(shot.move === "manual" ? "static" : shot.move, t, shot.duration, sphere, up, 35 + i * 25, fov, last));
     if (shot.caption && shot.title.trim()) captions.push({ start: round(t), end: round(t + shot.duration), title: shot.title.trim(), subtitle: shot.subtitle, place: "lower_left", visible: true });
     if (i > 0) cuts.push(round(t));
     t += shot.duration;
