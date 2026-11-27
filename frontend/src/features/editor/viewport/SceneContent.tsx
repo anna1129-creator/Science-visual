@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import type { Group, Plane } from "three";
-import { Curve, DoubleSide, MathUtils, TubeGeometry, Vector3 } from "three";
+import { CatmullRomCurve3, Curve, CurvePath, DoubleSide, LineCurve3, MathUtils, TubeGeometry, Vector3 } from "three";
 import type { Dataset, Helix, Scene, SceneObject, Series } from "@/lib/api/types";
 import { helixPoint, mirrorSign } from "../chirality/chirality";
 import { ChiralMesh } from "../chirality/structures/ChiralMesh";
@@ -88,10 +88,31 @@ function useHelixGeometry(helix: Helix | null | undefined): TubeGeometry | null 
   return geometry;
 }
 
+/** 그린 선 → 관. 부드럽게면 Catmull-Rom(렌더의 geometry.catmull_rom 과 같은 곡선), 아니면 꺾인 선 그대로. */
+function useTubeGeometry(tube: NonNullable<SceneObject["shape"]>["tube"]): TubeGeometry | null {
+  const key = tube ? JSON.stringify(tube) : "";
+  const geometry = useMemo(() => {
+    if (!tube || tube.points.length < 2) return null;
+    const pts = tube.points.map((p) => new Vector3(...p));
+    let curve: Curve<Vector3>;
+    if (tube.smooth) curve = new CatmullRomCurve3(pts, tube.closed, "catmullrom", 0.5);
+    else {
+      const path = new CurvePath<Vector3>();
+      const all = tube.closed ? [...pts, pts[0]] : pts;
+      for (let i = 0; i < all.length - 1; i++) path.add(new LineCurve3(all[i], all[i + 1]));
+      curve = path;
+    }
+    return new TubeGeometry(curve, Math.min(4000, Math.max(16, tube.points.length * 8)), tube.radius, 12, tube.closed && tube.smooth);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  return geometry;
+}
+
 /** 참고용 기본 도형. 크기는 안쪽 스케일로. 나선은 helix 설정 그대로(크기 칸은 쓰지 않음). */
 function ShapeMesh({ object, planes, wireframe, onPick }: { object: SceneObject; planes: Plane[]; wireframe: boolean; onPick: () => void }) {
   const shape = object.shape!;
   const helix = useHelixGeometry(shape.kind === "helix" ? shape.helix : null);
+  const tube = useTubeGeometry(shape.kind === "tube" ? shape.tube : null);
   const scale: [number, number, number] = shape.kind === "plane" ? [shape.size[0], shape.size[1], 1] : shape.size;
   const click = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
@@ -110,6 +131,13 @@ function ShapeMesh({ object, planes, wireframe, onPick }: { object: SceneObject;
     />
   );
   if (shape.kind === "chiral") return <ChiralMesh object={object} planes={planes} wireframe={wireframe} onPick={onPick} />;
+  if (shape.kind === "tube") {
+    return tube ? (
+      <mesh key="tube" geometry={tube} onClick={click}>
+        {material}
+      </mesh>
+    ) : null;
+  }
   if (shape.kind === "helix") {
     return helix ? (
       <mesh key="helix" geometry={helix} onClick={click}>

@@ -57,16 +57,26 @@ class Helix(Strict):
     tube_radius: float = Field(0.05, gt=0, le=1000)
 
 
+class Tube(Strict):
+    """화면에 직접 그린 선 → 관. points 는 물체 좌표(장면 단위), smooth 면 점 사이를 부드러운 곡선으로 잇는다."""
+
+    points: list[Vec3] = Field(min_length=2, max_length=1000)
+    radius: float = Field(0.05, gt=0, le=1e6)
+    smooth: bool = True
+    closed: bool = False
+
+
 class Shape(Strict):
     """참고용 기본 도형. 나선은 size 대신 helix 설정, 카이랄 구조는 chiral 설정(nm)으로 크기를 정한다.
 
     sources: 카이랄 구조 값마다 출처(칸 이름 → Source). 출처가 말하는 값과 지금 값이 다르면 화면이 알린다.
     """
 
-    kind: Literal["box", "sphere", "plane", "helix", "chiral"]
+    kind: Literal["box", "sphere", "plane", "helix", "chiral", "tube"]
     size: Size3 = [1.0, 1.0, 1.0]
     helix: Helix | None = None
     chiral: ChiralStructure | None = None
+    tube: Tube | None = None
     sources: dict[str, Source] = Field(default_factory=dict, max_length=MAX_SOURCES)
 
     @model_validator(mode="after")
@@ -76,6 +86,8 @@ class Shape(Strict):
             self.helix = Helix()
         if self.kind == "chiral" and self.chiral is None:
             self.chiral = ParticleHelix()
+        if self.kind == "tube" and self.tube is None:
+            raise ValueError("tube shape needs points")
         if self.sources:
             if self.chiral is None:
                 raise ValueError("sources need chiral settings")

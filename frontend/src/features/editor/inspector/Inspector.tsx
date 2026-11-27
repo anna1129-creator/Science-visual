@@ -13,6 +13,7 @@ import { AnalysisSection } from "./AnalysisSection";
 import { DataSection } from "./DataSection";
 import { AppearanceSection, GeometrySection, LightSection, ObjectSection, TransformSection } from "./sections";
 import { TimeSection } from "./TimeSection";
+import { TubeFields } from "@/features/studios/shots/TubeFields";
 
 /** 고른 물체의 속성. 계산 설정(다시 계산)과 화면 설정(바로 반영)을 나눠 보여 준다. */
 export function Inspector({ datasets, series, onDatasetCreated }: { datasets: Dataset[]; series: Series[]; onDatasetCreated: (id: number, position: Vec3 | null) => void }) {
@@ -44,7 +45,8 @@ export function Inspector({ datasets, series, onDatasetCreated }: { datasets: Da
       {hasData && kind !== "molecule" ? <DataSection object={object} dataset={dataset} derivation={derivation} series={seriesOf} patch={patch} /> : null}
       <TransformSection object={object} patch={patch} extent={extent} />
       {object.type === "geometry" && object.shape?.kind === "chiral" ? <ChiralStructureSection object={object} patch={patch} /> : null}
-      {object.type === "geometry" && object.shape?.kind !== "chiral" ? <GeometrySection object={object} patch={patch} /> : null}
+      {object.type === "geometry" && object.shape?.kind === "tube" ? <TubeFields object={object} patch={patch} /> : null}
+      {object.type === "geometry" && object.shape?.kind !== "chiral" && object.shape?.kind !== "tube" ? <GeometrySection object={object} patch={patch} /> : null}
       <ChiralitySection object={object} />
       {object.type === "light" ? <LightSection object={object} patch={patch} /> : null}
       {object.type === "geometry" || (hasData && kind !== "volume") ? (

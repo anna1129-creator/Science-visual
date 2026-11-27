@@ -11,6 +11,7 @@ import { sphereOfBounds } from "@/features/editor/viewport/cameraViews";
 import { useViewport } from "@/features/editor/viewport/viewportStore";
 import { applyShots, newShot, type ShotPlan } from "./shotCamera";
 import { ImageTo3D } from "./ImageTo3D";
+import { useDraw } from "./drawStore";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
@@ -51,6 +52,8 @@ export function ShapeGallery({ projectId, onOpenData, onDatasetCreated }: { proj
   const select = useEditor((s) => s.select);
   const send = useEditor((s) => s.send);
   const bounds = useViewport((s) => s.bounds);
+  const drawing = useDraw((s) => s.drawing);
+  const setDrawing = useDraw((s) => s.setDrawing);
 
   const place = (obj: SceneObject) => {
     edit((s) => {
@@ -88,6 +91,10 @@ export function ShapeGallery({ projectId, onOpenData, onDatasetCreated }: { proj
           </div>
         </>
       ) : null}
+      <button type="button" onClick={() => setDrawing(!drawing)}
+        className={`rounded border p-2 text-left ${drawing ? "border-accent bg-accent/15" : "border-dashed border-line hover:border-accent"}`}>
+        ✎ {drawing ? t("draw.on") : t("shapes.draw")}
+      </button>
       <div className="font-semibold">{t("shapes.basic")}</div>
       <div className="grid grid-cols-2 gap-1.5">
         {BASIC.map((k) => (

@@ -11,6 +11,8 @@ import { useEditor } from "../state/store";
 import { sameBounds, visibleBounds } from "./bounds";
 import { fitDistance, gridCell, sectionPlane, sphereOfBounds, upVector, viewDirection, type ViewPreset } from "./cameraViews";
 import { SceneContent } from "./SceneContent";
+import { DrawLayer } from "@/features/studios/shots/DrawLayer";
+import { useDraw } from "@/features/studios/shots/drawStore";
 import { AnimationCamera } from "../animation/AnimationCamera";
 import { useShownScene } from "../animation/useShownScene";
 import { useViewport } from "./viewportStore";
@@ -177,6 +179,7 @@ export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Se
   const { scene, animated } = useShownScene(datasets, series);
   const select = useEditor((s) => s.select);
   const bounds = useViewport((s) => s.bounds);
+  const drawing = useDraw((s) => s.drawing);
   const { view, section } = scene;
   const radius = bounds ? sphereOfBounds(bounds).radius : null;
   const cell = gridCell(radius);
@@ -214,7 +217,8 @@ export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Se
         />
       ) : null}
       {view.axes ? <axesHelper args={[cell * 5]} userData={{ helper: true }} /> : null}
-      <OrbitControls key={view.up_axis} makeDefault enableDamping={false} />
+      <OrbitControls key={view.up_axis} makeDefault enableDamping={false} enabled={!drawing} />
+      <DrawLayer />
       <CameraController />
       <BoundsTracker />
       {preview || animated ? null : <Gizmo />}

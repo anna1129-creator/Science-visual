@@ -313,6 +313,7 @@ def _shape(b: Builder, obj: dict) -> None:
         return
     mesh = (
         geometry.helix(shape["helix"]) if kind == "helix"
+        else geometry.drawn_tube(shape["tube"]) if kind == "tube"
         else geometry.box(shape["size"]) if kind == "box"
         else geometry.plane(shape["size"]) if kind == "plane"
         else geometry.ellipsoid(shape["size"])

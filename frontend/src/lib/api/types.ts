@@ -16,7 +16,7 @@ export interface Material {
   measured_metal?: MeasuredMetal | null;
 }
 
-export type ShapeKind = "box" | "sphere" | "plane" | "helix" | "chiral";
+export type ShapeKind = "box" | "sphere" | "plane" | "helix" | "chiral" | "tube";
 export type Handedness = "right" | "left";
 
 export type ChiralModel = "particle_helix" | "helicoid" | "rod_stack" | "gammadion" | "helix_array" | "ciss_device" | "cpl_beam";
@@ -114,6 +114,8 @@ export interface Shape {
   size: Vec3;
   helix?: Helix | null;
   chiral?: ChiralStructure | null;
+  /** 화면에 직접 그린 선 → 관(물체 좌표). */
+  tube?: { points: Vec3[]; radius: number; smooth: boolean; closed: boolean } | null;
   sources?: Record<string, ChiralSource>;
 }
 

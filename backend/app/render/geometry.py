@@ -195,6 +195,32 @@ def helix_points(h: dict, per_turn: int = 64) -> np.ndarray:
     return np.column_stack([h["radius"] * np.cos(t), h["pitch"] * t / (2 * math.pi) - height / 2, sign * h["radius"] * np.sin(t)])
 
 
+def catmull_rom(points: np.ndarray, per: int = 8, closed: bool = False) -> np.ndarray:
+    """점들을 지나는 부드러운 곡선(Catmull-Rom, 화면의 CatmullRomCurve3 와 같은 성질)."""
+    p = np.asarray(points, dtype=np.float64)
+    if closed:
+        p = np.vstack([p, p[:1]])
+    if len(p) < 3:
+        return p
+    ext = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        for s in range(per):
+            u = s / per
+            out.append(0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (3 * p1 - p0 - 3 * p2 + p3) * u ** 3))
+    out.append(p[-1])
+    return np.asarray(out)
+
+
+def drawn_tube(t: dict) -> Mesh:
+    """그린 선 → 관(점 사이를 부드럽게 또는 꺾인 선 그대로)."""
+    pts = np.asarray(t["points"], dtype=np.float64)
+    path = catmull_rom(pts, 8, bool(t.get("closed"))) if t.get("smooth", True) else (np.vstack([pts, pts[:1]]) if t.get("closed") else pts)
+    v, f, _ = tube(path, float(t["radius"]), sides=12)
+    return v, f, np.zeros(len(v), dtype=np.int64)
+
+
 def helix(h: dict) -> Mesh:
     """나선 관."""
     v, f, _ = tube(helix_points(h), h["tube_radius"], sides=12)

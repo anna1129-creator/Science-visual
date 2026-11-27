@@ -16,6 +16,7 @@ import { useEditor } from "@/features/editor/state/store";
 import { centerDistance, MAX_DURATION, rescaleAnimation, SPEEDS } from "./motion";
 import { AiCinematic } from "@/features/storyboard/AiCinematic";
 import { PhotoMeasure } from "./PhotoMeasure";
+import { TubeFields } from "@/features/studios/shots/TubeFields";
 
 const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic"];
 
@@ -89,7 +90,8 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
           </>
         ) : null}
         {object && kind === "molecule" && dataset ? <MoleculeSection object={object} dataset={dataset} onCreated={onDatasetCreated} /> : null}
-        {object?.type === "geometry" && object.shape?.kind !== "chiral" ? <GeometrySection object={object} patch={patchOf(object.id)} /> : null}
+        {object?.type === "geometry" && object.shape?.kind === "tube" ? <TubeFields object={object} patch={patchOf(object.id)} /> : null}
+        {object?.type === "geometry" && object.shape?.kind !== "chiral" && object.shape?.kind !== "tube" ? <GeometrySection object={object} patch={patchOf(object.id)} /> : null}
         {object ? <ChiralitySection object={object} /> : null}
       </Group>
 

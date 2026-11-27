@@ -9,6 +9,7 @@ import { formatNumber } from "@/lib/format";
 import { useEditor, type GizmoMode } from "../state/store";
 import { axisRange, VIEW_PRESETS } from "./cameraViews";
 import { useViewport } from "./viewportStore";
+import { useDraw } from "@/features/studios/shots/drawStore";
 
 const MODES: [GizmoMode, MessageKey, string][] = [
   ["translate", "viewport.move", "w"],
@@ -26,6 +27,8 @@ export function ViewportToolbar() {
   const view = useEditor((s) => s.scene.view);
   const section = useEditor((s) => s.scene.section);
   const wireframeAll = useEditor((s) => s.wireframeAll);
+  const drawing = useDraw((s) => s.drawing);
+  const setDrawing = useDraw((s) => s.setDrawing);
   const setWireframeAll = useEditor((s) => s.setWireframeAll);
   const projectName = useEditor((s) => s.projectName);
   const bounds = useViewport((s) => s.bounds);
@@ -74,6 +77,9 @@ export function ViewportToolbar() {
         <Button onClick={() => send({ kind: "fit" })}>{t("viewport.fit")}</Button>
       </div>
       <span className="mx-1 h-5 w-px bg-line" />
+      <Button active={drawing} title={t("draw.hint")} onClick={() => setDrawing(!drawing)}>
+        ✎ {t("draw.toggle")}
+      </Button>
       <Button active={view.grid} onClick={() => setView({ grid: !view.grid })}>
         {t("viewport.grid")}
       </Button>
