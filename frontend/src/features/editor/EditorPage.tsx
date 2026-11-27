@@ -37,6 +37,8 @@ import { ChartEditor } from "@/features/studios/dataviz/ChartEditor";
 import { ChartView } from "@/features/studios/dataviz/ChartView";
 import { TablesPanel } from "@/features/studios/dataviz/TablesPanel";
 import { SimPanel } from "@/features/studios/simulation/SimPanel";
+import { ShapeGallery } from "@/features/studios/shots/ShapeGallery";
+import { ShotList } from "@/features/studios/shots/ShotList";
 import { SimResultView } from "@/features/studios/simulation/SimResultView";
 import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
@@ -171,17 +173,17 @@ export function EditorPage({ projectId }: { projectId: number }) {
       </div>
     );
   }
-  const leftLabel: Record<LeftTab, string> = { tables: t("dv.tables"), scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
+  const leftLabel: Record<LeftTab, string> = { shapes: t("shapes.tab"), tables: t("dv.tables"), scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
   const rightLabel: Record<RightTab, string> = {
     build: t("anim.tab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
     versions: t("editor.versions"), publication: t("editor.publication"),
   };
-  const bottomLabel: Record<BottomTab, string> = { jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
+  const bottomLabel: Record<BottomTab, string> = { shots: t("shots.tab"), jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
 
   return (
     <div
       className={`grid h-full min-h-[640px] grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_340px] ${
-        bottom === "nodes" || bottom === "timeline"
+        bottom === "nodes" || bottom === "timeline" || bottom === "shots"
           ? "grid-rows-[auto_minmax(320px,1fr)_auto_auto_420px] lg:grid-rows-[auto_minmax(0,1fr)_minmax(300px,45%)]"
           : "grid-rows-[auto_minmax(360px,1fr)_auto_auto_200px] lg:grid-rows-[auto_minmax(0,1fr)_200px]"
       }`}
@@ -212,6 +214,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           />
         }
       >
+        {left === "shapes" ? <ShapeGallery onOpenData={() => setLeft("data")} /> : null}
         {left === "tables" ? <TablesPanel projectId={projectId} /> : null}
         {left === "scene" ? <SceneHierarchy /> : null}
         {left === "data" ? (
@@ -299,6 +302,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
             <JobPanel jobs={data.jobs} datasets={data.datasets} refresh={data.refresh} />
           </>
         ) : null}
+        {bottom === "shots" ? <ShotList projectId={projectId} flush={save} /> : null}
         {bottom === "nodes" ? <GraphEditor datasets={data.datasets} /> : null}
         {bottom === "history" ? <HistoryPanel /> : null}
         {bottom === "timeline" ? <TimelinePanel projectId={projectId} datasets={data.datasets} series={data.series} capabilities={capabilities} flush={save} /> : null}

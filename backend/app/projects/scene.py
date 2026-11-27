@@ -337,6 +337,22 @@ class Effects(Strict):
     sweep_degrees: float = Field(40.0, ge=0, le=180)
 
 
+CameraMove = Literal["static", "scale_zoom_in", "pull_back_reveal", "orbit_left", "orbit_right", "crane_over", "push_hold_pull",
+                     "tracking_turn", "arc_tilt"]
+
+
+class ShotPlan(Strict):
+    """영상 장면 하나(장면 목록). 적용하면 화면이 카메라 키 · 자막 · 장면 전환을 만든다 — 모양 값은 바꾸지 않는다."""
+
+    id: str = Field(pattern=ID_PATTERN)
+    title: str = Field("", max_length=120)
+    subtitle: str = Field("", max_length=240)
+    duration: float = Field(5.0, gt=0.2, le=120)
+    move: CameraMove = "orbit_left"
+    target: str | None = Field(None, pattern=ID_PATTERN)  # 카메라가 볼 물체(없으면 장면 전체)
+    caption: bool = True
+
+
 class Animation(Strict):
     """타임라인. 보간은 보기 설정(카메라 · 물체 · 색 범위)에만 쓰고 데이터 시각에는 쓰지 않는다."""
 
@@ -351,6 +367,7 @@ class Animation(Strict):
     captions_on: bool = True  # 자막 전체 켜기 · 끄기
     effects: Effects = Effects()
     cuts: list[Seconds] = Field(default_factory=list, max_length=200)
+    shots: list[ShotPlan] = Field(default_factory=list, max_length=50)  # 장면 목록(영상 편집)
 
     @model_validator(mode="after")
     def _within(self):

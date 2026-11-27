@@ -667,6 +667,8 @@ export interface Animation {
   captions_on?: boolean;
   effects?: Effects;
   cuts?: number[];
+  /** 장면 목록(영상 편집) — 적용하면 카메라 키 · 자막 · 장면 전환이 만들어진다. */
+  shots?: import("@/features/studios/shots/shotCamera").ShotPlan[];
 }
 
 export interface Scene {
