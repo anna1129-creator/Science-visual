@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Dataset, Look, SceneObject, Series, Vec3 } from "@/lib/api/types";
@@ -69,16 +69,23 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
   const target = solids.find((o) => o.id === other) ?? null;
   const sourced = object?.shape?.kind === "chiral" ? Object.keys(object.shape.sources ?? {}).length : 0;
 
+  // 고른 물체가 없으면 첫 물체를 저절로 고른다(위 목록을 찾지 않아도 바로 고칠 수 있게)
+  useEffect(() => {
+    if (!object && solids.length) select(solids[0].id);
+  }, [object, solids.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="text-[12px]">
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-        <span className="text-muted">{t("anim.selected")}</span>
-        <Select value={selectedId ?? ""} onChange={(e) => select(e.target.value || null)}>
-          <option value="">—</option>
+      <div className="flex flex-col gap-1 border-b border-line bg-panel-2 px-2 py-2">
+        <span className="text-[11px] font-semibold">{t("anim.pickTitle")}</span>
+        {solids.length === 0 ? <span className="text-[11px] text-muted">{t("anim.noObjects")}</span> : null}
+        <div className="flex flex-wrap gap-1">
           {solids.map((o) => (
-            <option key={o.id} value={o.id}>{o.name}</option>
+            <Button key={o.id} variant={o.id === selectedId ? "primary" : "default"} onClick={() => select(o.id)}>
+              {o.id === selectedId ? "✓ " : ""}{o.name}
+            </Button>
           ))}
-        </Select>
+        </div>
       </div>
 
       <details open={spinOpen} onToggle={(e) => setSpinOpen((e.currentTarget as HTMLDetailsElement).open)} className="border-b border-line">
