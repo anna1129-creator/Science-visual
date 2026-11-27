@@ -39,6 +39,8 @@ import { TablesPanel } from "@/features/studios/dataviz/TablesPanel";
 import { SimPanel } from "@/features/studios/simulation/SimPanel";
 import { ShapeGallery } from "@/features/studios/shots/ShapeGallery";
 import { ShotList } from "@/features/studios/shots/ShotList";
+import { StartChooser } from "@/features/studios/shots/StartChooser";
+import { useStart } from "@/features/studios/shots/startStore";
 import { SimResultView } from "@/features/studios/simulation/SimResultView";
 import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
@@ -80,6 +82,8 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const [right, setRight] = useState<RightTab>("style");
   const [bottom, setBottom] = useState<BottomTab>("jobs");
   const [center, setCenter] = useState<"chart" | "view3d">("chart");
+  const [started, setStarted] = useState(false);
+  const setPhotoOpen = useStart((s) => s.setPhotoOpen);
   const timeline = useEditor((s) => s.timeline);
   const setTimeline = useEditor((s) => s.setTimeline);
 
@@ -243,6 +247,11 @@ export function EditorPage({ projectId }: { projectId: number }) {
         <ViewportToolbar />
         <div className="relative min-h-0 flex-1">
           <Viewport datasets={data.datasets} series={data.series} />
+          {(mode === "animation" || mode === "molecular") && !started && scene.objects.length === 0 && data.datasets.length === 0 ? (
+            <StartChooser projectId={projectId}
+              onPhoto={() => { setPhotoOpen(true); setLeft("shapes"); setStarted(true); }}
+              onBlank={() => { setPhotoOpen(false); setLeft("shapes"); setStarted(true); }} />
+          ) : null}
           <ColorBar scene={shown.scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={shown.scene} datasets={data.datasets} />
           {shown.animated && shown.scene.animation.captions_on !== false ? <CaptionOverlay captions={shown.scene.animation.captions} time={timeline.time} /> : null}

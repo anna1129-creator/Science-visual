@@ -12,6 +12,8 @@ import { useViewport } from "@/features/editor/viewport/viewportStore";
 import { applyShots, newShot, type ShotPlan } from "./shotCamera";
 import { ImageTo3D } from "./ImageTo3D";
 import { useDraw } from "./drawStore";
+import { PhotoModel } from "./PhotoModel";
+import { useStart } from "./startStore";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
@@ -53,6 +55,7 @@ export function ShapeGallery({ projectId, onOpenData, onDatasetCreated }: { proj
   const send = useEditor((s) => s.send);
   const bounds = useViewport((s) => s.bounds);
   const drawing = useDraw((s) => s.drawing);
+  const photoOpen = useStart((s) => s.photoOpen);
   const setDrawing = useDraw((s) => s.setDrawing);
 
   const place = (obj: SceneObject) => {
@@ -74,6 +77,12 @@ export function ShapeGallery({ projectId, onOpenData, onDatasetCreated }: { proj
   return (
     <div className="flex flex-col gap-2 overflow-auto p-2 text-[12px]">
       <p className="text-[11px] text-muted">{t("shapes.about")}</p>
+      <details open={photoOpen} className="rounded border border-line p-1.5">
+        <summary className="cursor-pointer font-semibold">{t("photoModel.title")}</summary>
+        <div className="mt-1">
+          <PhotoModel projectId={projectId} onCreate={place} />
+        </div>
+      </details>
       <div className="font-semibold">{t("shapes.models")}</div>
       <div className="grid grid-cols-2 gap-1.5">
         {(catalog?.models ?? []).map((m) => (
@@ -101,7 +110,7 @@ export function ShapeGallery({ projectId, onOpenData, onDatasetCreated }: { proj
           <Card key={k} icon={ICON[k]} label={t(`hierarchy.add${k[0].toUpperCase()}${k.slice(1)}` as never)} onClick={() => place(geometryObject(k, t(`hierarchy.add${k[0].toUpperCase()}${k.slice(1)}` as never)))} />
         ))}
       </div>
-      <details className="rounded border border-line p-1.5">
+      <details open={photoOpen} className="rounded border border-line p-1.5">
         <summary className="cursor-pointer font-semibold">{t("img3d.title")}</summary>
         <div className="mt-1">
           <ImageTo3D projectId={projectId} onCreated={onDatasetCreated} />

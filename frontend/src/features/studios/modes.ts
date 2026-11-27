@@ -30,4 +30,5 @@ export const isMode = (value: unknown): value is StudioMode => typeof value === 
 export const lastProjectKey = (mode: StudioMode) => `svs.lastProject.${mode}`;
 
 /** 새 프로젝트를 만든 뒤 갈 곳: 3D 애니메이션은 논문 넣기부터, 나머지는 편집기. */
-export const afterCreate = (mode: StudioMode, id: number) => (mode === "animation" || mode === "molecular" ? `/paper?project=${id}` : `/projects/${id}`);
+/** 새 프로젝트는 편집기로. 3D 모드에서 장면이 비어 있으면 편집기가 시작 방법(논문 · 사진 · 빈 장면)을 묻는다. */
+export const afterCreate = (_mode: StudioMode, id: number) => `/projects/${id}`;
