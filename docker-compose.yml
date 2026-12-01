@@ -1,0 +1,35 @@
+# docker compose up --build  →  화면 http://localhost:3000 · 서버 http://localhost:8000
+# API 키는 backend/.env (backend/.env.example 복사). 데이터는 svs-data 볼륨에 남는다.
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        WITH_BLENDER: "0"
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////data/svs.db
+      STORAGE_DIR: /data/storage
+    volumes:
+      - svs-data:/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  svs-data:

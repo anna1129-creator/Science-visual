@@ -20,7 +20,7 @@ from app.costs import service as cs
 from app.costs.models import CostJob
 from app.final import service as final
 from app.gpu.models import GpuRun
-from app.gpu.runpod import POD_IMAGE, PodServer, RunPodError
+from app.gpu.runpod import PodServer, RunPodError, pod_image
 from app.render.models import Render
 
 SERVER_SCRIPT = Path(__file__).resolve().parents[3] / "cloud" / "svs_pod_server.py"
@@ -30,7 +30,7 @@ POLL = {"start": 10.0, "render": 15.0, "start_timeout": 1200.0}
 def pod_body(run: GpuRun, token: str) -> dict:
     script = base64.b64encode(SERVER_SCRIPT.read_bytes()).decode("ascii")
     return {
-        "name": f"svs-render-{run.id}", "image": POD_IMAGE, "gpu": {"id": run.gpu_id, "count": 1}, "cloud": run.cloud.upper(), "disk": 40,
+        "name": f"svs-render-{run.id}", "image": pod_image(), "gpu": {"id": run.gpu_id, "count": 1}, "cloud": run.cloud.upper(), "disk": 40,
         "ports": ["8000/http"], "env": {"SVS_TOKEN": token, "SVS_SERVER_B64": script, "SVS_IDLE_MINUTES": "30"},
         "cmd": ["bash", "-c", "echo \"$SVS_SERVER_B64\" | base64 -d > /svs_server.py && python3 /svs_server.py"],
     }

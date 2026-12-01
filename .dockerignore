@@ -1,0 +1,17 @@
+# 서버 이미지(저장소 맨 위가 빌드 위치)에 필요한 것: backend/requirements.txt · backend/app · cloud/svs_pod_server.py
+**/.env
+**/__pycache__
+**/*.pyc
+.git
+frontend
+tools
+docs
+examples
+setup
+backend/.venv
+backend/data
+backend/storage
+backend/tests
+backend/.pytest_cache
+backend/.ruff_cache
+backend/.install_tmp

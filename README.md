@@ -57,7 +57,23 @@ frontend/src/
 
 ## 실행 (Windows 기준)
 
-Docker 없이 바로 실행됩니다. Python 3.11이 필요합니다(VTK · asyncpg 휠 때문).
+Docker 로도, Docker 없이도 실행됩니다.
+
+### Docker 로 실행
+
+```bash
+docker compose up --build        # 화면 http://localhost:3000 · 서버 http://localhost:8000
+```
+
+- API 키는 `backend/.env` 에 넣습니다(`backend/.env.example` 복사). 없어도 켜지고, 키가 필요한 기능만 꺼집니다.
+- 데이터베이스(SQLite)와 저장 파일은 `svs-data` 볼륨에 남습니다.
+- Blender 렌더까지 컨테이너에서 하려면 `docker compose build --build-arg WITH_BLENDER=1 backend`.
+- 빌린 GPU(RunPod)용 이미지는 `cloud/Dockerfile.pod`: Blender 4.5.16 을 미리 넣어, pod 가 뜰 때마다 받는 시간(GPU 요금)을 없앱니다. 레지스트리에 올린 뒤 `backend/.env` 에 `SVS_POD_IMAGE=<이미지>` 를 적으면 그 이미지로 pod 를 만듭니다(비우면 기본 `runpod/pytorch` 이미지).
+- OpenFOAM(WSL) 계산은 컨테이너에 넣지 않았습니다.
+
+### Docker 없이 실행
+
+Python 3.11이 필요합니다(VTK · asyncpg 휠 때문).
 
 ```powershell
 # 서버

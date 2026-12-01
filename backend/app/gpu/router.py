@@ -46,7 +46,7 @@ class RunIn(BaseModel):
 
 @router.get("/gpu/runpod/status")
 async def status():
-    return {"key_configured": bool(runpod.key()), "image": runpod.POD_IMAGE, "price_source": runpod.PRICE_SOURCE}
+    return {"key_configured": bool(runpod.key()), "image": runpod.pod_image(), "price_source": runpod.PRICE_SOURCE}
 
 
 @router.get("/gpu/runpod/gpus")

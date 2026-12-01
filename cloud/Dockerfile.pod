@@ -1,0 +1,17 @@
+# RunPod GPU 렌더용 이미지: 기본 이미지에 Blender 를 미리 넣어, pod 가 뜰 때마다 받는 시간(= GPU 요금)을 없앤다.
+#   docker build -f cloud/Dockerfile.pod -t <레지스트리>/svs-pod:4.5.16 cloud
+#   docker push <레지스트리>/svs-pod:4.5.16
+#   backend/.env 에 SVS_POD_IMAGE=<레지스트리>/svs-pod:4.5.16
+FROM runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404
+
+ARG BLENDER_VERSION=4.5.16
+ENV SVS_WORK=/opt/svs
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xz-utils curl libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN name="blender-${BLENDER_VERSION}-linux-x64" && mkdir -p "$SVS_WORK" && cd "$SVS_WORK" && \
+    curl -fsSLO "https://download.blender.org/release/Blender4.5/${name}.tar.xz" && \
+    curl -fsSL "https://download.blender.org/release/Blender4.5/blender-${BLENDER_VERSION}.sha256" | grep "${name}.tar.xz" | sha256sum -c - && \
+    tar -xf "${name}.tar.xz" && rm "${name}.tar.xz"

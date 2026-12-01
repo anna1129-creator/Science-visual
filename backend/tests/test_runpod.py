@@ -141,3 +141,12 @@ async def test_runpod_needs_key_and_known_price(client, app, monkeypatch):
     unknown = await client.post("/projects/1/gpu/runpod/estimate", json={"gpu_id": "NO SUCH GPU", "cloud": "secure", "frames": 1,
                                                                          "seconds_per_frame": 1, "settings_key": "k"})
     assert unknown.status_code == 409 and unknown.json()["detail"]["code"] == "cost_price_unknown"
+
+
+def test_pod_image_can_be_overridden(monkeypatch):
+    from app.gpu import runpod
+
+    monkeypatch.delenv("SVS_POD_IMAGE", raising=False)
+    assert runpod.pod_image() == runpod.POD_IMAGE
+    monkeypatch.setenv("SVS_POD_IMAGE", "example/svs-pod:1")
+    assert runpod.pod_image() == "example/svs-pod:1"

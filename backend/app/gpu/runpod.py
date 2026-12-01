@@ -25,6 +25,11 @@ def key() -> str | None:
     return os.getenv("RUNPOD_API_KEY") or None
 
 
+def pod_image() -> str:
+    """SVS_POD_IMAGE 가 있으면 그 이미지(cloud/Dockerfile.pod 로 만든 Blender 포함 이미지), 없으면 기본 이미지."""
+    return os.getenv("SVS_POD_IMAGE") or POD_IMAGE
+
+
 class RunPodApi:
     """실제 RunPod. 시험에서는 같은 메서드를 가진 가짜를 app.state.runpod_api 에 넣는다."""
 
