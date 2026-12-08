@@ -20,6 +20,7 @@ const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLin
 /** 모형마다 한눈에 알아볼 수 있는 작은 그림(모양을 정확히 그리는 게 아니라 구별용). */
 const ICON: Record<string, ReactNode> = {
   helicoid: (<g {...stroke}><rect x="10" y="10" width="44" height="44" rx="6" /><path d="M32 12 L28 30 L12 34 M52 30 L34 34 L30 52 M32 12 Q40 22 34 34" /></g>),
+  nanocrystal: (<g {...stroke}><path d="M32 8 L54 32 L32 56 L10 32 Z M10 32 L32 40 L54 32 M32 8 L32 40 M32 40 L32 56" /></g>),
   particle_helix: (<g>{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <circle key={i} cx={32 + 16 * Math.sin(i * 0.9)} cy={8 + i * 6.5} r={4.5} fill="currentColor" opacity={0.55 + 0.45 * Math.cos(i * 0.9) ** 2} />)}</g>),
   rod_stack: (<g {...stroke}>{[0, 1, 2, 3].map((i) => <line key={i} x1={14 + i * 3} y1={16 + i * 10} x2={50 - i * 3} y2={12 + i * 12} strokeWidth={5} />)}</g>),
   gammadion: (<g {...stroke} strokeWidth={5}><path d="M32 12 V32 H52 M32 32 V52 H12 M32 32 H12 V20 M32 32 H52 V44" /></g>),

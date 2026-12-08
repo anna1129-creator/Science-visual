@@ -19,7 +19,7 @@ export interface Material {
 export type ShapeKind = "box" | "sphere" | "plane" | "helix" | "chiral" | "tube";
 export type Handedness = "right" | "left";
 
-export type ChiralModel = "particle_helix" | "helicoid" | "rod_stack" | "gammadion" | "helix_array" | "ciss_device" | "cpl_beam";
+export type ChiralModel = "particle_helix" | "helicoid" | "nanocrystal" | "rod_stack" | "gammadion" | "helix_array" | "ciss_device" | "cpl_beam";
 export type ChiralValue = number | string | boolean;
 
 /** 카이랄 구조 설정(서버 app/chiral/schemas.py). 길이 nm, 각도 도. 칸은 모양마다 달라 catalog 로 읽는다. */
@@ -615,7 +615,11 @@ export interface GpuRun {
   gpu_id: string;
 }
 
-export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness" | "note";
+export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness"
+  | "grow_stages" | "size_series" | "compare_variants" | "note";
+export type StageShape = "sphere" | "cube" | "octahedron" | "rhombic_dodecahedron" | "cuboctahedron" | "rod" | "final";
+export interface Stage { shape: StageShape; size: number | null }
+export interface Variant { label: string; handedness: "right" | "left" | null; material: StoryMetal | null; size: number | null }
 export type StoryMetal = "Au" | "Ag" | "Pd" | "Pt";
 
 /** 줄거리(서버 app/storyboard/schema.py 와 같다). */
@@ -627,6 +631,9 @@ export interface Shot {
   metal: StoryMetal | null;
   metals: StoryMetal[];
   amount: number | null;
+  stages?: Stage[];
+  sizes?: number[];
+  variants?: Variant[];
   page: number | null;
   quote: string;
 }

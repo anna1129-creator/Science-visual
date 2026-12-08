@@ -214,3 +214,47 @@ async def test_direction_opens_matching_studio(client):
         made = (await client.post("/storyboard/project", json={"storyboard": sb})).json()
         project = (await client.get(f"/projects/{made['project_id']}")).json()
         assert project["mode"] == mode and project["scene"]["mode"] == mode
+
+
+def _general_board():
+    raw = copy.deepcopy(EXAMPLES["ha2024_silica_mould"])
+    raw["style"] = "scientific"
+    raw["shots"] = [raw["shots"][0],
+                    {"kind": "grow_stages", "duration": 6, "title": "Growth", "stages": [{"shape": "sphere", "size": 3}, {"shape": "octahedron", "size": 38},
+                                                                                       {"shape": "final", "size": 85}]},
+                    {"kind": "size_series", "duration": 5, "title": "Sizes", "sizes": [180, 115, 85]},
+                    {"kind": "compare_variants", "duration": 4, "title": "L vs D",
+                     "variants": [{"label": "L-GSH", "handedness": "left"}, {"label": "D-GSH", "handedness": "right"}]}]
+    return raw
+
+
+def test_general_shots_any_paper_can_use():
+    """세 일반 장면: 단계마다 모양 · 크기가 바뀌고 카메라가 그 크기로 다시 담음, 크기 비교는 실제 비율, 조건 비교는 손잡이만 바뀜."""
+    import math
+
+    raw = _general_board()
+    scene, _ = _build(raw)
+    Scene.model_validate(scene)
+    objs = {o["id"]: o for o in scene["objects"]}
+    assert objs["stage2_1"]["shape"]["chiral"] == {**objs["stage2_1"]["shape"]["chiral"], "model": "nanocrystal", "shape": "sphere", "size": 3}
+    assert objs["stage2_2"]["shape"]["chiral"]["shape"] == "octahedron" and objs["stage2_3"]["shape"]["chiral"]["model"] == "helicoid"
+    cam = scene["animation"]["camera"]
+    dist = {k["time"]: math.dist(k["position"], k["target"]) for k in cam}
+    s0 = float(raw["shots"][0]["duration"])
+    assert dist[s0] < dist[s0 + 2] < dist[s0 + 4]  # 3 nm → 38 nm → 85 nm: 카메라가 단계마다 물러남(축척 막대가 실제 크기)
+    tracks = {tr["object_id"]: tr for tr in scene["animation"]["tracks"]}
+    scales = [tracks[f"size3_{k}"]["transform"][0]["scale"][0] for k in (1, 2, 3)]
+    assert scales[0] / scales[2] == pytest.approx(180 / 85)  # 실제 크기 비율
+    hands = [objs[f"var4_{k}"]["shape"]["chiral"]["handedness"] for k in (1, 2)]
+    assert hands == ["left", "right"] and objs["var4_1"]["name"] == "L-GSH"
+    for oid in ("subject", "stage2_3", "size3_1"):  # 앞 장면 물체는 다음 장면에서 사라짐
+        last = tracks[oid]["transform"][-1]
+        assert last["visible"] is False and last["time"] < s0 + 11.5
+
+
+def test_general_shots_need_enough_items():
+    raw = _general_board()
+    raw["shots"][2]["sizes"] = [180]
+    with pytest.raises(build.StoryboardError) as err:
+        build.build(Storyboard.model_validate(raw))
+    assert err.value.code == "storyboard_shot_needs_sizes"

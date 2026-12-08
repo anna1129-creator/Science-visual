@@ -48,6 +48,9 @@ ACTION = {
     "remove_shell": "The clear shell disappears evenly and leaves {subject} unchanged.",
     "compare_materials": "The same chiral nanostructure made of {metals} side by side.",
     "compare_handedness": "Left-handed and right-handed versions of {subject} side by side as mirror images.",
+    "grow_stages": "The particle grows through these stages, one smoothly becoming the next: {stages}.",
+    "size_series": "The same particle ({subject}) at different sizes side by side, true to scale: {sizes}.",
+    "compare_variants": "Versions of the same particle ({subject}) side by side: {variants}.",
     "note": "Show this step of the work as it would look at the nanoscale, as one continuous transformation:",
 }
 # 왜 AI 영상인가(2026-12-08 사용자: 실제 렌더 영상을 두고 AI 를 쓰는 이유를 담을 것). 3D 렌더는 모형 목록의 모양 하나를 정확한 값으로
@@ -76,6 +79,9 @@ PREFER = {
     "remove_shell": ["slow_pull_back", "slow_orbit_right"],
     "compare_materials": ["slow_glide", "slow_pull_back"],
     "compare_handedness": ["slow_orbit_right", "slow_glide"],
+    "grow_stages": ["locked_off", "slow_push_in"],
+    "size_series": ["slow_glide", "slow_pull_back"],
+    "compare_variants": ["slow_glide", "slow_orbit_right"],
     "note": ["slow_push_in", "slow_orbit_left", "gentle_rise", "slow_pull_back", "slow_orbit_right"],
 }
 # 화면 분위기: 줄거리의 배경 틀(AI 추천 · 없으면 제목으로 정함)마다 다른 배경 · 빛.
@@ -119,8 +125,14 @@ def pick_moves(shots: list[Shot]) -> list[str]:
 def shot_prompt(sb: Storyboard, shot: Shot, move: str) -> str:
     metal = METAL[sb.subject.material]
     subject = MODEL[sb.subject.model].format(metal=metal)
+    stages = " → ".join(("the finished particle" if st.shape == "final" else ("an " if st.shape[0] in "aeiou" else "a ") + st.shape.replace("_", " "))
+                         + (f" about {st.size:g} nm across" if st.size else "") for st in shot.stages)
+    variants = "; ".join(v.label + "".join(f", {x}" for x in (f"{v.handedness}-handed" if v.handedness else "",
+                                                              METAL[v.material] if v.material else "", f"{v.size:g} nm" if v.size else "") if x)
+                         for v in shot.variants)
     action = ACTION[shot.kind].format(subject=subject, grow=METAL[shot.metal or sb.subject.material],
-                                      metals=", ".join(METAL[m] for m in (shot.metals or [sb.subject.material])))
+                                      metals=", ".join(METAL[m] for m in (shot.metals or [sb.subject.material])), stages=stages,
+                                      sizes=", ".join(f"{v:g} nm" for v in shot.sizes), variants=variants)
     context = FIGURE_REF.sub("", f"{shot.title}." + (f" {shot.subtitle}" if shot.subtitle else "")).strip()
     scale = scale_line(sb) if shot.kind == "intro" or move == "scale_journey" else ""
     parts = [MOVES[move], f"{action} {context}", scale, AI_ROLE, LOOK.format(palette=PALETTE[palette_of(sb)]), KEEP]

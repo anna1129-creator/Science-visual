@@ -36,3 +36,15 @@ def test_add_soundtrack_keeps_video_and_adds_aac(tmp_path):
     probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
     assert "Audio: aac" in probe and "Video: h264" in probe
     assert not out.with_suffix(".wav").exists()
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cube", "octahedron", "rhombic_dodecahedron", "cuboctahedron", "rod"])
+def test_nanocrystal_width_matches_size(shape):
+    from app.chiral import builders
+    from app.chiral import schemas as s
+
+    built = builders.build(s.Nanocrystal(shape=shape, size=40, corner_radius=2, resolution=48))
+    verts = built.parts[0][1]
+    width = verts.max(axis=0) - verts.min(axis=0)
+    assert width[0] == pytest.approx(40, abs=1.5)
+    assert width[1] == pytest.approx(120 if shape == "rod" else 40, abs=1.5)

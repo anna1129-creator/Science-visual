@@ -351,7 +351,7 @@ LOOKS = {
                   "fill": "#7fa6ff", "rim_scale": 1.0, "floor": True, "bokeh": 45, "haze": 0.35, "bloom": True, "vignette": 0.6, "dof": True},
     "studio": {"bg_bottom": "#0a0c10", "bg_top": "#2b3038", "bg_strength": 1.0, "env": 1.3, "key": "#fff3e6", "rim": "#e4ecff",
                "fill": "#ffffff", "rim_scale": 0.3, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.25, "dof": False},
-    "bright": {"bg_bottom": "#dfe5ec", "bg_top": "#fbfcfd", "bg_strength": 1.0, "env": 1.6, "key": "#ffffff", "rim": "#ffffff",
+    "bright": {"bg_bottom": "#dfe5ec", "bg_top": "#fbfcfd", "bg_strength": 1.0, "env": 1.15, "key": "#ffffff", "rim": "#ffffff",
                "fill": "#ffffff", "rim_scale": 0.15, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.0, "dof": False},
 }
 # 다큐 틀(2026-12-08 사용자: 지식채널e 처럼 까만 배경에 주인공만 빛으로 드러나게, 영상마다 다르게): 넷 다 검정에 가까운 바탕이고

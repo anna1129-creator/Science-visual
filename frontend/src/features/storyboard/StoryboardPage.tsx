@@ -7,7 +7,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { ApiError } from "@/lib/api/client";
 import { url } from "@/lib/api/client";
 import { papers, projects, renders, storyboard as api } from "@/lib/api/endpoints";
-import type { Look, PaperEstimate, PaperResult, RenderSettings, Shot, ShotKind, Storyboard, StoryboardExample, VideoStyle } from "@/lib/api/types";
+import type { Look, PaperEstimate, PaperResult, RenderSettings, Shot, ShotKind, Stage, StageShape, Storyboard, StoryboardExample, Variant, VideoStyle } from "@/lib/api/types";
 import { AiTaskButton } from "@/features/costs/AiTaskButton";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
@@ -18,7 +18,41 @@ import { PaperLibrary } from "@/features/papers/PaperLibrary";
 import type { PaperRead, PaperReadSummary } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
 
-const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness", "note"];
+const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness",
+  "grow_stages", "size_series", "compare_variants", "note"];
+const STAGE_SHAPES: StageShape[] = ["sphere", "cube", "octahedron", "rhombic_dodecahedron", "cuboctahedron", "rod", "final"];
+
+/** "sphere 3, octahedron 38, final 85" ↔ 단계 목록. 모르는 모양은 뺀다. */
+export function parseStages(text: string): Stage[] {
+  return text.split(",").map((part) => part.trim().split(/\s+/)).flatMap(([shape, size]) =>
+    (STAGE_SHAPES as string[]).includes(shape) ? [{ shape: shape as StageShape, size: Number(size) > 0 ? Number(size) : null }] : []);
+}
+export const stagesText = (stages: Stage[] = []) => stages.map((s) => (s.size ? `${s.shape} ${s.size}` : s.shape)).join(", ");
+
+/** "L-GSH: left; D-GSH: right Au 85" ↔ 조건 목록. 바뀐 것: left/right, 금속, 숫자(크기 nm). */
+export function parseVariants(text: string): Variant[] {
+  return text.split(";").map((part) => part.split(":")).flatMap(([label, rest = ""]) => {
+    const name = label.trim().slice(0, 60);
+    if (!name) return [];
+    const words = rest.trim().split(/\s+/).filter(Boolean);
+    const hand = words.find((w) => w === "left" || w === "right") as Variant["handedness"] | undefined;
+    const metal = words.find((w) => (METALS as readonly string[]).includes(w)) as Variant["material"] | undefined;
+    const size = words.map(Number).find((v) => v > 0);
+    return [{ label: name, handedness: hand ?? null, material: metal ?? null, size: size ?? null }];
+  });
+}
+/** 글로 적는 칸: 치는 동안은 글 그대로 두고, 칸을 벗어나거나 Enter 를 누르면 값으로 바꾼다. */
+function DraftInput({ value, onCommit }: { value: string; onCommit: (text: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <TextInput value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => onCommit(draft)}
+      onKeyDown={(e) => { if (e.key === "Enter") onCommit(draft); }} />
+  );
+}
+
+export const variantsText = (variants: Variant[] = []) =>
+  variants.map((v) => `${v.label}: ${[v.handedness, v.material, v.size].filter((x) => x !== null && x !== undefined).join(" ")}`.trim()).join("; ");
 const METALS = ["Au", "Ag", "Pd", "Pt"] as const;
 const STYLES: VideoStyle[] = ["structure", "scientific", "cinematic"];
 const STYLE_LOOK: Record<VideoStyle, Look> = { structure: "studio", scientific: "bright", cinematic: "cinematic" };
@@ -404,6 +438,27 @@ export function StoryboardPage() {
                   <Field label={t("story.metals")}>
                     <TextInput value={s.metals.join(", ")} onChange={(e) => changeShot(i, { metals: e.target.value.split(/[,\s]+/).filter((m): m is (typeof METALS)[number] => (METALS as readonly string[]).includes(m)) })} />
                   </Field>
+                ) : null}
+                {s.kind === "grow_stages" ? (
+                  <div className="col-span-2 md:col-span-6">
+                    <Field label={t("story.stages")} hint={t("story.stagesHint")}>
+                      <DraftInput value={stagesText(s.stages)} onCommit={(v) => changeShot(i, { stages: parseStages(v) })} />
+                    </Field>
+                  </div>
+                ) : null}
+                {s.kind === "size_series" ? (
+                  <div className="col-span-2">
+                    <Field label={t("story.sizes")}>
+                      <DraftInput value={(s.sizes ?? []).join(", ")} onCommit={(v) => changeShot(i, { sizes: v.split(/[,\s]+/).map(Number).filter((n) => n > 0).slice(0, 5) })} />
+                    </Field>
+                  </div>
+                ) : null}
+                {s.kind === "compare_variants" ? (
+                  <div className="col-span-2 md:col-span-6">
+                    <Field label={t("story.variants")} hint={t("story.variantsHint")}>
+                      <DraftInput value={variantsText(s.variants)} onCommit={(v) => changeShot(i, { variants: parseVariants(v).slice(0, 4) })} />
+                    </Field>
+                  </div>
                 ) : null}
                 {s.kind === "coat" || s.kind === "etch_to_seed" ? (
                   <Field label={t(s.kind === "coat" ? "story.shellNm" : "story.seedNm")}>

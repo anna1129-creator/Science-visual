@@ -461,6 +461,62 @@ def helicoid(c: s.Helicoid) -> Built:
     return b
 
 
+def nanocrystal_sdf(c: s.Nanocrystal, p: np.ndarray) -> np.ndarray:
+    """나노결정 부호 거리(안쪽 음수). 모서리는 작은 모양을 corner_radius 만큼 부풀려 둥글게 한다(정육면체는 정확, 나머지는 근사)."""
+    half = c.size / 2
+    rc = min(c.corner_radius, 0.45 * half)
+    x, y, z = np.abs(p[..., 0]), np.abs(p[..., 1]), np.abs(p[..., 2])
+    if c.shape == "sphere":
+        return np.linalg.norm(p, axis=-1) - half
+    if c.shape == "cube":
+        return _rounded_box_sdf(p, half, rc)
+    if c.shape == "rod":  # 축 +Y, 반구 끝
+        h = max(0.0, c.size * c.aspect / 2 - half)
+        q = np.stack([p[..., 0], np.clip(p[..., 1], -h, h) - p[..., 1], p[..., 2]], axis=-1)
+        return np.linalg.norm(q, axis=-1) - half
+    inner = half - rc * (math.sqrt(3) if c.shape == "octahedron" else math.sqrt(2))
+    octa = (x + y + z - inner) / math.sqrt(3)
+    if c.shape == "octahedron":
+        return octa - rc
+    if c.shape == "rhombic_dodecahedron":
+        return (np.maximum(np.maximum(x + y, y + z), x + z) - inner) / math.sqrt(2) - rc
+    cube = _rounded_box_sdf(p, half - rc, 0.0)  # cuboctahedron = 정육면체 ∩ 모서리 가운데를 지나는 팔면체
+    octa = (x + y + z - 2 * (half - rc)) / math.sqrt(3)
+    return np.maximum(cube, octa) - rc
+
+
+def nanocrystal(c: s.Nanocrystal) -> Built:
+    b = Built(method=(
+        "signed distance field on a cubic grid (sphere, rounded cube, octahedron |x|+|y|+|z|, rhombic dodecahedron max(|x|+|y|, ...), "
+        "cuboctahedron = cube ∩ octahedron through the edge midpoints, rod = capsule along +Y), corners rounded by inflating a smaller shape; "
+        "surface by VTK flying edges + Taubin smoothing. Achiral: the mirror image is the same shape."
+    ))
+    import pyvista as pv
+
+    n = c.resolution
+    span = max(c.size, c.size * c.aspect if c.shape == "rod" else 0) / 2 * 1.1 + 1.0
+    coords = np.linspace(-span, span, n + 1)
+    X, Y, Z = np.meshgrid(coords, coords, coords, indexing="ij")
+    values = nanocrystal_sdf(c, np.stack([X, Y, Z], axis=-1))
+    spacing = float(coords[1] - coords[0])
+    grid = pv.ImageData(dimensions=(n + 1, n + 1, n + 1), spacing=(spacing,) * 3, origin=(float(coords[0]),) * 3)
+    grid.point_data["sdf"] = values.ravel(order="F")
+    surface = grid.contour([0.0], scalars="sdf", method="flying_edges").triangulate().clean().smooth_taubin(n_iter=10, pass_band=0.2)
+    verts = np.asarray(surface.points, np.float64)
+    faces = np.asarray(surface.faces).reshape(-1, 4)[:, 1:].astype(np.int64)
+    v0, v1, v2 = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+    volume = float(np.einsum("ij,ij->i", v0, np.cross(v1, v2)).sum() / 6)
+    if volume < 0:
+        faces = faces[:, ::-1].copy()
+        volume = -volume
+    b.add("main", (verts, faces))
+    b.value("volume", volume, "nm³")
+    b.value("equivalent_sphere_diameter", (6 * volume / math.pi) ** (1 / 3), "nm")
+    b.value("mesh_spacing", spacing, "nm")
+    b.physics["body"] = {"material": c.material, "volume": volume}
+    return b
+
+
 def rod_stack(c: s.RodStack) -> Built:
     b = Built(method="rods perpendicular to +Y, rod i at y = (i − (N−1)/2)·separation, rotated by i·twist about +Y")
     radius = c.diameter / 2
@@ -627,6 +683,7 @@ def cpl_beam(c: s.CplBeam) -> Built:
 BUILDERS = {
     "particle_helix": particle_helix,
     "helicoid": helicoid,
+    "nanocrystal": nanocrystal,
     "rod_stack": rod_stack,
     "gammadion": gammadion,
     "helix_array": helix_array,

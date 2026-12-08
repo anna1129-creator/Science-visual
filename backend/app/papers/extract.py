@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from app.papers import quotes
 from app.storyboard import schema as sb_schema
 
-PROMPT_VERSION = "paper-values-storyboard-2026-12-08"
+PROMPT_VERSION = "paper-values-storyboard-2026-12-08b"
 FIELDS = ("edge", "gap_width", "gap_depth", "corner_radius", "shell_thickness", "seed_diameter", "other")
 BASES = ("stated_in_text", "measured_from_figure", "not_reported")
 # 1M 토큰당 달러(입력, 출력) — claude-api 문서 2026-11-03 표. 모르는 모델은 요금을 계산하지 않는다.
@@ -51,7 +51,15 @@ Rules:
   subject.params: values for the model fields (helicoid: edge, gap_width, gap_depth, corner_radius, shell_thickness;
   particle_helix: particle_diameter, count, turns, helix_radius, pitch, scaffold_diameter; rod_stack: rods, length, diameter, separation, twist),
   each with basis stated_in_text | measured_from_figure | assumed and a verbatim quote when not assumed.
-  shots (in order, 3-8 shots, 2-5 s each): intro | coat | etch_to_seed | grow_fill | remove_shell | compare_materials | compare_handedness | note.
+  shots (in order, 3-8 shots, 2-6 s each): intro | coat | etch_to_seed | grow_fill | remove_shell | compare_materials | compare_handedness
+  | grow_stages | size_series | compare_variants | note.
+  Prefer shots where something visibly changes, using what this paper reports:
+  grow_stages = particles grown through intermediate shapes; stages in order, each {shape: sphere | cube | octahedron | rhombic_dodecahedron
+  | cuboctahedron | rod | final, size: nm across or null}; "final" is the subject.
+  size_series = the same shape made in several sizes; sizes = 2-5 values in nm.
+  compare_variants = results that differ by a condition; variants = 2-4 {label: the condition (e.g. "L-GSH", "CTAC"), handedness, material,
+  size (nm)}, setting only what differs (null otherwise).
+  Use note only when nothing visible changes.
   coat/etch_to_seed/grow_fill/remove_shell are only for helicoid and need the earlier step (etch after coat, grow after etch).
   coat.amount = shell thickness (nm); etch_to_seed.amount = seed radius (nm); grow_fill.metal = grown metal; compare_materials.metals = 2-4 metals.
   Use "note" for steps with no shape change. Titles are short; subtitles give conditions and the figure number. Use only what the paper reports.
@@ -133,10 +141,22 @@ SCHEMA = {
                         "metal": {"anyOf": [{"type": "string", "enum": list(get_args(sb_schema.Metal))}, {"type": "null"}]},
                         "metals": {"type": "array", "items": {"type": "string", "enum": list(get_args(sb_schema.Metal))}},
                         "amount": {"type": ["number", "null"]},
+                        "stages": {"type": "array", "items": {
+                            "type": "object",
+                            "properties": {"shape": {"type": "string", "enum": list(get_args(sb_schema.StageShape))}, "size": {"type": ["number", "null"]}},
+                            "required": ["shape", "size"], "additionalProperties": False}},
+                        "sizes": {"type": "array", "items": {"type": "number"}},
+                        "variants": {"type": "array", "items": {
+                            "type": "object",
+                            "properties": {"label": {"type": "string"},
+                                           "handedness": {"anyOf": [{"type": "string", "enum": ["right", "left"]}, {"type": "null"}]},
+                                           "material": {"anyOf": [{"type": "string", "enum": list(get_args(sb_schema.Metal))}, {"type": "null"}]},
+                                           "size": {"type": ["number", "null"]}},
+                            "required": ["label", "handedness", "material", "size"], "additionalProperties": False}},
                         "page": {"type": ["integer", "null"]},
                         "quote": {"type": "string"},
                     },
-                    "required": ["kind", "duration", "title", "subtitle", "metal", "metals", "amount", "page", "quote"],
+                    "required": ["kind", "duration", "title", "subtitle", "metal", "metals", "amount", "stages", "sizes", "variants", "page", "quote"],
                     "additionalProperties": False,
                 }},
                 "note": {"type": "string"},
@@ -255,6 +275,10 @@ def check_storyboard(raw: dict | None, pages: list[str]) -> tuple[dict | None, s
         shot["subtitle"] = (shot.get("subtitle") or "")[:240]
         shot["quote"] = (shot.get("quote") or "")[:600]
         shot["metals"] = list(shot.get("metals") or [])[:4]
+        shot["stages"] = [{**st, "size": st.get("size") if (st.get("size") or 0) > 0 else None} for st in (shot.get("stages") or [])][:6]
+        shot["sizes"] = [v for v in (shot.get("sizes") or []) if isinstance(v, (int, float)) and v > 0][:5]
+        shot["variants"] = [{**v, "label": (v.get("label") or "?")[:60], "size": v.get("size") if (v.get("size") or 0) > 0 else None}
+                            for v in (shot.get("variants") or [])][:4]
         if shot.get("amount") is not None and shot["amount"] <= 0:
             shot["amount"] = None
     subject = fixed.get("subject") or {}

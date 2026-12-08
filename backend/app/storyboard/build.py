@@ -7,7 +7,11 @@
 - grow_fill: 씨앗에서 커지는 구와 최종 모양의 교집합 → 처음엔 둥글다가 주형을 채움
 - remove_shell: 껍질이 사라짐
 - compare_materials · compare_handedness: 같은 모양을 금속별 · 손잡이별로 나란히
+- grow_stages: 단계마다 모양이 바뀜(나노결정 구 · 팔면체 등 → 주인공). 단계마다 카메라가 그 크기에 맞춰 다시 담는다(축척 막대가 실제 크기)
+- size_series: 같은 모양을 크기만 바꿔 실제 비율로 나란히(바닥을 맞춤)
+- compare_variants: 조건이 다른 결과(손잡이 · 금속 · 크기)를 나란히
 - note: 자막만
+세 일반 장면(grow_stages · size_series · compare_variants)은 어느 논문이든 쓸 수 있게 만든 것이다(2026-12-08 사용자: 논문마다 따로 추가하지 말 것).
 시간 · 카메라는 모식도다(줄거리 note 를 마지막 자막에 넣는다).
 """
 
@@ -85,6 +89,17 @@ def radius_of(structure: dict) -> float:
     return float(np.linalg.norm(pts, axis=1).max())
 
 
+def subject_size(structure: dict) -> float:
+    """주인공의 '크기'(nm, 가로 폭): 헬리코이드 = 모서리, 그 밖 = 덮는 구의 지름. size_series · 단계 크기의 기준."""
+    return float(structure["edge"]) if structure.get("model") == "helicoid" else 2 * radius_of(structure)
+
+
+def crystal(shape: str, size: float, metal: str) -> dict:
+    """나노결정 구조(모서리는 크기의 6 % 로 둥글게)."""
+    return ChiralBuild.model_validate({"structure": {"model": "nanocrystal", "shape": shape, "size": size, "material": metal,
+                                                     "corner_radius": round(size * 0.06, 3)}}).structure.model_dump()
+
+
 def check_order(sb: Storyboard) -> None:
     """동작 순서 · 지원 확인."""
     seen = set()
@@ -98,6 +113,12 @@ def check_order(sb: Storyboard) -> None:
             raise StoryboardError("storyboard_shot_needs_metal", index=i + 1)
         if shot.kind == "compare_materials" and len(shot.metals) < 2:
             raise StoryboardError("storyboard_shot_needs_metals", index=i + 1)
+        if shot.kind == "grow_stages" and len(shot.stages) < 2:
+            raise StoryboardError("storyboard_shot_needs_stages", index=i + 1)
+        if shot.kind == "size_series" and len(shot.sizes) < 2:
+            raise StoryboardError("storyboard_shot_needs_sizes", index=i + 1)
+        if shot.kind == "compare_variants" and len(shot.variants) < 2:
+            raise StoryboardError("storyboard_shot_needs_variants", index=i + 1)
         if shot.kind == "remove_shell" and "remove_shell" in seen:
             raise StoryboardError("storyboard_shot_order", index=i + 1, kind=shot.kind, needs="coat")
         seen.add(shot.kind)
@@ -150,8 +171,10 @@ def _key(time: float, dist: float, angle_deg: float, elevation: float, cx: float
             "target": [cx, -0.18 * radius, 0.0], "fov": FOV}
 
 
-def camera_keys(style: str, plan: list[tuple[float, float, float]], shots: list[float], duration: float) -> list[dict]:
+def camera_keys(style: str, plan: list[tuple[float, float, float]], shots: list[float], duration: float,
+                fronts: frozenset[int] = frozenset()) -> list[dict]:
     """방향별 카메라. plan = (장면 시작 시각, 담을 반지름, 가운데 x) 목록(마지막은 끝).
+    fronts = 정면에서 볼 구간 번호(나란히 놓은 장면: 비스듬히 보면 뒤쪽이 원근 때문에 작아 보여 크기 비교가 틀어짐).
 
     structure: 영상 동안 한 바퀴(1 초마다 키 → 곡선 보간으로 고른 원 운동), 높이 일정.
     scientific: 장면마다 고정 시점(3/4 앞), 장면 안에서 7 % 천천히 다가감, 장면 사이는 바로 바뀜(컷).
@@ -178,9 +201,9 @@ def camera_keys(style: str, plan: list[tuple[float, float, float]], shots: list[
         for k, length in enumerate(shots):
             r, cx = radius_at(start)
             dist = r * MARGIN / tan
-            angle = 30.0 if k % 2 == 0 else -25.0
-            keys.append(_key(start, dist, angle, 0.22, cx, r))
-            keys.append(_key(start + length - 0.04, dist * 0.93, angle, 0.22, cx, r))
+            angle, elev = (0.0, 0.1) if k in fronts else (30.0 if k % 2 == 0 else -25.0, 0.22)
+            keys.append(_key(start, dist, angle, elev, cx, r))
+            keys.append(_key(start + length - 0.04, dist * 0.93, angle, elev, cx, r))
             start += length
     else:
         for k, (t, r, cx) in enumerate(plan):
@@ -192,6 +215,8 @@ def camera_keys(style: str, plan: list[tuple[float, float, float]], shots: list[
                 keys.append(_key(first_end, dist, angle - 10, 0.25, cx, r))
             elif k == len(plan) - 1:
                 keys.append(_key(t, dist * 1.35, angle + 8, 0.45, cx, r))  # 끝: 물러나며 올라감
+            elif k - 1 in fronts:
+                keys.append(_key(t, dist, 0.0, 0.12, cx, r))
             else:
                 keys.append(_key(t, dist, angle, 0.25 + 0.06 * math.sin(k), cx, r))
     dedup: dict[float, dict] = {}
@@ -237,8 +262,22 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
     current = core          # 지금 보이는 '결과' 물체
     current_metal = sb.subject.material
     frame_r = r0            # 카메라가 담을 반지름
-    camera_plan: list[tuple[float, float, float]] = [(0.0, r0, 0.0)]  # (시각, 담을 반지름, 가운데 x)
+    fronts: set[int] = set()  # 정면에서 볼 구간(나란히 놓은 장면)
+    segs: list[tuple[float, float, float]] = []  # 카메라 구간 (시작, 길이, 담을 반지름). 보통 장면 하나, grow_stages 는 단계마다
     captions: list[dict] = []
+    base_size = subject_size(subject)
+    filled = structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled") if sb.subject.model == "helicoid" else subject
+
+    def clear(at: float) -> None:
+        """지금 보이는 물체를 모두 사라지게(다음 장면 준비)."""
+        for track in tracks.values():
+            if track.state["visible"] and max(track.keys) <= at:
+                track.hide(at, at + 0.4)
+
+    def structure_with(**change) -> dict:
+        if sb.subject.model == "helicoid":
+            return structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled", **change)
+        return structure_for(sb, warnings, _quiet=True, **change)
     t = 0.0
     fill_count = 0
     for i, shot in enumerate(sb.shots):
@@ -277,13 +316,7 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
                         else [{"handedness": "right", "material": current_metal}, {"handedness": "left", "material": current_metal}])
             gap = 2.3 * r0
             xs = [(k - (len(variants) - 1) / 2) * gap for k in range(len(variants))]
-            if mould is not None and mould.state["visible"]:
-                mould.hide(s, s + 0.5)
-            for obj_track in (core, current):
-                if obj_track.state["visible"]:
-                    obj_track.at(s)
-                    obj_track.at(s + 0.5, opacity=0.0)
-                    obj_track.at(s + 0.54, visible=False)
+            clear(s)
             for k, (variant, x) in enumerate(zip(variants, xs)):
                 metal = variant["material"]
                 structure = structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled", **variant) if sb.subject.model == "helicoid" \
@@ -292,17 +325,70 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
                 cmp = add(f"cmp{i + 1}_{k + 1}", label, structure, metal_look(metal), position=(x, 0.0, 0.0))
                 cmp.show(s + 0.3, s + 1.2)
             frame_r = (abs(xs[0]) + r0) / ASPECT  # 나란히 놓은 것은 가로로 담는다(16:9)
+        elif shot.kind == "grow_stages":
+            clear(s)
+            seg = d / len(shot.stages)
+            prev_size = None
+            for k, stage in enumerate(shot.stages):
+                a, b = s + k * seg, s + (k + 1) * seg
+                if stage.shape == "final":
+                    size = stage.size or base_size
+                    obj = add(f"stage{i + 1}_{k + 1}", f"{current_metal} {sb.subject.model} ({size:g} nm)", filled, metal_look(current_metal))
+                    scale, radius = size / base_size, r0 * size / base_size
+                else:
+                    size = stage.size or (prev_size * 1.8 if prev_size else base_size * 0.3)
+                    structure = crystal(stage.shape, size, current_metal)
+                    obj = add(f"stage{i + 1}_{k + 1}", f"{current_metal} {stage.shape.replace('_', ' ')} ({size:g} nm)", structure,
+                              metal_look(current_metal))
+                    scale, radius = 1.0, radius_of(structure)
+                obj.state["scale"] = scale * 0.9  # 단계 안에서 조금 자라 보이게(0.9 → 1)
+                obj.keys[0.0] = dict(obj.state)
+                obj.show(a, a + min(0.4, seg / 3))
+                obj.at(b - min(0.4, seg / 3), scale=scale)
+                if k < len(shot.stages) - 1:
+                    obj.hide(b - 0.05, b + 0.35)
+                current = obj
+                prev_size = size
+                segs.append((a, seg, radius))
+            t = e
+            captions.append({"start": round(s, 3), "end": round(e, 3), "title": shot.title, "subtitle": shot.subtitle, "place": "lower_left"})
+            continue
+        elif shot.kind in ("size_series", "compare_variants"):
+            clear(s)
+            if shot.kind == "size_series":
+                items = [{"size": v, "label": f"{v:g} nm", "change": {}} for v in shot.sizes]
+            else:
+                items = [{"size": v.size or base_size, "label": v.label,
+                          "change": {k: val for k, val in (("handedness", v.handedness), ("material", v.material)) if val}} for v in shot.variants]
+            radii = [r0 * it["size"] / base_size for it in items]
+            gap = 0.35 * max(radii)
+            widths = [2 * r for r in radii]
+            total = sum(widths) + gap * (len(items) - 1)
+            x = -total / 2
+            top = max(radii)
+            for k, (it, r) in enumerate(zip(items, radii)):
+                metal = it["change"].get("material", current_metal)
+                obj = add(f"{'size' if shot.kind == 'size_series' else 'var'}{i + 1}_{k + 1}", it["label"], structure_with(**it["change"]),
+                          metal_look(metal), position=(x + r, -(top - r) * 0.85, 0.0))  # 바닥을 맞춤
+                obj.state["scale"] = it["size"] / base_size
+                obj.keys[0.0] = dict(obj.state)
+                obj.show(s + 0.3 + 0.25 * k, s + 1.0 + 0.25 * k)
+                current = obj
+                x += 2 * r + gap
+            frame_r = max(total / 2 / ASPECT, top) * 1.05
+            fronts.add(len(segs))
         t = e
-        camera_plan.append((s, frame_r, 0.0))
+        segs.append((s, d, frame_r))
         captions.append({"start": round(s, 3), "end": round(e, 3), "title": shot.title, "subtitle": shot.subtitle, "place": "lower_left"})
     duration = round(t, 3)
     captions.insert(0, {"start": 0.0, "end": round(min(sb.shots[0].duration, 4.0), 3), "title": sb.title,
                         "subtitle": sb.reference, "place": "upper_left"})
     last = sb.shots[-1]
-    captions.append({"start": round(duration - last.duration, 3), "end": duration, "title": "Schematic", "subtitle": sb.note, "place": "upper_left"})
+    note = sb.note.split(". ")[0].rstrip(".") + "." if len(sb.note) > 140 else sb.note  # 긴 메모는 첫 문장만(화면을 덮지 않게)
+    captions.append({"start": round(duration - last.duration, 3), "end": duration, "title": "Schematic", "subtitle": note[:160], "place": "upper_left"})
 
-    plan = camera_plan + [(duration, camera_plan[-1][1], 0.0)]
-    camera = camera_keys(sb.style, plan, [s.duration for s in sb.shots], duration)
+    plan = [(0.0, segs[0][2], 0.0)] + [(a, r, 0.0) for a, _, r in segs] + [(duration, segs[-1][2], 0.0)]
+    camera = camera_keys(sb.style, plan, [length for _, length, _ in segs], duration, frozenset(fronts))
     cuts = []
     acc = 0.0
     for shot in sb.shots[:-1]:

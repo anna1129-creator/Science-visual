@@ -40,6 +40,7 @@ export function modelInfo(catalog: ChiralCatalog | null, model: ChiralModel | un
 export const HAND_FIELDS: Record<ChiralModel, { field: string; values: [string, string] }> = {
   particle_helix: { field: "handedness", values: ["right", "left"] },
   helicoid: { field: "handedness", values: ["right", "left"] },
+  nanocrystal: { field: "handedness", values: ["right", "left"] },
   rod_stack: { field: "handedness", values: ["right", "left"] },
   gammadion: { field: "handedness", values: ["right", "left"] },
   helix_array: { field: "handedness", values: ["right", "left"] },
@@ -130,6 +131,8 @@ export function chiralWidth(c: ChiralStructure): number {
       return 2 * (n("helix_radius") + n("particle_diameter") / 2);
     case "helicoid":
       return n("edge");
+    case "nanocrystal":
+      return n("size");
     case "rod_stack":
       return n("length");
     case "gammadion":

@@ -70,6 +70,23 @@ class Helicoid(Strict):
     resolution: int = Field(80, ge=24, le=160)
 
 
+class Nanocrystal(Strict):
+    """손잡이 없는 나노결정(씨앗 · 중간 단계 모양): 구 · 정육면체 · 팔면체 · 마름모십이면체 · 육팔면체 · 막대.
+
+    size 는 가로 전체 폭(구는 지름, 정육면체는 모서리, 팔면체 · 마름모십이면체는 꼭짓점에서 꼭짓점, 육팔면체는 바탕 정육면체 모서리,
+    막대는 지름). 막대 길이 = size × aspect. 거울상이 같은 모양이라 handedness 는 결과를 바꾸지 않는다(형식을 맞추려고 둠).
+    """
+
+    model: Literal["nanocrystal"] = "nanocrystal"
+    handedness: Hand = "right"
+    material: Metal = "Au"
+    shape: Literal["sphere", "cube", "octahedron", "rhombic_dodecahedron", "cuboctahedron", "rod"] = "octahedron"
+    size: float = nm(40, 2000)
+    corner_radius: float = nm(2, 500, allow_zero=True)
+    aspect: float = Field(3.0, ge=1.0, le=20.0, allow_inf_nan=False, json_schema_extra={"unit": "ratio"})
+    resolution: int = Field(72, ge=24, le=160)
+
+
 class RodStack(Strict):
     """비틀린 나노막대 묶음(막대 쌍이면 Born–Kuhn 모형). 막대는 축(+Y)에 수직이고 하나 올라갈 때마다 twist 만큼 돈다."""
 
@@ -151,10 +168,10 @@ class CplBeam(Strict):
 
 
 ChiralStructure = Annotated[
-    Union[ParticleHelix, Helicoid, RodStack, Gammadion, HelixArray, CissDevice, CplBeam],
+    Union[ParticleHelix, Helicoid, Nanocrystal, RodStack, Gammadion, HelixArray, CissDevice, CplBeam],
     Field(discriminator="model"),
 ]
-MODELS = {m.model_fields["model"].default: m for m in (ParticleHelix, Helicoid, RodStack, Gammadion, HelixArray, CissDevice, CplBeam)}
+MODELS = {m.model_fields["model"].default: m for m in (ParticleHelix, Helicoid, Nanocrystal, RodStack, Gammadion, HelixArray, CissDevice, CplBeam)}
 HAND_FIELD = {name: ("helicity" if name == "cpl_beam" else "handedness") for name in MODELS}
 HAND_VALUES = {"handedness": ("right", "left"), "helicity": ("positive", "negative")}
 CONCEPTUAL = {"ciss_device", "cpl_beam"}

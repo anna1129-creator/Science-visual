@@ -20,8 +20,12 @@ ShotKind = Literal[
     "remove_shell",        # 껍질 제거 — coat 뒤
     "compare_materials",   # 같은 모양을 여러 금속으로 나란히
     "compare_handedness",  # 오른손 · 왼손을 나란히(거울상)
+    "grow_stages",         # 단계마다 모양이 바뀜(씨앗 구 → 팔면체 → … → 주인공). stages 에 모양 · 크기
+    "size_series",         # 같은 모양을 크기만 바꿔 나란히(sizes, nm). 실제 크기 비율 그대로
+    "compare_variants",    # 조건이 다른 결과를 나란히(variants: 손잡이 · 금속 · 크기 중 바뀐 것과 이름)
     "note",                # 모양 변화 없이 자막만(예: 다공화, 측정 결과 설명)
 ]
+StageShape = Literal["sphere", "cube", "octahedron", "rhombic_dodecahedron", "cuboctahedron", "rod", "final"]
 SHELL_SHOTS = ("coat", "etch_to_seed", "grow_fill", "remove_shell")
 
 
@@ -46,6 +50,22 @@ class Subject(Strict):
     params: list[Param] = Field(default_factory=list, max_length=30)
 
 
+class Stage(Strict):
+    """grow_stages 의 한 단계: 모양과 크기(nm, 가로 전체 폭). final = 주인공 구조(크기를 주면 그 크기로 같은 비율 확대 · 축소)."""
+
+    shape: StageShape
+    size: float | None = Field(None, gt=0, le=5000)
+
+
+class Variant(Strict):
+    """compare_variants 의 한 결과: 바뀐 것만 적는다(나머지는 주인공 그대로)."""
+
+    label: str = Field(min_length=1, max_length=60)
+    handedness: Literal["right", "left"] | None = None
+    material: Metal | None = None
+    size: float | None = Field(None, gt=0, le=5000)
+
+
 class Shot(Strict):
     kind: ShotKind
     duration: float = Field(3.0, ge=1.0, le=30.0)
@@ -54,6 +74,9 @@ class Shot(Strict):
     metal: Metal | None = None          # grow_fill 의 금속
     metals: list[Metal] = Field(default_factory=list, max_length=4)  # compare_materials
     amount: float | None = Field(None, gt=0, le=5000)  # coat: 껍질 두께(nm), etch_to_seed: 씨앗 반지름(nm)
+    stages: list[Stage] = Field(default_factory=list, max_length=6)  # grow_stages
+    sizes: list[float] = Field(default_factory=list, max_length=5)  # size_series(nm)
+    variants: list[Variant] = Field(default_factory=list, max_length=4)  # compare_variants
     page: int | None = Field(None, ge=1, le=10000)
     quote: str = Field("", max_length=600)
 
