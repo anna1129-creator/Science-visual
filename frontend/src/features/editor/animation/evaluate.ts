@@ -1,4 +1,4 @@
-import type { Animation, CameraKey, CameraState, Caption, DataTime, Interpolation, ObjectTrack, Scene, SceneObject, Vec3 } from "@/lib/api/types";
+import type { Animation, CameraKey, CameraState, Caption, DataTime, Interpolation, ObjectTrack, Scene, SceneObject, Spin, Vec3 } from "@/lib/api/types";
 
 /**
  * 타임라인 계산. 서버 backend/app/render/timeline.py 와 같은 규칙이고, 두 쪽 테스트가 같은 값을 확인한다.
@@ -107,16 +107,30 @@ export interface ObjectState {
 export function objectAt(track: ObjectTrack | undefined, obj: SceneObject, t: number, mode: Interpolation): ObjectState {
   const base: ObjectState = { ...obj.transform, opacity: obj.opacity, visible: obj.visible };
   const found = track ? bracket(track.transform, t) : null;
-  if (!found) return base;
-  const [a, b, raw] = found;
-  const u = ease(raw, mode);
-  return {
-    position: lerp3(a.position, b.position, u),
-    rotation: lerp3(a.rotation, b.rotation, u),
-    scale: lerp3(a.scale, b.scale, u),
-    opacity: lerp(a.opacity, b.opacity, u),
-    visible: a.visible,
-  };
+  let state = base;
+  if (found) {
+    const [a, b, raw] = found;
+    const u = ease(raw, mode);
+    state = {
+      position: lerp3(a.position, b.position, u),
+      rotation: lerp3(a.rotation, b.rotation, u),
+      scale: lerp3(a.scale, b.scale, u),
+      opacity: lerp(a.opacity, b.opacity, u),
+      visible: a.visible,
+    };
+  }
+  if (track?.spin) {
+    const rotation = [...state.rotation] as Vec3;
+    rotation[track.spin.axis] += spinAngle(track.spin, t);
+    state = { ...state, rotation };
+  }
+  return state;
+}
+
+/** 일정한 속도 회전으로 더해지는 각도(도). 서버 timeline.spin_angle 과 같다. */
+export function spinAngle(spin: Spin, t: number): number {
+  const until = spin.end === null || spin.end === undefined ? t : Math.min(t, spin.end);
+  return spin.deg_per_s * Math.max(0, until - spin.start);
 }
 
 /** 자라나기 반지름(키가 없으면 null = 다 보임). 서버 timeline.grow_at 과 같다. */

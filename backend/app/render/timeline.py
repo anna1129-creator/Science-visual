@@ -106,16 +106,29 @@ def object_at(track: dict | None, obj: dict, t: float, mode: str) -> dict:
     }
     found = bracket(track.get("transform", []) if track else [], t)
     if found is None:
-        return base
-    a, b, u = found
-    u = ease(u, mode)
-    return {
-        "position": lerp3(a["position"], b["position"], u),
-        "rotation": lerp3(a["rotation"], b["rotation"], u),
-        "scale": lerp3(a["scale"], b["scale"], u),
-        "opacity": lerp(a["opacity"], b["opacity"], u),
-        "visible": a["visible"],
-    }
+        state = base
+    else:
+        a, b, u = found
+        u = ease(u, mode)
+        state = {
+            "position": lerp3(a["position"], b["position"], u),
+            "rotation": lerp3(a["rotation"], b["rotation"], u),
+            "scale": lerp3(a["scale"], b["scale"], u),
+            "opacity": lerp(a["opacity"], b["opacity"], u),
+            "visible": a["visible"],
+        }
+    spin = (track or {}).get("spin")
+    if spin:
+        state["rotation"][spin.get("axis", 1)] += spin_angle(spin, t)
+    return state
+
+
+def spin_angle(spin: dict, t: float) -> float:
+    """일정한 속도 회전으로 더해지는 각도(도). start 전에는 0, end 뒤에는 end 의 값에 머문다."""
+    start = spin.get("start", 0.0)
+    end = spin.get("end")
+    elapsed = max(0.0, (min(t, end) if end is not None else t) - start)
+    return spin.get("deg_per_s", 0.0) * elapsed
 
 
 def grow_at(track: dict | None, t: float, mode: str) -> float | None:

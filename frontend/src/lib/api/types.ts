@@ -314,11 +314,20 @@ export interface GrowKey {
   radius: number;
 }
 
+/** 일정한 속도로 돌기(키와 따로 더함). 서버 scene.py Spin 과 같다. */
+export interface Spin {
+  axis: 0 | 1 | 2;
+  deg_per_s: number;
+  start: number;
+  end: number | null;
+}
+
 export interface ObjectTrack {
   object_id: string;
   transform: ObjectKey[];
   color_range: RangeKey[];
   grow?: GrowKey[];
+  spin?: Spin | null;
 }
 
 /** 시뮬레이션 시간 맞추기: 애니메이션 1초에 데이터 몇 단계(단계 사이는 보간하지 않음). */

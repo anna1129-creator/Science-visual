@@ -13,6 +13,8 @@ export interface ShotPlan {
   move: CameraMove;
   target: string | null;
   caption: boolean;
+  /** 카메라 거리 ÷ zoom(2 = 두 배 가까이). 없으면 1. */
+  zoom?: number;
   /** move = manual: 화면을 직접 움직여 저장한 시작 · 끝 화면. */
   start_view?: View | null;
   end_view?: View | null;
@@ -64,9 +66,9 @@ export function manualKeys(start: View, end: View | null | undefined, t0: number
   ];
 }
 
-export function shotKeys(move: Exclude<CameraMove, "manual">, t0: number, duration: number, sphere: { center: Vec3; radius: number }, up: "y" | "z", baseAz: number, fov: number, last: boolean): CameraKey[] {
+export function shotKeys(move: Exclude<CameraMove, "manual">, t0: number, duration: number, sphere: { center: Vec3; radius: number }, up: "y" | "z", baseAz: number, fov: number, last: boolean, zoom = 1): CameraKey[] {
   const { center, radius } = sphere;
-  const r = radius > 0 ? radius : 1;
+  const r = (radius > 0 ? radius : 1) / (zoom > 0 ? zoom : 1);
   return PATHS[move].map((p, i, all) => {
     let time = t0 + p.f * duration;
     if (i === all.length - 1 && !last) time = Math.max(t0 + duration * 0.9, t0 + duration - GAP);
@@ -93,7 +95,7 @@ export function applyShots(anim: Animation, shots: ShotPlan[], scene: Pick<Scene
     const sphere = objectSphere(obj, whole);
     const last = i === shots.length - 1;
     if (shot.move === "manual" && shot.start_view) camera.push(...manualKeys(shot.start_view, shot.end_view, t, shot.duration, last));
-    else camera.push(...shotKeys(shot.move === "manual" ? "static" : shot.move, t, shot.duration, sphere, up, 35 + i * 25, fov, last));
+    else camera.push(...shotKeys(shot.move === "manual" ? "static" : shot.move, t, shot.duration, sphere, up, 35 + i * 25, fov, last, shot.zoom ?? 1));
     if (shot.caption && shot.title.trim()) captions.push({ start: round(t), end: round(t + shot.duration), title: shot.title.trim(), subtitle: shot.subtitle, place: "lower_left", visible: true });
     if (i > 0) cuts.push(round(t));
     t += shot.duration;

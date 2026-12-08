@@ -277,6 +277,21 @@ class GrowKey(Strict):
     radius: float = Field(ge=0, le=1e7, allow_inf_nan=False)
 
 
+class Spin(Strict):
+    """일정한 속도로 돌기(키와 따로). 회전 = 키로 정한 회전 + 초당 각도 × (지난 시간, start ~ end 사이). 축은 물체 자신의 회전 칸 X · Y · Z."""
+
+    axis: Literal[0, 1, 2] = 1
+    deg_per_s: float = Field(30.0, ge=-1440, le=1440, allow_inf_nan=False)  # + = 축 끝에서 볼 때 반시계
+    start: Seconds = 0.0
+    end: Seconds | None = None  # 없으면 영상 끝까지
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.end is not None and self.end <= self.start:
+            raise ValueError("spin end must be after start")
+        return self
+
+
 class ObjectTrack(Strict):
     """물체 하나의 키프레임들."""
 
@@ -284,6 +299,7 @@ class ObjectTrack(Strict):
     transform: list[ObjectKey] = Field(default_factory=list, max_length=MAX_KEYS)
     color_range: list[RangeKey] = Field(default_factory=list, max_length=MAX_KEYS)
     grow: list[GrowKey] = Field(default_factory=list, max_length=MAX_KEYS)
+    spin: Spin | None = None
 
     @model_validator(mode="after")
     def _times(self):
@@ -364,6 +380,7 @@ class ShotPlan(Strict):
     move: CameraMove = "orbit_left"
     target: str | None = Field(None, pattern=ID_PATTERN)  # 카메라가 볼 물체(없으면 장면 전체)
     caption: bool = True
+    zoom: float = Field(1.0, ge=0.25, le=4.0, allow_inf_nan=False)  # 카메라 거리 ÷ zoom(2 = 두 배 가까이)
     # move = manual: 사용자가 화면을 움직여 저장한 시작 · 끝 화면(그 사이를 부드럽게 잇는다)
     start_view: Camera | None = None
     end_view: Camera | None = None
