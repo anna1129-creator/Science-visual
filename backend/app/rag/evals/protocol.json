@@ -1,0 +1,66 @@
+{
+ "paper": "Synthesis of chiral gold helicoid nanoparticles using glutathione (Nature Protocols 2024)",
+ "note": "evidence 는 정답이 들어 있는 원문 문장 조각. 찾은 조각 안에 evidence 가 (띄어쓰기 · 대시 차이 무시하고) 있으면 적중. 논문 PDF 는 저장소에 넣지 않는다(저작권) — 실행할 때 경로로 준다.",
+ "items": [
+  {
+   "id": 1,
+   "en": "How long does the whole procedure take?",
+   "ko": "전체 합성 과정은 몇 시간 걸리나요?",
+   "evidence": "The procedure requires 8 h to complete"
+  },
+  {
+   "id": 2,
+   "en": "What g-factor do 432 helicoid III nanoparticles achieve?",
+   "ko": "432 helicoid III 의 g-factor 는 얼마인가요?",
+   "evidence": "achieving a g-factor of 0.2"
+  },
+  {
+   "id": 3,
+   "en": "Why is the purity of CTAB important?",
+   "ko": "CTAB 순도가 왜 중요한가요?",
+   "evidence": "iodide impurities significantly affect"
+  },
+  {
+   "id": 4,
+   "en": "What kind of water should be used to prepare the NaBH4 solution?",
+   "ko": "NaBH4 용액은 어떤 물로 만들어야 하나요?",
+   "evidence": "Use of ice-cold water is necessary"
+  },
+  {
+   "id": 5,
+   "en": "How long should the spherical seed solution be left uncapped, and why?",
+   "ko": "구형 씨앗 용액은 뚜껑을 열고 얼마나 두나요, 왜 그런가요?",
+   "evidence": "for 1 h to ensure decomposition of NaBH4"
+  },
+  {
+   "id": 6,
+   "en": "At what speed and time are the octahedral seeds centrifuged?",
+   "ko": "팔면체 씨앗은 어떤 속도로 몇 분 원심분리하나요?",
+   "evidence": "Centrifuge the solution at 3,515g for 15 min"
+  },
+  {
+   "id": 7,
+   "en": "What interval is recommended between injecting spherical seeds and solution A?",
+   "ko": "구형 씨앗을 넣고 용액 A 를 넣기까지 간격은 얼마로 하나요?",
+   "evidence": "We suggest a 10–15-s interval between the injection"
+  },
+  {
+   "id": 8,
+   "en": "In what ratio are nitric and hydrochloric acid mixed for aqua regia?",
+   "ko": "왕수는 질산과 염산을 어떤 비율로 섞나요?",
+   "evidence": "nitric acid and hydrochloric acid in a 1:3 ratio"
+  },
+  {
+   "id": 9,
+   "en": "What color change indicates that octahedral seeds formed?",
+   "ko": "팔면체 씨앗이 생겼다는 것은 어떤 색 변화로 알 수 있나요?",
+   "evidence": "The color of solution B changes to purple"
+  },
+  {
+   "id": 10,
+   "en": "What does a reddish spherical seed solution indicate?",
+   "ko": "구형 씨앗 용액이 붉은색이면 무엇을 뜻하나요?",
+   "evidence": "which indicates the formation of larger nanoparticles"
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "paper": "Chiroptical Control of Gold Nanoparticle Growth through Combination of a Multimodal Chirality Inducer and Surfactant Counterion (ACS Nano 2025, 19, 28530)",
+ "note": "evidence 는 정답이 들어 있는 원문 문장 조각. 찾은 조각 안에 evidence 가 (띄어쓰기 · 대시 차이 무시하고) 있으면 적중. 논문 PDF 는 저장소에 넣지 않는다(저작권) — 실행할 때 경로로 준다.",
+ "items": [
+  {
+   "id": 1,
+   "en": "What is the full chemical name of LipoCYS?",
+   "ko": "LipoCYS 의 화학 이름은 무엇인가요?",
+   "evidence": "mercaptopropanamide (LipoCYS), which incorporates both an amino acid"
+  },
+  {
+   "id": 2,
+   "en": "Which LipoCYS concentrations were used with cubic and octahedral seeds?",
+   "ko": "정육면체 · 팔면체 씨앗에는 LipoCYS 를 어떤 농도로 넣었나요?",
+   "evidence": "LipoCYS concentrations (20, 90, and 200 μM)"
+  },
+  {
+   "id": 3,
+   "en": "What maximum g-factor was reached with CTAB?",
+   "ko": "CTAB 를 쓸 때 g-factor 는 최대 얼마였나요?",
+   "evidence": "maximum absolute g-factor of approximately 0.08 at around 600 nm"
+  },
+  {
+   "id": 4,
+   "en": "What maximum g-factor was reached with CTAC?",
+   "ko": "CTAC 를 쓸 때 g-factor 는 최대 얼마였나요?",
+   "evidence": "maximum absolute g-factor of 0.005 at around 550 nm"
+  },
+  {
+   "id": 5,
+   "en": "What happened to the CD sign when CTAC replaced CTAB?",
+   "ko": "CTAB 대신 CTAC 를 쓰면 CD 부호는 어떻게 되나요?",
+   "evidence": "the sign of the circular dichroism (CD) signal was reversed when CTAC was used instead of CTAB"
+  },
+  {
+   "id": 6,
+   "en": "Which software was used for the electromagnetic simulations?",
+   "ko": "전자기 시뮬레이션은 어떤 프로그램으로 했나요?",
+   "evidence": "The calculations were performed using COMSOL Multiphysics"
+  },
+  {
+   "id": 7,
+   "en": "How many incidence directions were considered in the simulation?",
+   "ko": "시뮬레이션에서 빛이 들어오는 방향을 몇 개 고려했나요?",
+   "evidence": "A total number of 26 incidence directions were considered"
+  },
+  {
+   "id": 8,
+   "en": "What morphology forms at LipoCYS concentrations of 5000 nM or higher?",
+   "ko": "LipoCYS 가 5000 nM 이상이면 어떤 모양이 생기나요?",
+   "evidence": "quasispherical morphologies with complex surface features"
+  },
+  {
+   "id": 9,
+   "en": "What size range did the chiral products have?",
+   "ko": "만들어진 키랄 입자의 크기 범위는?",
+   "evidence": "size range of 180 to 220 nm"
+  },
+  {
+   "id": 10,
+   "en": "Why was CTAC previously thought to hinder chemically induced chiral growth?",
+   "ko": "예전 연구에서 CTAC 가 화학 유도 키랄 성장을 방해한다고 본 이유는?",
+   "evidence": "low binding affinity of chloride ions to the Au surface"
+  }
+ ]
+}

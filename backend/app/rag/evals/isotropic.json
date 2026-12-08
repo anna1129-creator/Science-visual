@@ -1,0 +1,66 @@
+{
+ "paper": "Isotropic Size Control of Chiral Gold Helicoids (J. Phys. Chem. C 2025, 129, 7020)",
+ "note": "evidence 는 정답이 들어 있는 원문 문장 조각. 찾은 조각 안에 evidence 가 (띄어쓰기 · 대시 차이 무시하고) 있으면 적중. 논문 PDF 는 저장소에 넣지 않는다(저작권) — 실행할 때 경로로 준다.",
+ "items": [
+  {
+   "id": 1,
+   "en": "From what size to what size was the helicoid scaled down?",
+   "ko": "헬리코이드 크기를 몇 nm 에서 몇 nm 로 줄였나요?",
+   "evidence": "isotropically scaled down the particle size from the archetypal 180 to 85 nm"
+  },
+  {
+   "id": 2,
+   "en": "What g-factor do the smaller helicoids show?",
+   "ko": "작아진 헬리코이드의 g-factor 는 얼마인가요?",
+   "evidence": "dissymmetry factor (g-factor) of around 0.01 despite their sub-100 nm size"
+  },
+  {
+   "id": 3,
+   "en": "What octahedron size resulted from doubling the spherical seed amount?",
+   "ko": "구형 씨앗을 두 배로 넣으면 팔면체 크기는 얼마가 되나요?",
+   "evidence": "doubling the spherical seed amount reduced the particle size to 47 nm"
+  },
+  {
+   "id": 4,
+   "en": "At what temperature and for how long were the helicoids grown?",
+   "ko": "헬리코이드는 몇 도에서 얼마 동안 키웠나요?",
+   "evidence": "during incubation at 30 °C for 1 h"
+  },
+  {
+   "id": 5,
+   "en": "How large are the spherical seeds in the first growth stage?",
+   "ko": "첫 번째 성장 단계의 구형 씨앗 지름은 얼마인가요?",
+   "evidence": "uniform spherical seeds with diameters of 2−3 nm reduced by"
+  },
+  {
+   "id": 6,
+   "en": "Where were the LSPR peaks of the size-controlled octahedra?",
+   "ko": "크기를 조절한 팔면체의 LSPR 봉우리는 몇 nm 에 있었나요?",
+   "evidence": "resonance (LSPR) peaks were exhibited at 578, 569, and"
+  },
+  {
+   "id": 7,
+   "en": "Which injection volume of octahedra gave the best helicoid morphology?",
+   "ko": "팔면체를 얼마나 넣었을 때 헬리코이드 모양이 가장 좋았나요?",
+   "evidence": "When 50 μL of octahedron particles were used as the seed"
+  },
+  {
+   "id": 8,
+   "en": "How small could the previous method make the helicoids?",
+   "ko": "예전 방법으로는 헬리코이드를 얼마까지 줄일 수 있었나요?",
+   "evidence": "the size of the helicoids could be reduced to approximately 100 nm"
+  },
+  {
+   "id": 9,
+   "en": "Which four geometrical parameters describe the gap structure?",
+   "ko": "틈 구조를 나타내는 네 가지 기하 값은 무엇인가요?",
+   "evidence": "edge length, gap depth, gap width, and gap angle"
+  },
+  {
+   "id": 10,
+   "en": "What refractive index was used for the simulation domain?",
+   "ko": "시뮬레이션 공간의 굴절률은 얼마로 두었나요?",
+   "evidence": "calculation domain with a refractive index of 1.33"
+  }
+ ]
+}
