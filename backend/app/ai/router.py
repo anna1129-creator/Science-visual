@@ -78,8 +78,9 @@ async def estimate(project_id: int, task: str, request: Request, payload: str = 
     try:
         client = _client(request, provider)
         if provider == "google":
-            pages = len(quotes.page_texts(pdf)) if pdf else 0
-            input_tokens, exact = await google_text.count(client, model, tasks.SYSTEM[task], pdf, images, json.dumps(data, ensure_ascii=False), pages)
+            texts = quotes.page_texts(pdf) if pdf else []
+            input_tokens, exact = await google_text.count(client, model, tasks.SYSTEM[task], pdf, images, json.dumps(data, ensure_ascii=False),
+                                                          len(texts), pdf_chars=sum(len(t) for t in texts), schema=tasks.SCHEMAS.get(task))
         else:
             input_tokens = await tasks.count(client, model, task, tasks.messages(task, payload=data, pdf=pdf, images=images))
     except Exception as exc:  # noqa: BLE001

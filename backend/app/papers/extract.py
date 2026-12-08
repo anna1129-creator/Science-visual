@@ -228,8 +228,10 @@ def ask_text(focus: str) -> str:
 async def estimate_google(client, model: str, pdf: bytes, focus: str) -> dict:
     from app.llm import google_text
 
-    pages = len(quotes.page_texts(pdf))
-    tokens, exact = await google_text.count(client, model, SYSTEM, pdf, [], ask_text(focus), pages)
+    texts = quotes.page_texts(pdf)
+    pages = len(texts)
+    tokens, exact = await google_text.count(client, model, SYSTEM, pdf, [], ask_text(focus), pages,
+                                            pdf_chars=sum(len(t) for t in texts), schema=SCHEMA)
     return {"model": model, "pages": pages, "input_tokens": tokens, "input_exact": exact, "max_output_tokens": MAX_OUTPUT_TOKENS,
             "max_cost_usd": cost_usd(model, tokens, MAX_OUTPUT_TOKENS)}
 

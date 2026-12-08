@@ -112,3 +112,15 @@ async def test_ai_task_with_gemini(client, app, gemini):
     res = await client.post(f"/projects/{project['id']}/ai/narration/run", data={**data, "cost_job_id": str(job["id"])})
     assert res.status_code == 200, res.text
     assert res.json()["lines"][0]["text"] == "A gold helicoid."
+
+
+@pytest.mark.asyncio
+async def test_estimate_adds_pdf_text_and_schema_that_count_tokens_leaves_out(client, gemini):
+    # 2026-12-08: count_tokens 는 PDF 쪽(560/쪽)만 세서 실제의 1/3~1/4 로 나왔다 → PDF 글자 · 스키마를 글자 수 / 3 으로 더함
+    from app.papers import extract, quotes
+
+    project = await make_project(client, "Gemini count")
+    pdf = make_pdf([PAGE1, PAGE2])
+    est = (await client.post(f"/projects/{project['id']}/papers/estimate", files={"file": ("p.pdf", pdf, "application/pdf")})).json()
+    chars = sum(len(t) for t in quotes.page_texts(pdf)) + len(json.dumps(extract.SCHEMA))
+    assert est["input_tokens"] == 12000 + chars // google_text.CHARS_PER_TOKEN_MIN
