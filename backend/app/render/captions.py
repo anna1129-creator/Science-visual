@@ -47,12 +47,51 @@ def active(captions: list[dict], t: float) -> list[dict]:
     return shown
 
 
+def _matplotlib_font(weight: str) -> str | None:
+    """matplotlib 에 들어 있는 DejaVu 글꼴(Colab · Kaggle 처럼 시스템 글꼴이 없는 곳에도 있다. ≥ · ° · μ · ± 포함)."""
+    try:
+        import matplotlib
+    except ImportError:
+        return None
+    name = "DejaVuSans-Bold.ttf" if weight == "bold" else "DejaVuSans.ttf"
+    path = Path(matplotlib.__file__).parent / "mpl-data" / "fonts" / "ttf" / name
+    return str(path) if path.is_file() else None
+
+
 def find_font(weight: str) -> str | None:
-    """있는 글꼴 경로 하나(없으면 None)."""
+    """있는 글꼴 경로 하나(없으면 None). 시스템 글꼴 → matplotlib 의 DejaVu 순서.
+    Pillow 기본 글꼴은 ≥ 같은 기호가 없어 □ 로 나오므로 마지막 수단으로만 쓴다."""
     for path in FONT_CANDIDATES[weight]:
         if os.path.isfile(path):
             return path
-    return None
+    return _matplotlib_font(weight)
+
+
+def wrap(draw, text: str, font, max_width: float) -> list[str]:
+    """폭 안에 들어가게 줄 나누기. 낱말 사이(공백)에서 나누고, 한 낱말이 너무 길면 글자 단위로 나눈다."""
+    def width(s: str) -> float:
+        box = draw.textbbox((0, 0), s, font=font)
+        return box[2] - box[0]
+
+    lines: list[str] = []
+    current = ""
+    for word in text.split(" "):
+        candidate = f"{current} {word}" if current else word
+        if width(candidate) <= max_width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+        current = ""
+        for ch in word:
+            if current and width(current + ch) > max_width:
+                lines.append(current)
+                current = ch
+            else:
+                current += ch
+    if current or not lines:
+        lines.append(current)
+    return lines
 
 
 def _font(weight: str, size: int):
@@ -97,7 +136,10 @@ def burn(path: Path, items: list[dict], overlay: dict | None = None) -> None:
     title_rgb, sub_rgb, shadow_rgb = ((22, 26, 33), (62, 72, 88), (255, 255, 255)) if dark else ((255, 255, 255), (196, 214, 240), (0, 0, 0))
     for item in items or []:
         a = item["alpha"]
-        lines = [(item["title"], title_font, title_rgb), *([(item["subtitle"], sub_font, sub_rgb)] if item["subtitle"] else [])]
+        room = w - 2 * margin_x
+        lines = [(line, title_font, title_rgb) for line in wrap(draw, item["title"], title_font, room)]
+        if item["subtitle"]:
+            lines += [(line, sub_font, sub_rgb) for line in wrap(draw, item["subtitle"], sub_font, room)]
         sizes = [draw.textbbox((0, 0), text, font=font) for text, font, _ in lines]
         block_h = sum(b[3] - b[1] for b in sizes) + gap * (len(lines) - 1)
         place = item["place"]
