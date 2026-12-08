@@ -1,0 +1,25 @@
+import type { ragEn } from "./en";
+
+export const ragZh: Record<keyof typeof ragEn, string> = {
+  "rag.title": "向论文提问",
+  "rag.about": "在本机为 PDF 建立索引（免费），只把与问题相关的段落发送给 AI。回答中的引文都会与 PDF 原文核对。",
+  "rag.index": "为此 PDF 建立索引",
+  "rag.indexing": "正在建立索引…（首次会下载约 1 GB 的检索模型）",
+  "rag.indexed": "已将 {pages} 页索引为 {chunks} 个段落。",
+  "rag.question": "问题",
+  "rag.placeholder": "例：Pd 螺旋体的工艺产率是多少？",
+  "rag.ask": "确认费用后提问",
+  "rag.asking": "正在提问…",
+  "rag.grounded": "所有引文均已在 PDF 中找到",
+  "rag.notGrounded": "有引文在 PDF 中找不到 — 请谨慎对待此回答",
+  "rag.noQuotes": "没有支持的引文 — 找到的段落可能不包含答案",
+  "rag.verified": "已在 PDF 中找到",
+  "rag.unverified": "PDF 中没有",
+  "rag.page": "第 {page} 页",
+  "rag.sources": "参考段落：第 {pages} 页",
+  "rag.needPdf": "请先在上方选择论文 PDF。",
+  "error.paper_index_not_found": "该论文尚未建立索引。请先为 PDF 建立索引。",
+  "error.paper_question_empty": "请输入问题。",
+  "error.paper_no_text": "无法从此 PDF 读取文字（可能是扫描图像）。",
+  "error.paper_answer_unparsed": "AI 没有按规定格式回答。请重试。",
+};

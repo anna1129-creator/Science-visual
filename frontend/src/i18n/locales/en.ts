@@ -1,6 +1,7 @@
 import { publicationEn } from "./publication/en";
 import { renderingEn } from "./rendering/en";
 import { chiralEn } from "./chiral/en";
+import { ragEn } from "./rag/en";
 
 export const en = {
   "app.name": "Science Visual Studio",
@@ -1487,6 +1488,7 @@ export const en = {
   "error.simulation_not_found": "The simulation does not exist.",
   "figure.cannotShrink": "Clear the last panels first (they have content).",
   ...chiralEn,
+  ...ragEn,
   ...renderingEn,
   ...publicationEn,
 } as const;

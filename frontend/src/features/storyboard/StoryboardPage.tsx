@@ -13,6 +13,7 @@ import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 import { isPdf, takePendingPdf } from "./pendingPdf";
 import { AiCinematic } from "./AiCinematic";
+import { PaperAsk } from "@/features/papers/PaperAsk";
 import { PaperLibrary } from "@/features/papers/PaperLibrary";
 import type { PaperRead, PaperReadSummary } from "@/lib/api/types";
 import { formatNumber } from "@/lib/format";
@@ -487,6 +488,7 @@ export function StoryboardPage() {
               </div>
             </section>
           ) : null}
+          <PaperAsk projectId={draft} file={file} />
           <section className="flex flex-col gap-2 rounded border border-line p-3">
             <h2 className="font-semibold">{t("ai.claudeTitle")}</h2>
             <p className="text-[11px] text-muted">{t("ai.claudeAbout")}</p>

@@ -1346,3 +1346,28 @@ export interface Simulation {
   created_at: string;
   finished_at: string | null;
 }
+
+/** 논문에 묻기(RAG) */
+export interface RagIndex {
+  sha256: string;
+  pages: number;
+  chunks: number;
+}
+
+export interface RagCitation {
+  quote: string;
+  page: number;
+  verified: boolean;
+}
+
+export interface RagAnswer {
+  id: string;
+  question: string;
+  answer: string;
+  citations: RagCitation[];
+  sources: number[];
+  grounded: boolean;
+  model: string;
+  usage: { input_tokens: number; output_tokens: number };
+  cost_job: CostJob;
+}

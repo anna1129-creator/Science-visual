@@ -1,0 +1,25 @@
+import type { ragEn } from "./en";
+
+export const ragKo: Record<keyof typeof ragEn, string> = {
+  "rag.title": "논문에 묻기",
+  "rag.about": "PDF 를 이 컴퓨터에서 색인하고(무료), 질문과 맞는 부분만 찾아 AI 에 보냅니다. 답의 인용은 모두 PDF 원문과 대조합니다.",
+  "rag.index": "이 PDF 색인하기",
+  "rag.indexing": "색인하는 중… (처음에는 검색 모델 약 1GB 를 내려받습니다)",
+  "rag.indexed": "{pages}쪽을 {chunks}개 조각으로 색인했습니다.",
+  "rag.question": "질문",
+  "rag.placeholder": "예: 팔라듐 헬리코이드의 공정 수율은 얼마인가요?",
+  "rag.ask": "요금 확인 후 묻기",
+  "rag.asking": "묻는 중…",
+  "rag.grounded": "인용이 모두 PDF 에서 확인됨",
+  "rag.notGrounded": "PDF 에서 찾지 못한 인용이 있음 — 답을 그대로 믿지 마세요",
+  "rag.noQuotes": "근거 인용 없음 — 찾은 부분에 답이 없을 수 있습니다",
+  "rag.verified": "PDF 에서 확인",
+  "rag.unverified": "PDF 에 없음",
+  "rag.page": "{page}쪽",
+  "rag.sources": "참고한 부분: {pages}쪽",
+  "rag.needPdf": "위에서 논문 PDF 를 먼저 고르세요.",
+  "error.paper_index_not_found": "아직 색인하지 않은 논문입니다. PDF 를 먼저 색인하세요.",
+  "error.paper_question_empty": "질문을 입력하세요.",
+  "error.paper_no_text": "이 PDF 에서 글자를 읽지 못했습니다(스캔 이미지일 수 있습니다).",
+  "error.paper_answer_unparsed": "AI 가 정한 형식으로 답하지 않았습니다. 다시 시도하세요.",
+};

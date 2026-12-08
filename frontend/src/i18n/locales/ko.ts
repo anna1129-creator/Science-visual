@@ -1,6 +1,7 @@
 import { publicationKo } from "./publication/ko";
 import { renderingKo } from "./rendering/ko";
 import { chiralKo } from "./chiral/ko";
+import { ragKo } from "./rag/ko";
 import type { Messages } from "../messages";
 
 export const ko: Messages = {
@@ -1488,6 +1489,7 @@ export const ko: Messages = {
   "error.simulation_not_found": "계산 기록이 없어요.",
   "figure.cannotShrink": "뒤쪽 패널에 내용이 있어요. 먼저 비우세요.",
   ...chiralKo,
+  ...ragKo,
   ...renderingKo,
   ...publicationKo,
 };

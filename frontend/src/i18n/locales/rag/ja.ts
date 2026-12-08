@@ -1,0 +1,25 @@
+import type { ragEn } from "./en";
+
+export const ragJa: Record<keyof typeof ragEn, string> = {
+  "rag.title": "論文に質問",
+  "rag.about": "PDF をこのコンピューターで索引化し（無料）、質問に合う部分だけを AI に送ります。回答の引用はすべて PDF の原文と照合します。",
+  "rag.index": "この PDF を索引化",
+  "rag.indexing": "索引化しています…（初回は検索モデル約 1GB をダウンロードします）",
+  "rag.indexed": "{pages} ページを {chunks} 個の断片に索引化しました。",
+  "rag.question": "質問",
+  "rag.placeholder": "例: Pd ヘリコイドのプロセス収率は？",
+  "rag.ask": "料金を確認して質問",
+  "rag.asking": "質問しています…",
+  "rag.grounded": "引用はすべて PDF で確認済み",
+  "rag.notGrounded": "PDF に見つからない引用があります — 回答をそのまま信じないでください",
+  "rag.noQuotes": "根拠となる引用なし — 見つけた部分に答えがない可能性があります",
+  "rag.verified": "PDF で確認",
+  "rag.unverified": "PDF になし",
+  "rag.page": "{page} ページ",
+  "rag.sources": "参照した部分: {pages} ページ",
+  "rag.needPdf": "先に上で論文 PDF を選んでください。",
+  "error.paper_index_not_found": "まだ索引化していない論文です。先に PDF を索引化してください。",
+  "error.paper_question_empty": "質問を入力してください。",
+  "error.paper_no_text": "この PDF から文字を読み取れませんでした（スキャン画像の可能性があります）。",
+  "error.paper_answer_unparsed": "AI が決められた形式で回答しませんでした。もう一度お試しください。",
+};

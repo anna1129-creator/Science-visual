@@ -1,6 +1,7 @@
 import { publicationJa } from "./publication/ja";
 import { renderingJa } from "./rendering/ja";
 import { chiralJa } from "./chiral/ja";
+import { ragJa } from "./rag/ja";
 import type { Messages } from "../messages";
 
 export const ja: Messages = {
@@ -1488,6 +1489,7 @@ export const ja: Messages = {
   "error.simulation_not_found": "シミュレーションがありません。",
   "figure.cannotShrink": "後ろのパネルに内容があります。先に空にしてください。",
   ...chiralJa,
+  ...ragJa,
   ...renderingJa,
   ...publicationJa,
 };

@@ -21,6 +21,8 @@ import type {
   PaperEstimate,
   PaperResult,
   PaperStatus,
+  RagAnswer,
+  RagIndex,
   GpuReport,
   AnalysisParams,
   AssistantPlan,
@@ -225,6 +227,26 @@ export const papers = {
     const form = paperForm(file, focus);
     form.append("cost_job_id", String(costJobId));
     return request<PaperResult>(`/projects/${projectId}/papers/extract`, { method: "POST", body: form });
+  },
+};
+
+/** 논문에 묻기: 색인(무료, 이 컴퓨터) → 견적(비용 작업) → 승인 → 묻기. */
+export const rag = {
+  index: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<RagIndex>("/papers/rag/index", { method: "POST", body: form });
+  },
+  estimate: (projectId: number, sha256: string, question: string) => {
+    const form = new FormData();
+    form.append("question", question);
+    return request<{ input_tokens: number; cost_job: CostJob }>(`/projects/${projectId}/papers/${sha256}/ask/estimate`, { method: "POST", body: form });
+  },
+  ask: (projectId: number, sha256: string, question: string, costJobId: number) => {
+    const form = new FormData();
+    form.append("question", question);
+    form.append("cost_job_id", String(costJobId));
+    return request<RagAnswer>(`/projects/${projectId}/papers/${sha256}/ask`, { method: "POST", body: form });
   },
 };
 
