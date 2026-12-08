@@ -30,7 +30,7 @@ class RenderSettings(Strict):
     engine: Literal["cycles", "eevee"] = "cycles"
     device: Literal["auto", "cpu", "cuda", "optix"] = "auto"
     target: Literal["local", "cloud_package"] = "local"
-    look: Literal["scientific", "studio", "bright", "cinematic"] = "scientific"
+    look: Literal["scientific", "studio", "bright", "cinematic", "doc_ink", "doc_slate", "doc_ivory", "doc_paper"] = "scientific"
     captions: bool = True
     profile: Literal["custom", "preview", "final"] = "custom"
     # ai_reference: AI 영상에 넣는 참고 그림(정지 그림 전용). 결과물이 아니라서 잡음 제거를 써도 제출처 확인 · PREVIEW 표시를 하지 않는다

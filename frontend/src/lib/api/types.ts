@@ -249,7 +249,8 @@ export interface Graph {
 
 export type Axis = "x" | "y" | "z";
 
-export type Look = "scientific" | "studio" | "bright" | "cinematic";
+export type DocLook = "doc_ink" | "doc_slate" | "doc_ivory" | "doc_paper";
+export type Look = "scientific" | "studio" | "bright" | "cinematic" | DocLook;
 
 export interface SceneView {
   grid: boolean;
@@ -644,6 +645,8 @@ export interface Storyboard {
   };
   shots: Shot[];
   note: string;
+  /** 다큐 배경 틀(시네마틱 · AI 영상). 없으면 서버가 제목으로 정한다. */
+  palette?: DocLook | null;
 }
 
 export interface StoryboardExample {

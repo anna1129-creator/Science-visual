@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from app.papers import quotes
 from app.storyboard import schema as sb_schema
 
-PROMPT_VERSION = "paper-values-storyboard-2026-11-25"
+PROMPT_VERSION = "paper-values-storyboard-2026-12-08"
 FIELDS = ("edge", "gap_width", "gap_depth", "corner_radius", "shell_thickness", "seed_diameter", "other")
 BASES = ("stated_in_text", "measured_from_figure", "not_reported")
 # 1M 토큰당 달러(입력, 출력) — claude-api 문서 2026-11-03 표. 모르는 모델은 요금을 계산하지 않는다.
@@ -54,7 +54,10 @@ Rules:
   shots (in order, 3-8 shots, 2-5 s each): intro | coat | etch_to_seed | grow_fill | remove_shell | compare_materials | compare_handedness | note.
   coat/etch_to_seed/grow_fill/remove_shell are only for helicoid and need the earlier step (etch after coat, grow after etch).
   coat.amount = shell thickness (nm); etch_to_seed.amount = seed radius (nm); grow_fill.metal = grown metal; compare_materials.metals = 2-4 metals.
-  Use "note" for steps with no shape change. Titles are short; subtitles give conditions and the figure number. Use only what the paper reports."""
+  Use "note" for steps with no shape change. Titles are short; subtitles give conditions and the figure number. Use only what the paper reports.
+  palette: the background for a calm, documentary-style video of this paper: doc_ink (near-black charcoal, quiet and serious),
+  doc_slate (deep blue-grey, cool and technical), doc_ivory (bright warm white, clean and open), doc_paper (warm beige, soft and archival).
+  Pick the one that best suits the paper's subject and the particle's colour (the particle must stand out from the background)."""
 
 SCHEMA = {
     "type": "object",
@@ -137,8 +140,9 @@ SCHEMA = {
                     "additionalProperties": False,
                 }},
                 "note": {"type": "string"},
+                "palette": {"type": "string", "enum": list(get_args(sb_schema.Palette))},
             },
-            "required": ["title", "reference", "subject", "shots", "note"],
+            "required": ["title", "reference", "subject", "shots", "note", "palette"],
             "additionalProperties": False,
         },
     },

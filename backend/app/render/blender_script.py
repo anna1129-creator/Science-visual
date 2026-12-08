@@ -354,6 +354,16 @@ LOOKS = {
     "bright": {"bg_bottom": "#dfe5ec", "bg_top": "#fbfcfd", "bg_strength": 1.0, "env": 1.6, "key": "#ffffff", "rim": "#ffffff",
                "fill": "#ffffff", "rim_scale": 0.15, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.0, "dof": False},
 }
+# 다큐 틀(2026-12-08 사용자: 지식채널e 처럼 차분하게, 영상마다 다른 바탕): 단색에 가까운 그라데이션 · 부드러운 빛 하나 · 약한 윤곽광.
+# 바닥 · 빛 알갱이 · 안개 · 번짐 · 먼지 · 빛 훑기 없음(calm). 배경만 다르고 모양 · 재질 값은 같다.
+_DOC = {"bg_strength": 1.0, "env": 1.1, "fill": "#ffffff", "rim_scale": 0.12, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False,
+        "vignette": 0.18, "dof": True, "calm": True}
+LOOKS.update({
+    "doc_ink": {**_DOC, "bg_bottom": "#0b0c0e", "bg_top": "#25282d", "key": "#fff1e0", "rim": "#dfe6f0"},
+    "doc_slate": {**_DOC, "bg_bottom": "#0d141c", "bg_top": "#2c3b4b", "key": "#f6f1ea", "rim": "#cfe0f2"},
+    "doc_ivory": {**_DOC, "bg_bottom": "#e4ded3", "bg_top": "#f8f5ef", "env": 1.4, "key": "#ffffff", "rim": "#ffffff", "vignette": 0.08},
+    "doc_paper": {**_DOC, "bg_bottom": "#d6c7ad", "bg_top": "#efe5d3", "env": 1.4, "key": "#fff6ea", "rim": "#ffffff", "vignette": 0.1},
+})
 DUST_COLORS = ("#9fd4ff", "#ffe2b8", "#cfe3ff")
 
 
@@ -378,7 +388,7 @@ def setup_cinematic(scene, pkg, camera, look="cinematic"):
     돌려주는 것: 프레임마다 움직일 것 {"key": 주광, "center", "dust": [(물체, 처음 자리, 속도)]}.
     """
     L = LOOKS[look]
-    effects = pkg.get("effects") or {}
+    effects = {} if L.get("calm") else (pkg.get("effects") or {})  # 다큐 틀은 먼지 · 빛 훑기를 켜지 않는다
     bounds = pkg.get("bounds") or {"center": [0.0, 0.0, 0.0], "radius": 1.0, "min": [-1.0, -1.0, -1.0]}
     c = Vector(bounds["center"])
     r = max(float(bounds["radius"]), 1e-6)
@@ -486,7 +496,7 @@ def setup_cinematic(scene, pkg, camera, look="cinematic"):
     _bokeh(scene, pkg, cam0, up, r, L["bokeh"])
     dust = _dust(scene, c, r, int(effects.get("dust_count", 0)) if effects.get("dust") else 0)
     _finish_cinematic(scene, camera, L, r)
-    return {"key": key, "center": c, "up": up, "dust": dust, "radius": r}
+    return {"key": key, "center": c, "up": up, "dust": dust, "radius": r, "calm": bool(L.get("calm"))}
 
 
 def _floor(scene, c, r, up, side, floor_h):
@@ -597,7 +607,7 @@ def update_effects(rig, frame, pkg):
     for obj, start, velocity, phase in rig["dust"]:
         wobble = Vector((math.sin(t * 0.7 + phase), math.cos(t * 0.5 + phase), math.sin(t * 0.3 + phase * 2))) * rig["radius"] * 0.02
         obj.location = start + velocity * t + wobble
-    effects = pkg.get("effects") or {}
+    effects = {} if rig.get("calm") else (pkg.get("effects") or {})
     if effects.get("light_sweep") and rig.get("key") is not None:
         if "key_start" not in rig:
             rig["key_start"] = rig["key"].location.copy()

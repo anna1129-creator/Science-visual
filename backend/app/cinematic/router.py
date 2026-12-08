@@ -34,7 +34,8 @@ from app.projects.scene import Scene
 from app.publication import rules as publication_rules
 from app.render.models import Render
 from app.storage.local import LocalStorage
-from app.storyboard.schema import Storyboard
+from app.audio.synth import Mood
+from app.storyboard.schema import Storyboard, palette_of
 
 router = APIRouter(tags=["cinematic"])
 FEATURE = "ai_video"
@@ -47,6 +48,8 @@ class AssembleOptions(BaseModel):
     label: bool = True  # 'AI 로 만든 연출 영상' 표시
     titles: bool = True  # 장면 제목(처음 몇 초)
     transition: Literal["fade", "cut"] = "fade"
+    music: Mood | None = None  # 합성 배경음(없으면 소리 없음)
+    sfx: bool = False  # 장면 바뀔 때 바람 소리 · 시작 울림
 
 
 class CinematicIn(BaseModel):
@@ -147,7 +150,7 @@ async def estimate(project_id: int, body: CinematicIn, session: AsyncSession = D
     except cs.CostError as exc:
         raise api_error(exc.http, exc.code, **exc.params) from exc
     publication = Scene.model_validate(project.scene).publication.model_dump()
-    return {"clips": [_public(c) for c in clips], "cost": cost, "publication": publication_rules.feature_state(publication, FEATURE),
+    return {"clips": [_public(c) for c in clips], "cost": cost, "look": palette_of(sb), "publication": publication_rules.feature_state(publication, FEATURE),
             "cost_job": await cs.job_out(session, job, checks)}
 
 
@@ -225,7 +228,8 @@ async def _assemble_and_store(app, project_id: int, path: Path, state: dict) -> 
     out = work / "cinematic.mp4"
     opts = state["options"]
     await asyncio.to_thread(cine.assemble, work, files, [(c["title"], c["subtitle"]) for c in state["clips"]], out,
-                            label=opts["label"], show_titles=opts["titles"], transition=opts["transition"])
+                            label=opts["label"], show_titles=opts["titles"], transition=opts["transition"],
+                            music=opts.get("music"), sfx=opts.get("sfx", False))
     info = gm.store(_folder(settings, project_id), "video", out.read_bytes(),
                     {"prompt": "cinematic storyboard", "model": gm.VIDEO_MODEL, "cinematic": True, "run_id": state["id"], "resolution": state["resolution"],
                      "seconds": sum(c["seconds"] for c in state["clips"]), "clips": len(state["clips"]), "options": opts,

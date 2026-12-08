@@ -92,7 +92,8 @@ export function StoryboardPage() {
   const renderStill = async (item: Made) => {
     setMade((list) => list.map((m) => (m.projectId === item.projectId ? { ...m, status: "rendering" } : m)));
     try {
-      const job = await renders.start(item.projectId, previewStill(stillTime(board!), STYLE_LOOK[item.style]));
+      const look = (await projects.get(item.projectId)).scene.view.look ?? STYLE_LOOK[item.style];  // 시네마틱은 서버가 고른 다큐 배경 틀
+      const job = await renders.start(item.projectId, previewStill(stillTime(board!), look));
       let status = job.render.status;
       while (status === "processing") {
         await new Promise((r) => setTimeout(r, 4000));

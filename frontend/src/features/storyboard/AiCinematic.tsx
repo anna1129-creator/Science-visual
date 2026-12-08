@@ -1,27 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Notice, Toggle } from "@/components/ui";
+import { Badge, Button, Notice, Select, Toggle } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
-import { cinematic, renders, type CinematicClip, type CinematicOptions, type CinematicRunState } from "@/lib/api/endpoints";
-import type { CostJob, RenderSettings, Storyboard } from "@/lib/api/types";
+import { cinematic, renders, type CinematicClip, type CinematicOptions, type CinematicRunState, type MusicMood } from "@/lib/api/endpoints";
+import type { CostJob, Look, RenderSettings, Storyboard } from "@/lib/api/types";
 import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 
 const RESOLUTION = "1080p" as const;
-const DEFAULT_OPTIONS: CinematicOptions = { label: true, titles: true, transition: "fade" };
+const DEFAULT_OPTIONS: CinematicOptions = { label: true, titles: true, transition: "fade", music: null, sfx: false };
+const MOODS: MusicMood[] = ["space_drone", "warm_pad", "tension", "quiet"];
 
-/** 참고 그림: 시네마틱 연출 · 자막 없음 · 잡음 제거(AI 참고용이라 PREVIEW 표시 없음), 640×360 · 표본 24(CPU 로 한 장 1분 안팎). */
-function referenceStill(time: number): RenderSettings {
+/** 참고 그림: 줄거리의 배경 틀(다큐 틀, 서버가 정함) · 자막 없음 · 잡음 제거(AI 참고용이라 PREVIEW 표시 없음), 640×360 · 표본 24(CPU 로 한 장 1분 안팎). */
+function referenceStill(time: number, look: Look): RenderSettings {
   return {
     resolution: "custom", width: 640, height: 360, output: "png", still: true, time, fps: null, duration: null, samples: 24,
     shading: "lit", shadows: "soft", anti_aliasing: "standard", denoise: true, transparent: false, projection: "perspective",
-    engine: "cycles", device: "auto", target: "local", look: "cinematic", captions: false, profile: "custom", start: 0, purpose: "ai_reference",
+    engine: "cycles", device: "auto", target: "local", look, captions: false, profile: "custom", start: 0, purpose: "ai_reference",
   };
 }
 
-async function renderStill(projectId: number, time: number): Promise<number> {
-  const job = await renders.start(projectId, referenceStill(time));
+async function renderStill(projectId: number, time: number, look: Look): Promise<number> {
+  const job = await renders.start(projectId, referenceStill(time, look));
   let status = job.render.status;
   while (status === "processing") {
     await new Promise((r) => setTimeout(r, 3000));
@@ -34,7 +35,7 @@ async function renderStill(projectId: number, time: number): Promise<number> {
 type Ask = { job: CostJob; gate: PolicyGate | null; then: (job: CostJob) => void };
 
 /**
- * 시네마틱 방향을 AI 영상(Gemini)으로. 극적인 느낌은 카메라(크기를 넘나드는 줌 · 물러나기 · 방향 틀기)로만 만든다.
+ * 시네마틱 방향을 AI 영상(Gemini)으로. 지식채널e 같은 차분한 다큐에, 3D 렌더가 못 하는 것(크기를 넘나드는 이동 · 용액 속 입자 · 단계 사이 변화)을 담는다.
  * ① 연출 보기(무료 견적: 장면별 카메라 움직임 · 프롬프트 · 요금, 고칠 수 있음) → ② 확인 창 하나 → 참고 그림(무료) → 토막 · 이어 붙이기
  * ③ 완성 뒤: 다시 이어 붙이기(무료: 제목 · AI 표시 · 전환), 장면 하나만 다시 만들기(그 장면 값만).
  */
@@ -94,18 +95,18 @@ export function AiCinematic({ projectId, storyboard }: { projectId: number; stor
       const custom = edited.some((p) => p) ? edited : null;
       const est = await cinematic.estimate(projectId, storyboard, RESOLUTION, custom);
       const gate = await projectGate(projectId, "ai_video");
-      const go = (job: CostJob) => void start(job, est.clips, custom);
+      const go = (job: CostJob) => void start(job, est.clips, custom, est.look);
       if (est.cost_job.job_status === "approved" && !gate) go(est.cost_job);
       else setAsk({ job: est.cost_job, gate, then: go });
     });
 
-  const start = (job: CostJob, clips: CinematicClip[], custom: string[] | null) =>
+  const start = (job: CostJob, clips: CinematicClip[], custom: string[] | null, look: Look) =>
     act(async () => {
       const ids: number[] = [];
       setStills({ done: 0, total: clips.length });
       try {
         for (const clip of clips) {
-          ids.push(await renderStill(projectId, clip.still_time));
+          ids.push(await renderStill(projectId, clip.still_time, look));
           setStills({ done: ids.length, total: clips.length });
         }
       } finally {
@@ -132,6 +133,15 @@ export function AiCinematic({ projectId, storyboard }: { projectId: number; stor
       <Toggle label={t("cine.optLabel")} checked={options.label} onChange={(label) => setOptions((o) => ({ ...o, label }))} />
       <Toggle label={t("cine.optTitles")} checked={options.titles} onChange={(titles) => setOptions((o) => ({ ...o, titles }))} />
       <Toggle label={t("cine.optFade")} checked={options.transition === "fade"} onChange={(on) => setOptions((o) => ({ ...o, transition: on ? "fade" : "cut" }))} />
+      <label className="flex items-center gap-1">
+        <span className="text-muted">{t("cine.music")}</span>
+        <Select value={options.music ?? ""} onChange={(e) => setOptions((o) => ({ ...o, music: (e.target.value || null) as MusicMood | null }))}>
+          <option value="">{t("cine.musicNone")}</option>
+          {MOODS.map((m) => <option key={m} value={m}>{t(`cine.music.${m}` as never)}</option>)}
+        </Select>
+      </label>
+      <Toggle label={t("cine.sfx")} checked={!!options.sfx} onChange={(sfx) => setOptions((o) => ({ ...o, sfx }))} />
+      {options.music || options.sfx ? <span className="text-muted">{t("cine.musicNote")}</span> : null}
     </div>
   );
 

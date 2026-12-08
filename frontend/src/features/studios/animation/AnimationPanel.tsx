@@ -20,7 +20,8 @@ import { ModelDiagram } from "./ModelDiagram";
 import { SpinPanel } from "./SpinPanel";
 import { TubeFields } from "@/features/studios/shots/TubeFields";
 
-const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic"];
+const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic", "doc_ink", "doc_slate", "doc_ivory", "doc_paper"];
+const lookKey = (l: Look) => `render.look${l.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("")}`;
 
 function Group({ n, title, hint, children, open = true }: { n: number; title: string; hint?: string; children: ReactNode; open?: boolean }) {
   return (
@@ -150,7 +151,7 @@ export function AnimationPanel({ projectId, datasets, series, flush, onDatasetCr
           <span className="text-muted">{t("render.look")}</span>
           <Select value={scene.view.look ?? "scientific"} onChange={(e) => edit((s) => ({ ...s, view: { ...s.view, look: e.target.value as Look } }))}>
             {LOOKS.map((l) => (
-              <option key={l} value={l}>{t(`render.look${l[0].toUpperCase()}${l.slice(1)}` as never)}</option>
+              <option key={l} value={l}>{t(lookKey(l) as never)}</option>
             ))}
           </Select>
         </label>

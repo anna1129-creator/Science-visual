@@ -1,8 +1,9 @@
 """시네마틱 AI 영상: 줄거리의 장면마다 Blender 참고 그림 + 장면 연출 글 → Gemini Omni 영상 한 토막 → 이어 붙이기.
 
-연출 방침(사용자 결정 2026-11-27): 자유 연출이지만 극적인 느낌은 **카메라**로만 만든다 — 멀리서 크기를 넘나들며 확 다가가기,
-물러나며 드러내기, 방향을 틀며 돌기, 크레인. 물체 모양을 바꾸거나(녹아내림 · 갈라짐 · 가지 뻗기) 반짝이 · 빛 알갱이 같은
-장식을 넣지 않는다. 참고: 크기 비교 쇼츠처럼 한 번에 이어지는 확대.
+연출 방침(2026-11-27 → 2026-12-08 고침): 지식채널e 같은 차분하고 아름다운 다큐. AI 를 쓰는 이유(3D 렌더가 못 하는 것)를
+화면에 담는다 — 크기를 넘나드는 이동, 용액 속 수많은 입자, 단계 사이의 연속 변화, 빛과 금속. 배경 · 빛은 줄거리의 배경 틀
+(AI 추천, 영상마다 다르게). 특정 논문에 맞춘 묘사는 넣지 않고(과적합 방지), 논문마다 다른 것은 장면 글 · 구조 값으로만 들어간다.
+금지 목록은 짧게(글자 · 사람만).
 
 - 토막 길이는 카메라가 움직일 시간을 위해 최소 6초(최대 15초, Omni 한도).
 - 토막 · 참고 그림 · 프롬프트를 보관해, 장면 하나만 다시 만들기(유료)와 다시 이어 붙이기(무료: 제목 · AI 표시 · 전환)를 할 수 있다.
@@ -17,7 +18,7 @@ import subprocess
 from pathlib import Path
 
 from app.genmedia import service as gm
-from app.storyboard.schema import Shot, Storyboard
+from app.storyboard.schema import Shot, Storyboard, palette_of
 
 MIN_SECONDS, MAX_SECONDS = 6, 15
 PROMPT_MAX = 4000
@@ -36,49 +37,68 @@ MODEL = {
     "gammadion": "a flat four-armed chiral {metal} nanostructure (gammadion)",
     "helix_array": "an array of {metal} nanohelices",
 }
+# 장면 종류마다 한 줄: 줄거리 형식(storyboard/schema.py)의 뜻 그대로, 중립적으로. 특정 논문 · 재료에 맞춘 묘사는 넣지 않는다
+# (2026-12-08 사용자: 한 논문에 맞춰 적으면 과적합). 논문마다 다른 내용은 장면 제목 · 자막(논문에서 온 글)과 구조 값으로만 들어간다.
+# note 는 3D 모형이 그릴 수 없는 단계(모형 목록에 없는 모양 · 용액 · 반응)라, 그 장면의 글을 AI 가 그림으로 옮기게 한다.
 ACTION = {
-    "intro": "We discover {subject}.",
-    "coat": "A smooth, transparent silica shell slowly forms around {subject}.",
-    "etch_to_seed": "Inside the intact transparent silica shell, the metal slowly shrinks from the outside in until only a small round seed remains at the centre.",
-    "grow_fill": "From the small seed, {grow} slowly grows outward and fills the inside of the transparent silica shell, taking on its chiral shape.",
-    "remove_shell": "The transparent silica shell gently fades away and reveals the finished {subject}.",
-    "compare_materials": "The same chiral nanostructure made of {metals} stands side by side.",
-    "compare_handedness": "Left-handed and right-handed versions of {subject} stand side by side as mirror images.",
-    "note": "{subject} rests in the frame.",
+    "intro": "The finished particle: {subject}.",
+    "coat": "A thin, clear shell forms evenly over {subject}.",
+    "etch_to_seed": "Inside the clear shell, the metal core shrinks evenly until only a small round seed remains at the centre.",
+    "grow_fill": "From the small seed, {grow} grows evenly outward and fills the inside of the clear shell, taking on its shape.",
+    "remove_shell": "The clear shell disappears evenly and leaves {subject} unchanged.",
+    "compare_materials": "The same chiral nanostructure made of {metals} side by side.",
+    "compare_handedness": "Left-handed and right-handed versions of {subject} side by side as mirror images.",
+    "note": "Show this step of the work as it would look at the nanoscale, as one continuous transformation:",
 }
-# 카메라 움직임(장면 종류마다 어울리는 순서). 이웃한 장면이 같은 움직임이 되지 않게 고른다.
+# 왜 AI 영상인가(2026-12-08 사용자: 실제 렌더 영상을 두고 AI 를 쓰는 이유를 담을 것). 3D 렌더는 모형 목록의 모양 하나를 정확한 값으로
+# 빈 공간에 보여 준다. 렌더가 못 하는 것: 크기의 실감(눈에 보이는 세계에서 나노까지 이어지는 이동), 실제 환경(용액 속 수많은 입자),
+# 모형 목록에 없는 중간 모양 사이의 연속 변화(씨앗 → 결정 → 완성), 빛과 물질의 상호작용. 이 줄은 모든 논문 · 장면에 똑같이 붙는다.
+AI_ROLE = ("Use what a 3D model cannot show: the journey across scales from the visible world down to the nanoscale, the particles in "
+           "their real setting (many of them suspended in liquid), smooth continuous transformations between stages, and the way light "
+           "interacts with the metal. Stay scientifically plausible.")
+# 카메라 움직임: 지식채널e 처럼 느리고 이어지는 움직임. scale_journey 는 크기의 실감을 주는 AI 만의 장면(첫 장면 우선).
 MOVES = {
-    "scale_zoom_in": "Camera: one continuous, dramatic zoom across scales, like a powers-of-ten shot — start very far away where the particle is only a "
-                     "tiny glint in a dark field, rush toward it and decelerate smoothly into an extreme macro close-up of its surface.",
-    "pull_back_reveal": "Camera: start in an extreme macro close-up of the surface, then pull back dramatically in one continuous move until the "
-                        "whole particle is small in the frame.",
-    "orbit_left": "Camera: a sweeping 180-degree orbit to the left around the particle while slowly pushing in; near the end the camera "
-                  "changes direction and settles.",
-    "orbit_right": "Camera: a sweeping 180-degree orbit to the right around the particle while slowly pushing in; near the end the camera "
-                   "changes direction and settles.",
-    "crane_over": "Camera: start low near the base, then a crane move rising up and over the top of the particle, tilting down and turning "
-                  "to reveal a new side.",
-    "push_hold_pull": "Camera: a fast push-in to a close-up, a short hold while the change happens, then a smooth pull-out.",
-    "tracking_turn": "Camera: a lateral tracking shot gliding past the objects from left to right, then turning to face them head-on.",
-    "arc_tilt": "Camera: a slow arcing move with a gentle tilt of the horizon that ends level and centred.",
+    "scale_journey": "Camera: one slow, continuous journey across scales — from a small glass vial of liquid, into the liquid where "
+                     "countless tiny particles drift, then gliding down to a single particle that fills the frame.",
+    "slow_push_in": "Camera: a slow, steady push-in toward the particle, ending in a close-up of its surface.",
+    "slow_pull_back": "Camera: starts in a close-up and slowly pulls back until the whole particle, and others around it, come into view.",
+    "slow_orbit_left": "Camera: a slow, steady orbit to the left around the particle.",
+    "slow_orbit_right": "Camera: a slow, steady orbit to the right around the particle.",
+    "locked_off": "Camera: almost still, with a barely noticeable slow push-in.",
+    "gentle_rise": "Camera: a slow, gentle rise from eye level to a higher angle while keeping the subject centred.",
+    "slow_glide": "Camera: a slow sideways glide across the objects, ending centred.",
 }
 PREFER = {
-    "intro": ["scale_zoom_in", "orbit_left"],
-    "coat": ["orbit_left", "orbit_right", "arc_tilt"],
-    "etch_to_seed": ["push_hold_pull", "orbit_right"],
-    "grow_fill": ["crane_over", "push_hold_pull", "orbit_left"],
-    "remove_shell": ["pull_back_reveal", "orbit_right"],
-    "compare_materials": ["tracking_turn", "pull_back_reveal"],
-    "compare_handedness": ["orbit_right", "tracking_turn"],
-    "note": ["arc_tilt", "pull_back_reveal"],
+    "intro": ["scale_journey", "slow_push_in"],
+    "coat": ["locked_off", "slow_orbit_right"],
+    "etch_to_seed": ["locked_off", "slow_push_in"],
+    "grow_fill": ["locked_off", "gentle_rise"],
+    "remove_shell": ["slow_pull_back", "slow_orbit_right"],
+    "compare_materials": ["slow_glide", "slow_pull_back"],
+    "compare_handedness": ["slow_orbit_right", "slow_glide"],
+    "note": ["slow_push_in", "slow_orbit_left", "gentle_rise", "slow_pull_back", "slow_orbit_right"],
 }
-LOOK = ("Cinematic macro photography of a single nanostructure: clean dark background with a soft gradient, a controlled key light and a "
-        "subtle rim light, shallow depth of field that follows the camera, physically plausible metal and glass, natural motion blur. "
-        "No floating particles, no glitter, no sparkles, no bokeh dots, no smoke, no lens flares.")
-KEEP = ("The object must stay exactly as in the reference image for the whole clip: same shape, gaps, proportions, number of parts, "
-        "handedness and material. Do not morph, melt, crack, sprout or add parts, except the process described above. All the drama "
-        "comes from the camera movement, focus and light, not from changing the object. No text, numbers, labels, logos, people or hands. "
-        "No hard cuts inside the clip.")
+# 화면 분위기: 줄거리의 배경 틀(AI 추천 · 없으면 제목으로 정함)마다 다른 배경 · 빛.
+PALETTE = {
+    "doc_ink": "deep charcoal darkness, one large soft warm key light and a faint cool edge light",
+    "doc_slate": "deep blue-grey tones, soft neutral key light and a pale-blue edge light",
+    "doc_ivory": "bright, airy warm-white tones like a clean museum photograph, soft diffused daylight",
+    "doc_paper": "warm beige, paper-like tones, soft diffused warm daylight",
+}
+LOOK = ("Look: a contemplative, beautifully lit educational documentary — {palette}. Calm, flowing pacing; simple compositions with "
+        "space around the subject; physically plausible materials in sharp focus.")
+KEEP = "Whenever the finished particle appears, it matches the reference image (shape, gaps, handedness, material). No on-screen text or people."
+SIZE_PARAMS = ("edge", "length", "particle_diameter", "diameter")
+FIGURE_REF = re.compile(r"\s*\((?:Fig|Figure|Figs|Figures|Table|SI)\b[^)]*\)", re.I)  # 그림 번호는 화면에 그릴 것이 아니라 뺀다
+HAIR_NM = 80_000  # 머리카락 굵기(약 80 µm) — 크기 실감용 비교
+
+
+def scale_line(sb: Storyboard) -> str:
+    """구조 값에서 크기 한 줄(값이 없으면 빈 글). 논문마다 값만 다르고 문장은 같다."""
+    size = next((p.value for name in SIZE_PARAMS for p in sb.subject.params if p.name == name and p.value > 0), None)
+    if size is None:
+        return ""
+    return f"Scale: the particle is about {size:g} nm across — roughly {HAIR_NM / size:,.0f} times thinner than a human hair."
 
 
 def clip_seconds(duration: float) -> int:
@@ -86,12 +106,12 @@ def clip_seconds(duration: float) -> int:
 
 
 def pick_moves(shots: list[Shot]) -> list[str]:
-    """장면마다 카메라 움직임: 그 종류에 어울리는 것 중 바로 앞 장면과 다른 것."""
+    """장면마다 카메라 움직임: 그 종류에 어울리는 것 중 바로 앞 장면과 다르고 가장 덜 쓴 것. scale_journey 는 한 번만."""
     out: list[str] = []
     for shot in shots:
-        options = PREFER.get(shot.kind, list(MOVES))
-        choice = next((m for m in options if not out or m != out[-1]), options[0])
-        out.append(choice)
+        options = [m for m in PREFER.get(shot.kind, list(MOVES)) if not (m == "scale_journey" and m in out)] or ["slow_push_in"]
+        fresh = [m for m in options if not out or m != out[-1]] or options
+        out.append(min(fresh, key=lambda m: (out.count(m), fresh.index(m))))
     return out
 
 
@@ -100,8 +120,10 @@ def shot_prompt(sb: Storyboard, shot: Shot, move: str) -> str:
     subject = MODEL[sb.subject.model].format(metal=metal)
     action = ACTION[shot.kind].format(subject=subject, grow=METAL[shot.metal or sb.subject.material],
                                       metals=", ".join(METAL[m] for m in (shot.metals or [sb.subject.material])))
-    context = f"Scene: {shot.title}." + (f" {shot.subtitle}" if shot.subtitle else "")
-    return f"{MOVES[move]}\n\n{action} {context}\n\n{LOOK}\n\n{KEEP}"
+    context = FIGURE_REF.sub("", f"{shot.title}." + (f" {shot.subtitle}" if shot.subtitle else "")).strip()
+    scale = scale_line(sb) if shot.kind == "intro" or move == "scale_journey" else ""
+    parts = [MOVES[move], f"{action} {context}", scale, AI_ROLE, LOOK.format(palette=PALETTE[palette_of(sb)]), KEEP]
+    return "\n\n".join(p for p in parts if p)
 
 
 def plan(sb: Storyboard, prompts: list[str] | None = None) -> list[dict]:
@@ -181,11 +203,24 @@ def _duration(ffmpeg: str, path: Path) -> float:
 
 
 def assemble(work: Path, clips: list[Path], titles: list[tuple[str, str]], out: Path, *, label: bool = True, show_titles: bool = True,
-             transition: str = "fade") -> None:
-    """토막마다 1920×1080 · 24fps 로 맞추고 제목 · AI 표시를 얹은 뒤, 겹쳐 바뀌기(또는 바로 자르기)로 이어 붙인다(소리는 뺌)."""
+             transition: str = "fade", music: str | None = None, sfx: bool = False) -> None:
+    """토막마다 1920×1080 · 24fps 로 맞추고 제목 · AI 표시를 얹은 뒤, 겹쳐 바뀌기(또는 바로 자르기)로 이어 붙인다.
+    AI 토막의 소리는 빼고, music · sfx 가 있으면 SVS 가 합성한 소리(app/audio)를 넣는다."""
     from app.render.pipeline import _ffmpeg
 
     ffmpeg = _ffmpeg()
+    silent = work / "silent.mp4" if (music or sfx) else out
+    cuts = _join(ffmpeg, work, clips, titles, silent, label, show_titles, transition)
+    if silent != out:
+        from app.audio import mux
+
+        mux.add_soundtrack(ffmpeg, silent, out, _duration(ffmpeg, silent), music, cuts, sfx)
+        silent.unlink(missing_ok=True)
+
+
+def _join(ffmpeg: str, work: Path, clips: list[Path], titles: list[tuple[str, str]], out: Path, label: bool, show_titles: bool,
+          transition: str) -> list[float]:
+    """이어 붙여 out 에 쓰고, 장면이 바뀌는 시각(초)들을 돌려준다."""
     parts = []
     w, h = SIZE
     for i, (clip, (title, subtitle)) in enumerate(zip(clips, titles)):
@@ -201,16 +236,19 @@ def assemble(work: Path, clips: list[Path], titles: list[tuple[str, str]], out: 
         inputs: list[str] = []
         for p in parts:
             inputs += ["-i", str(p)]
-        chain, prev, elapsed = [], "[0:v]", durations[0]
+        chain, prev, elapsed, cuts = [], "[0:v]", durations[0], []
         for k in range(1, len(parts)):
             fade = min(FADE, durations[k - 1] / 3, durations[k] / 3)
             offset = max(0.0, elapsed - fade)
+            cuts.append(round(offset + fade / 2, 3))
             label_out = f"[x{k}]"
             chain.append(f"{prev}[{k}:v]xfade=transition=fade:duration={fade:.3f}:offset={offset:.3f}{label_out}")
             prev, elapsed = label_out, offset + durations[k]
         _run([ffmpeg, "-y", *inputs, "-filter_complex", ";".join(chain), "-map", prev, "-an", "-c:v", "libx264", "-crf", "16",
               "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)])
-        return
+        return cuts
     listing = work / "parts.txt"
     listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
     _run([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(out)])
+    ends = [_duration(ffmpeg, p) for p in parts[:-1]]
+    return [round(sum(ends[: k + 1]), 3) for k in range(len(ends))]

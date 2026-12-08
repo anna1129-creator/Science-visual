@@ -9,7 +9,7 @@ from app.papers import extract as paper_extract
 from app.projects.scene import Scene
 from app.storyboard import build
 from app.storyboard.examples import EXAMPLES
-from app.storyboard.schema import Storyboard
+from app.storyboard.schema import PALETTES, Storyboard, palette_of
 
 
 def _build(raw: dict):
@@ -179,14 +179,16 @@ async def test_render_segment_starts_later(client, app, tmp_path):
 
 
 @pytest.mark.parametrize("style, look, effect", [("structure", "studio", "scale_bar"), ("scientific", "bright", "scale_bar"),
-                                                  ("cinematic", "cinematic", "dust")])
+                                                  ("cinematic", None, "fade_cuts")])
 def test_video_directions(style, look, effect):
     raw = copy.deepcopy(EXAMPLES["ha2024_silica_mould"])
     raw["style"] = style
     scene, _ = _build(raw)
     Scene.model_validate(scene)
     anim = scene["animation"]
-    assert scene["view"]["look"] == look and anim["effects"][effect] is True
+    assert scene["view"]["look"] == (look or palette_of(Storyboard.model_validate(raw))) and anim["effects"][effect] is True
+    if style == "cinematic":  # 12/8: 다큐 배경 틀(제목으로 정함) · 먼지 · 빛 훑기 없음
+        assert scene["view"]["look"] in PALETTES and not anim["effects"].get("dust") and not anim["effects"].get("light_sweep")
     assert anim["cuts"] == [3.0, 6.0, 8.0, 11.5, 15.5, 18.0]
     cam = anim["camera"]
     if style == "structure":  # 한 바퀴: 처음과 끝 방향이 같다(360°, 거리는 장면마다 다를 수 있음)

@@ -191,6 +191,10 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
               <option value="studio">{t("render.lookStudio")}</option>
               <option value="bright">{t("render.lookBright")}</option>
               <option value="cinematic">{t("render.lookCinematic")}</option>
+              <option value="doc_ink">{t("render.lookDocInk")}</option>
+              <option value="doc_slate">{t("render.lookDocSlate")}</option>
+              <option value="doc_ivory">{t("render.lookDocIvory")}</option>
+              <option value="doc_paper">{t("render.lookDocPaper")}</option>
             </Select>
           </Field>
           <Field label={t("render.engine")}>
@@ -373,6 +377,7 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
         <p className="text-[11px] text-muted">{t("render.colorNote")}</p>
         {settings.look === "cinematic" ? <Notice tone="info">{t("render.lookNote")}</Notice> : null}
         {settings.look === "studio" || settings.look === "bright" ? <Notice tone="info">{t(settings.look === "studio" ? "render.lookStudioNote" : "render.lookBrightNote")}</Notice> : null}
+        {settings.look.startsWith("doc_") ? <Notice tone="info">{t("render.lookDocNote")}</Notice> : null}
         {settings.engine === "eevee" ? <Notice tone="info">{t("render.eeveeNote")}</Notice> : null}
         {settings.engine === "cycles" && (settings.device === "cuda" || settings.device === "optix") ? (
           <p className="text-[11px] text-muted">{t("render.deviceNote")}</p>

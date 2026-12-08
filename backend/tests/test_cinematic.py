@@ -15,7 +15,7 @@ from app.genmedia import service as gm
 from app.publication.policies import POLICY_VERSION
 from app.render.models import Render
 from app.storyboard.examples import EXAMPLES
-from app.storyboard.schema import Storyboard
+from app.storyboard.schema import PALETTES, Storyboard, palette_of
 
 
 def tiny_mp4(seconds: int = 1) -> bytes:
@@ -46,8 +46,9 @@ def test_plan_clamps_and_describes_each_shot():
     assert all(cine.MIN_SECONDS <= c["seconds"] <= cine.MAX_SECONDS for c in clips)
     assert cine.clip_seconds(1.2) == 6 and cine.clip_seconds(40) == 15  # 카메라가 움직일 시간: 최소 6초
     grow = next(c for c, s in zip(clips, sb.shots) if s.kind == "grow_fill")
-    assert "seed" in grow["prompt"] and "No text" in grow["prompt"] and "Camera:" in grow["prompt"]
-    assert "no bokeh" in grow["prompt"].lower() and "Do not morph" in grow["prompt"]  # 극적인 느낌은 카메라로만
+    assert "seed" in grow["prompt"] and "No on-screen text" in grow["prompt"] and "Camera:" in grow["prompt"]
+    assert cine.AI_ROLE in grow["prompt"] and "matches the reference image" in grow["prompt"]  # AI 만 할 수 있는 것 + 짧은 금지 목록
+    assert "silica" not in " ".join(cine.ACTION.values()).lower()  # 특정 논문 · 재료 묘사 없음(과적합 방지)
     moves = [c["move"] for c in clips]
     assert all(a != b for a, b in zip(moves, moves[1:]))  # 이웃 장면은 다른 카메라 움직임
     custom = cine.plan(sb, ["my own prompt"] + [""] * (len(sb.shots) - 1))
@@ -185,3 +186,17 @@ async def test_reference_render_is_still_only_and_skips_policy(client, app):
     assert moving.status_code == 422 and moving.json()["detail"]["code"] == "render_reference_still_only"
     still = await client.post(f"/projects/{pid}/renders", json={"settings": {**base, "still": True, "time": 1.0}})
     assert still.status_code == 202, still.text  # ai_processing 확인 없이 받아 줌
+
+
+def test_prompt_uses_palette_scale_and_drops_figure_numbers():
+    raw = json.loads(json.dumps(EXAMPLES["ha2024_silica_mould"]))
+    raw["palette"] = "doc_slate"
+    raw["shots"][0]["subtitle"] = "Seeds grow (Figure 2c) in 1 h"
+    sb = Storyboard.model_validate(raw)
+    clips = cine.plan(sb)
+    first = clips[0]["prompt"]
+    assert cine.PALETTE["doc_slate"] in first and "Figure" not in first and "Seeds grow in 1 h" in first
+    assert clips[0]["move"] == "scale_journey" and [c["move"] for c in clips].count("scale_journey") == 1
+    assert ("Scale: the particle is about" in first) == bool(cine.scale_line(sb))
+    raw.pop("palette")
+    assert palette_of(Storyboard.model_validate(raw)) == palette_of(Storyboard.model_validate(raw)) in PALETTES  # 없으면 제목으로 늘 같은 틀

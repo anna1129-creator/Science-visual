@@ -202,7 +202,7 @@ class View(Strict):
     axes: bool = True
     up_axis: Literal["y", "z"] = "y"
     background: Color = "#0d1117"
-    look: Literal["scientific", "studio", "bright", "cinematic"] | None = None
+    look: Literal["scientific", "studio", "bright", "cinematic", "doc_ink", "doc_slate", "doc_ivory", "doc_paper"] | None = None
 
 
 class Camera(Strict):

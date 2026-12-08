@@ -5,6 +5,7 @@
 - 시간 · 카메라 · 연출은 모식도이고, 모양 값만 논문에서 온다(note 에 적어 영상 마지막 자막에 넣는다).
 """
 
+import zlib
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -58,6 +59,9 @@ class Shot(Strict):
 
 
 Style = Literal["structure", "scientific", "cinematic"]
+# 다큐 배경 틀(시네마틱 · AI 영상): AI 가 논문 분위기에 맞춰 고르고, 없으면 제목으로 정한다(영상마다 다르게).
+Palette = Literal["doc_ink", "doc_slate", "doc_ivory", "doc_paper"]
+PALETTES: tuple[str, ...] = ("doc_ink", "doc_slate", "doc_ivory", "doc_paper")
 
 
 class Storyboard(Strict):
@@ -70,3 +74,9 @@ class Storyboard(Strict):
     subject: Subject
     shots: list[Shot] = Field(min_length=1, max_length=20)
     note: str = Field("Schematic: timing, camera and lighting are not from the paper.", max_length=240)
+    palette: Palette | None = None
+
+
+def palette_of(sb: Storyboard) -> str:
+    """고른 틀, 없으면 제목에서 정한 틀(같은 제목은 늘 같은 틀)."""
+    return sb.palette or PALETTES[zlib.crc32(sb.title.encode("utf-8")) % len(PALETTES)]

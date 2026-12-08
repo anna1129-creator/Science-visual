@@ -20,7 +20,7 @@ import numpy as np
 from app.chiral import builders as chiral_builders
 from app.chiral import optics
 from app.chiral.router import BuildIn as ChiralBuild
-from app.storyboard.schema import SHELL_SHOTS, Storyboard
+from app.storyboard.schema import SHELL_SHOTS, Storyboard, palette_of
 
 FPS = 24
 FOV = 30.0
@@ -135,6 +135,7 @@ class Track:
         return {"object_id": object_id, "transform": keys, "color_range": [], "grow": grow}
 
 
+DOC_BACKGROUND = {"doc_ink": "#17191d", "doc_slate": "#1d2833", "doc_ivory": "#efebe3", "doc_paper": "#e2d6c0"}  # 편집 화면 바탕(렌더 배경의 가운데 색)
 STYLE_LOOK = {
     "structure": ("studio", {"scale_bar": True}),
     "scientific": ("bright", {"scale_bar": True}),
@@ -308,10 +309,12 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
         acc += shot.duration
         cuts.append(round(acc, 3))
     look, effects = STYLE_LOOK[sb.style]
+    if sb.style == "cinematic":  # 2026-12-08: 지식채널e 처럼 차분하게, 영상마다 다른 배경 — 먼지 · 빛 훑기 없이
+        look, effects = palette_of(sb), {"fade_cuts": True, "fade_seconds": 0.6}
 
     scene = {
         "objects": objects,
-        "view": {"grid": False, "axes": False, "up_axis": "y", "background": "#05080e" if sb.style != "scientific" else "#f4f6f9", "look": look},
+        "view": {"grid": False, "axes": False, "up_axis": "y", "background": DOC_BACKGROUND.get(look, "#05080e" if sb.style != "scientific" else "#f4f6f9"), "look": look},
         "camera": {k: camera[0][k] for k in ("position", "target", "fov")},
         "animation": {"duration": duration, "fps": FPS, "interpolation": "spline", "camera": camera,
                       "tracks": [tracks[o["id"]].dump(o["id"], rotation) for o in objects], "captions": captions,

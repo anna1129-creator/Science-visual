@@ -422,12 +422,12 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         if preview_mark:
             f["captions"].append({"title": "PREVIEW", "subtitle": "denoised, not for publication", "place": "upper_right", "alpha": 0.55})
     look = settings.get("look", "scientific")
-    if look in ("cinematic", "studio") and any(p["material"]["kind"] == "map" for p in b.pieces):
+    if look in ("cinematic", "studio", *DOC_LOOKS) and any(p["material"]["kind"] == "map" for p in b.pieces):
         raise DataError("render_look_data_colors")  # AgX 가 색 지도 색을 바꾸므로(bright 는 Standard 라 괜찮음)
     effects = dict(anim.get("effects") or {})
     for f in frames:
         f["overlay"] = _overlay(f, anim, effects, height)
-        if look == "bright":
+        if look in LIGHT_LOOKS:
             f["overlay"]["ink"] = "dark"  # 밝은 배경에는 어두운 글자 · 막대
     bounds = _scene_bounds(b.local_bounds, [f["objects"] for f in frames])
     package = {
@@ -465,7 +465,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
         "materials": list(b.materials.values()),
         "captions": {"count": len(caption_list), "font": captions.font_report()} if caption_list else None,
         "look": {"name": look, "decorative": [d for d in LOOK_DECOR.get(look, []) if not (d == "glossy floor" and effects.get("floor") is False)] + _effect_decor(effects),
-                 "view_transform": "AgX" if look in ("cinematic", "studio") else "Standard"},
+                 "view_transform": "AgX" if look in ("cinematic", "studio", *DOC_LOOKS) else "Standard"},
     }
 
 
@@ -495,7 +495,10 @@ def _effect_decor(effects: dict) -> list[str]:
 
 CINEMATIC_DECOR = ["background gradient", "glossy floor", "out-of-focus light dots", "haze (mist pass)", "bloom", "vignette",
                    "depth of field"]
-LOOK_DECOR = {"cinematic": CINEMATIC_DECOR, "studio": ["background gradient", "studio reflections", "vignette"], "bright": ["background gradient"]}
+DOC_LOOKS = ("doc_ink", "doc_slate", "doc_ivory", "doc_paper")
+LIGHT_LOOKS = ("bright", "doc_ivory", "doc_paper")  # 밝은 배경: 어두운 글자 · 막대
+LOOK_DECOR = {"cinematic": CINEMATIC_DECOR, "studio": ["background gradient", "studio reflections", "vignette"], "bright": ["background gradient"],
+              **{name: ["background gradient", "studio reflections", "shallow depth of field"] for name in DOC_LOOKS}}
 
 
 def _scene_bounds(local: dict[str, list[np.ndarray]], frames: list[dict]) -> dict | None:
