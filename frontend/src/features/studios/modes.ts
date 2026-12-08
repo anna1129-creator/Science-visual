@@ -6,13 +6,13 @@ export const MODES: StudioMode[] = ["molecular", "dataviz", "animation", "simula
 export const MODE_ACCENT: Record<StudioMode, string> = { animation: "#b48cff", molecular: "#f2a65a", dataviz: "#4fb3ff", simulation: "#43cf94" };
 
 export type LeftTab = "shapes" | "tables" | "scene" | "data" | "compute";
-export type RightTab = "build" | "chart" | "style" | "paper" | "inspector" | "assistant" | "presets" | "versions" | "publication";
+export type RightTab = "build" | "chart" | "style" | "paper" | "inspector" | "assistant" | "chat" | "presets" | "versions" | "publication";
 export type BottomTab = "shots" | "timeline" | "jobs" | "nodes" | "history";
 
 /** 모드별 편집기 배치: 첫 칸이 처음 열리는 칸. 쓰지 않는 칸은 아예 보이지 않는다. */
 export const LAYOUT: Record<StudioMode, { left: LeftTab[]; right: RightTab[]; bottom: BottomTab[] }> = {
-  animation: { left: ["shapes", "scene", "data"], right: ["build", "style", "paper", "assistant", "versions", "publication"], bottom: ["shots", "timeline", "jobs", "history"] },
-  molecular: { left: ["shapes", "scene", "data"], right: ["build", "style", "paper", "assistant", "versions", "publication"], bottom: ["shots", "timeline", "jobs", "history"] },
+  animation: { left: ["shapes", "scene", "data"], right: ["build", "chat", "style", "paper", "assistant", "versions", "publication"], bottom: ["shots", "timeline", "jobs", "history"] },
+  molecular: { left: ["shapes", "scene", "data"], right: ["build", "chat", "style", "paper", "assistant", "versions", "publication"], bottom: ["shots", "timeline", "jobs", "history"] },
   dataviz: { left: ["tables", "data", "scene"], right: ["chart", "build", "style", "inspector", "paper", "presets", "assistant", "versions", "publication"], bottom: ["shots", "timeline", "jobs", "nodes", "history"] },
   simulation: { left: ["compute", "data", "scene"], right: ["style", "inspector", "paper", "presets", "versions", "publication"], bottom: ["jobs", "timeline", "history"] },
 };

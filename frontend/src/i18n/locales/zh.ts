@@ -2,6 +2,7 @@ import { publicationZh } from "./publication/zh";
 import { renderingZh } from "./rendering/zh";
 import { chiralZh } from "./chiral/zh";
 import { ragZh } from "./rag/zh";
+import { chatZh } from "./chat/zh";
 import type { Messages } from "../messages";
 
 export const zh: Messages = {
@@ -1490,6 +1491,7 @@ export const zh: Messages = {
   "figure.cannotShrink": "最后的面板有内容，请先清空。",
   ...chiralZh,
   ...ragZh,
+  ...chatZh,
   ...renderingZh,
   ...publicationZh,
 };

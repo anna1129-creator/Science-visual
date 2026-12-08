@@ -2,6 +2,7 @@ import { publicationEn } from "./publication/en";
 import { renderingEn } from "./rendering/en";
 import { chiralEn } from "./chiral/en";
 import { ragEn } from "./rag/en";
+import { chatEn } from "./chat/en";
 
 export const en = {
   "app.name": "Science Visual Studio",
@@ -1489,6 +1490,7 @@ export const en = {
   "figure.cannotShrink": "Clear the last panels first (they have content).",
   ...chiralEn,
   ...ragEn,
+  ...chatEn,
   ...renderingEn,
   ...publicationEn,
 } as const;

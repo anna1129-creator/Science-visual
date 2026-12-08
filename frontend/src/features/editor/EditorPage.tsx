@@ -8,6 +8,7 @@ import type { Capabilities, Dataset, Vec3 } from "@/lib/api/types";
 import { TimelinePanel } from "./animation/TimelinePanel";
 import { useShownScene } from "./animation/useShownScene";
 import { AssistantPanel } from "./assistant/AssistantPanel";
+import { ChatEditPanel } from "@/features/studios/chat/ChatEditPanel";
 import { DataPanel } from "./data/DataPanel";
 import { GraphEditor } from "./graph/GraphEditor";
 import { HistoryPanel } from "./history/HistoryPanel";
@@ -179,7 +180,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   }
   const leftLabel: Record<LeftTab, string> = { shapes: t("shapes.tab"), tables: t("dv.tables"), scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
   const rightLabel: Record<RightTab, string> = {
-    build: t("anim.tab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), presets: t("editor.presets"),
+    build: t("anim.tab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), chat: t("chat.tab"), presets: t("editor.presets"),
     versions: t("editor.versions"), publication: t("editor.publication"),
   };
   const bottomLabel: Record<BottomTab, string> = { shots: t("shots.tab"), jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
@@ -289,6 +290,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
         {right === "style" ? <StylePanel /> : null}
         {right === "paper" ? <PaperLibrary compact /> : null}
         {right === "inspector" ? <Inspector datasets={data.datasets} series={data.series} onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} /> : null}
+        {right === "chat" ? <ChatEditPanel /> : null}
         {right === "assistant" ? <AssistantPanel projectId={projectId} datasets={data.datasets} /> : null}
         {right === "presets" ? <PresetsPanel datasets={data.datasets} /> : null}
         {right === "versions" ? <VersionPanel projectId={projectId} flush={save} /> : null}
