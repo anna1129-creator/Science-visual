@@ -249,7 +249,7 @@ export interface Graph {
 
 export type Axis = "x" | "y" | "z";
 
-export type DocLook = "doc_ink" | "doc_slate" | "doc_ivory" | "doc_paper";
+export type DocLook = "doc_ink" | "doc_slate" | "doc_ember" | "doc_moon";
 export type Look = "scientific" | "studio" | "bright" | "cinematic" | DocLook;
 
 export interface SceneView {

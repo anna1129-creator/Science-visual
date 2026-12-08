@@ -495,8 +495,8 @@ def _effect_decor(effects: dict) -> list[str]:
 
 CINEMATIC_DECOR = ["background gradient", "glossy floor", "out-of-focus light dots", "haze (mist pass)", "bloom", "vignette",
                    "depth of field"]
-DOC_LOOKS = ("doc_ink", "doc_slate", "doc_ivory", "doc_paper")
-LIGHT_LOOKS = ("bright", "doc_ivory", "doc_paper")  # 밝은 배경: 어두운 글자 · 막대
+DOC_LOOKS = ("doc_ink", "doc_slate", "doc_ember", "doc_moon")
+LIGHT_LOOKS = ("bright",)  # 밝은 배경: 어두운 글자 · 막대
 LOOK_DECOR = {"cinematic": CINEMATIC_DECOR, "studio": ["background gradient", "studio reflections", "vignette"], "bright": ["background gradient"],
               **{name: ["background gradient", "studio reflections", "shallow depth of field"] for name in DOC_LOOKS}}
 

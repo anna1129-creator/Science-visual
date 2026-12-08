@@ -80,13 +80,14 @@ PREFER = {
 }
 # 화면 분위기: 줄거리의 배경 틀(AI 추천 · 없으면 제목으로 정함)마다 다른 배경 · 빛.
 PALETTE = {
-    "doc_ink": "deep charcoal darkness, one large soft warm key light and a faint cool edge light",
-    "doc_slate": "deep blue-grey tones, soft neutral key light and a pale-blue edge light",
-    "doc_ivory": "bright, airy warm-white tones like a clean museum photograph, soft diffused daylight",
-    "doc_paper": "warm beige, paper-like tones, soft diffused warm daylight",
+    "doc_ink": "a deep black background; the subject emerges from the darkness, lit by one large soft warm light with a faint cool edge light",
+    "doc_slate": "a deep black background with a hint of blue-grey; the subject is picked out by a soft neutral light and a cool blue edge light",
+    "doc_ember": "a deep black background with a faint warm brown glow; the subject is lit by a soft amber light with a warm edge light",
+    "doc_moon": "a pure black background; the subject is lit from above by a single cold white light, the rest falls into shadow",
 }
-LOOK = ("Look: a contemplative, beautifully lit educational documentary — {palette}. Calm, flowing pacing; simple compositions with "
-        "space around the subject; physically plausible materials in sharp focus.")
+LOOK = ("Look: a contemplative, beautifully lit educational documentary — {palette}. High contrast, the subject is the only bright "
+        "thing in the frame. Calm, flowing pacing; simple compositions with space around the subject; physically plausible materials in "
+        "sharp focus.")
 KEEP = "Whenever the finished particle appears, it matches the reference image (shape, gaps, handedness, material). No on-screen text or people."
 SIZE_PARAMS = ("edge", "length", "particle_diameter", "diameter")
 FIGURE_REF = re.compile(r"\s*\((?:Fig|Figure|Figs|Figures|Table|SI)\b[^)]*\)", re.I)  # 그림 번호는 화면에 그릴 것이 아니라 뺀다

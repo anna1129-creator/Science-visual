@@ -55,9 +55,9 @@ Rules:
   coat/etch_to_seed/grow_fill/remove_shell are only for helicoid and need the earlier step (etch after coat, grow after etch).
   coat.amount = shell thickness (nm); etch_to_seed.amount = seed radius (nm); grow_fill.metal = grown metal; compare_materials.metals = 2-4 metals.
   Use "note" for steps with no shape change. Titles are short; subtitles give conditions and the figure number. Use only what the paper reports.
-  palette: the background for a calm, documentary-style video of this paper: doc_ink (near-black charcoal, quiet and serious),
-  doc_slate (deep blue-grey, cool and technical), doc_ivory (bright warm white, clean and open), doc_paper (warm beige, soft and archival).
-  Pick the one that best suits the paper's subject and the particle's colour (the particle must stand out from the background)."""
+  palette: the lighting for a calm documentary-style video of this paper; all four are a black background with the particle picked out by light:
+  doc_ink (neutral warm light, quiet and serious), doc_slate (cool blue-grey edge light, technical), doc_ember (warm amber light, organic
+  and chemical), doc_moon (cold white top light on pure black, stark and minimal). Pick the one that best suits the paper's subject."""
 
 SCHEMA = {
     "type": "object",

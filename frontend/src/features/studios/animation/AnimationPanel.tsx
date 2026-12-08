@@ -20,7 +20,7 @@ import { ModelDiagram } from "./ModelDiagram";
 import { SpinPanel } from "./SpinPanel";
 import { TubeFields } from "@/features/studios/shots/TubeFields";
 
-const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic", "doc_ink", "doc_slate", "doc_ivory", "doc_paper"];
+const LOOKS: Look[] = ["scientific", "studio", "bright", "cinematic", "doc_ink", "doc_slate", "doc_ember", "doc_moon"];
 const lookKey = (l: Look) => `render.look${l.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("")}`;
 
 function Group({ n, title, hint, children, open = true }: { n: number; title: string; hint?: string; children: ReactNode; open?: boolean }) {

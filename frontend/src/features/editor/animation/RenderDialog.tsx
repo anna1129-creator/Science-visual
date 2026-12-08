@@ -193,8 +193,8 @@ export function RenderDialog({ projectId, time, flush, onClose }: { projectId: n
               <option value="cinematic">{t("render.lookCinematic")}</option>
               <option value="doc_ink">{t("render.lookDocInk")}</option>
               <option value="doc_slate">{t("render.lookDocSlate")}</option>
-              <option value="doc_ivory">{t("render.lookDocIvory")}</option>
-              <option value="doc_paper">{t("render.lookDocPaper")}</option>
+              <option value="doc_ember">{t("render.lookDocEmber")}</option>
+              <option value="doc_moon">{t("render.lookDocMoon")}</option>
             </Select>
           </Field>
           <Field label={t("render.engine")}>

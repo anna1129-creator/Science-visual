@@ -135,7 +135,7 @@ class Track:
         return {"object_id": object_id, "transform": keys, "color_range": [], "grow": grow}
 
 
-DOC_BACKGROUND = {"doc_ink": "#17191d", "doc_slate": "#1d2833", "doc_ivory": "#efebe3", "doc_paper": "#e2d6c0"}  # 편집 화면 바탕(렌더 배경의 가운데 색)
+DOC_BACKGROUND = {"doc_ink": "#0d0e10", "doc_slate": "#0a1018", "doc_ember": "#120b07", "doc_moon": "#050506"}  # 편집 화면 바탕(렌더 배경의 가운데 색)
 STYLE_LOOK = {
     "structure": ("studio", {"scale_bar": True}),
     "scientific": ("bright", {"scale_bar": True}),

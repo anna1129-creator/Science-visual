@@ -354,15 +354,15 @@ LOOKS = {
     "bright": {"bg_bottom": "#dfe5ec", "bg_top": "#fbfcfd", "bg_strength": 1.0, "env": 1.6, "key": "#ffffff", "rim": "#ffffff",
                "fill": "#ffffff", "rim_scale": 0.15, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.0, "dof": False},
 }
-# 다큐 틀(2026-12-08 사용자: 지식채널e 처럼 차분하게, 영상마다 다른 바탕): 단색에 가까운 그라데이션 · 부드러운 빛 하나 · 약한 윤곽광.
-# 바닥 · 빛 알갱이 · 안개 · 번짐 · 먼지 · 빛 훑기 없음(calm). 배경만 다르고 모양 · 재질 값은 같다.
-_DOC = {"bg_strength": 1.0, "env": 1.1, "fill": "#ffffff", "rim_scale": 0.12, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False,
-        "vignette": 0.18, "dof": True, "calm": True}
+# 다큐 틀(2026-12-08 사용자: 지식채널e 처럼 까만 배경에 주인공만 빛으로 드러나게, 영상마다 다르게): 넷 다 검정에 가까운 바탕이고
+# 빛의 색 · 세기 · 윤곽광만 다르다. 바닥 · 빛 알갱이 · 안개 · 번짐 · 먼지 · 빛 훑기 없음(calm). 모양 · 재질 값은 같다.
+_DOC = {"bg_strength": 1.0, "env": 0.9, "fill": "#ffffff", "rim_scale": 0.2, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False,
+        "vignette": 0.32, "dof": True, "calm": True}
 LOOKS.update({
-    "doc_ink": {**_DOC, "bg_bottom": "#0b0c0e", "bg_top": "#25282d", "key": "#fff1e0", "rim": "#dfe6f0"},
-    "doc_slate": {**_DOC, "bg_bottom": "#0d141c", "bg_top": "#2c3b4b", "key": "#f6f1ea", "rim": "#cfe0f2"},
-    "doc_ivory": {**_DOC, "bg_bottom": "#e4ded3", "bg_top": "#f8f5ef", "env": 1.4, "key": "#ffffff", "rim": "#ffffff", "vignette": 0.08},
-    "doc_paper": {**_DOC, "bg_bottom": "#d6c7ad", "bg_top": "#efe5d3", "env": 1.4, "key": "#fff6ea", "rim": "#ffffff", "vignette": 0.1},
+    "doc_ink": {**_DOC, "bg_bottom": "#040405", "bg_top": "#16181b", "key": "#fff1e0", "rim": "#dfe6f0"},
+    "doc_slate": {**_DOC, "bg_bottom": "#03060a", "bg_top": "#121c27", "key": "#f6f1ea", "rim": "#bcd6f2"},
+    "doc_ember": {**_DOC, "bg_bottom": "#060302", "bg_top": "#1b110b", "key": "#ffd9a8", "rim": "#ffb27a", "rim_scale": 0.26},
+    "doc_moon": {**_DOC, "bg_bottom": "#000000", "bg_top": "#0b0c10", "env": 0.7, "key": "#eef4ff", "rim": "#ffffff", "vignette": 0.4},
 })
 DUST_COLORS = ("#9fd4ff", "#ffe2b8", "#cfe3ff")
 

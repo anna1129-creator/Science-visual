@@ -59,9 +59,9 @@ class Shot(Strict):
 
 
 Style = Literal["structure", "scientific", "cinematic"]
-# 다큐 배경 틀(시네마틱 · AI 영상): AI 가 논문 분위기에 맞춰 고르고, 없으면 제목으로 정한다(영상마다 다르게).
-Palette = Literal["doc_ink", "doc_slate", "doc_ivory", "doc_paper"]
-PALETTES: tuple[str, ...] = ("doc_ink", "doc_slate", "doc_ivory", "doc_paper")
+# 다큐 배경 틀(시네마틱 · AI 영상): 넷 다 검정 바탕에 빛만 다름. AI 가 논문 분위기에 맞춰 고르고, 없으면 제목으로 정한다(영상마다 다르게).
+Palette = Literal["doc_ink", "doc_slate", "doc_ember", "doc_moon"]
+PALETTES: tuple[str, ...] = ("doc_ink", "doc_slate", "doc_ember", "doc_moon")
 
 
 class Storyboard(Strict):
