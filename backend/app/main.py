@@ -29,6 +29,7 @@ from app.jobs.models import Job  # noqa: F401
 from app.jobs.router import router as jobs_router
 from app.jobs.runner import JobRunner, fail_unfinished
 from app.papers.router import router as papers_router
+from app.rag.router import router as rag_router
 from app.presets.router import router as presets_router
 from app.projects.router import router as projects_router
 from app.publication.router import router as publication_router
@@ -114,7 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
-        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, storyboard_router, final_router, costs_router, genmedia_router, gpu_router, ai_router,
+        render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, rag_router, storyboard_router, final_router, costs_router, genmedia_router, gpu_router, ai_router,
         cinematic_router, charts_router, simsolvers_router, image3d_router,
     ):
         app.include_router(router)

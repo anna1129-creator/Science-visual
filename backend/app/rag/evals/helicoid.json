@@ -1,0 +1,78 @@
+{
+ "paper": "Synthesis of Chiral Ag, Pd, and Pt Helicoids inside Chiral Silica Mold (JACS 2024, 146, 30741)",
+ "note": "evidence 는 정답이 들어 있는 원문 문장 조각. 찾은 조각 안에 evidence 가 (띄어쓰기 · 대시 차이 무시하고) 있으면 적중. 논문 PDF 는 저장소에 넣지 않는다(저작권) — 실행할 때 경로로 준다.",
+ "items": [
+  {
+   "id": 1,
+   "en": "How was the Au template etched away inside the silica shell?",
+   "ko": "금 템플릿은 실리카 껍질 안에서 무엇으로 녹여 냈나요?",
+   "evidence": "5-fold diluted aqua regia"
+  },
+  {
+   "id": 2,
+   "en": "At what temperature were the pores in the silica shell enlarged?",
+   "ko": "실리카 껍질의 구멍은 몇 도에서 넓혔나요?",
+   "evidence": "pore enlargement was observed at 95"
+  },
+  {
+   "id": 3,
+   "en": "How long did etching take until most of the chiroptical response disappeared?",
+   "ko": "식각을 몇 분 하면 키랄 광학 신호가 거의 사라지나요?",
+   "evidence": "After 30 min, most of the chiroptical response disappeared"
+  },
+  {
+   "id": 4,
+   "en": "Why was acetonitrile added during Ag growth?",
+   "ko": "은을 키울 때 아세토나이트릴을 왜 넣었나요?",
+   "evidence": "Acetonitrile was utilized due to its propensity"
+  },
+  {
+   "id": 5,
+   "en": "What is the highest g-factor reached by the Ag helicoids?",
+   "ko": "은 헬리코이드가 도달한 가장 높은 g-factor는 얼마인가요?",
+   "evidence": "an unprecedented value of 0.21"
+  },
+  {
+   "id": 6,
+   "en": "What was the process yield for Pd helicoids?",
+   "ko": "팔라듐 헬리코이드의 공정 수율은 얼마인가요?",
+   "evidence": "Pd helicoids was 82.7%"
+  },
+  {
+   "id": 7,
+   "en": "What was the process yield for Ag helicoids?",
+   "ko": "은 헬리코이드의 공정 수율은 얼마인가요?",
+   "evidence": "Ag helicoids was 86.4%"
+  },
+  {
+   "id": 8,
+   "en": "Are the Pt helicoids single-crystalline?",
+   "ko": "백금 헬리코이드는 단결정인가요?",
+   "evidence": "polycrystalline nature of Pt helicoids"
+  },
+  {
+   "id": 9,
+   "en": "Which coating method was used to put silica on the Au helicoids?",
+   "ko": "금 헬리코이드에 실리카를 입힐 때 어떤 방법을 썼나요?",
+   "evidence": "thiolated polyethylene glycol"
+  },
+  {
+   "id": 10,
+   "en": "How large are the nanometer gaps preserved during the transfer?",
+   "ko": "옮기는 동안 유지된 나노미터 틈의 크기는 얼마인가요?",
+   "evidence": "nanometer gaps (10−20 nm)"
+  },
+  {
+   "id": 11,
+   "en": "What |g-factor| did the Pd helicoids reach?",
+   "ko": "팔라듐 헬리코이드의 g-factor는 얼마까지 나왔나요?",
+   "evidence": "with a |g-factor| reaching 0.017"
+  },
+  {
+   "id": 12,
+   "en": "Which programs funded this research?",
+   "ko": "이 연구는 어떤 사업의 지원을 받았나요?",
+   "evidence": "Nano & Material Technology Development Program"
+  }
+ ]
+}
