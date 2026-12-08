@@ -352,7 +352,8 @@ LOOKS = {
     "studio": {"bg_bottom": "#0a0c10", "bg_top": "#2b3038", "bg_strength": 1.0, "env": 1.3, "key": "#fff3e6", "rim": "#e4ecff",
                "fill": "#ffffff", "rim_scale": 0.3, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.25, "dof": False},
     "bright": {"bg_bottom": "#dfe5ec", "bg_top": "#fbfcfd", "bg_strength": 1.0, "env": 1.15, "key": "#ffffff", "rim": "#ffffff",
-               "fill": "#ffffff", "rim_scale": 0.15, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.0, "dof": False},
+               "fill": "#ffffff", "rim_scale": 0.15, "floor": False, "bokeh": 0, "haze": 0.0, "bloom": False, "vignette": 0.0, "dof": False,
+               "cards": 0.4},  # 반사판을 약하게: 팔면체 · 구처럼 넓은 평면이 위 반사판을 그대로 비춰 하얗게 날아감(12-08)
 }
 # 다큐 틀(2026-12-08 사용자: 지식채널e 처럼 까만 배경에 주인공만 빛으로 드러나게, 영상마다 다르게): 넷 다 검정에 가까운 바탕이고
 # 빛의 색 · 세기 · 윤곽광만 다르다. 바닥 · 빛 알갱이 · 안개 · 번짐 · 먼지 · 빛 훑기 없음(calm). 모양 · 재질 값은 같다.
@@ -479,7 +480,7 @@ def setup_cinematic(scene, pkg, camera, look="cinematic"):
         ctree.nodes.clear()
         emit = ctree.nodes.new("ShaderNodeEmission")
         emit.inputs["Color"].default_value = (*srgb_to_linear(hex_rgb(tint)).tolist(), 1.0)
-        emit.inputs["Strength"].default_value = strength
+        emit.inputs["Strength"].default_value = strength * L.get("cards", 1.0)
         o = ctree.nodes.new("ShaderNodeOutputMaterial")
         ctree.links.new(emit.outputs[0], o.inputs["Surface"])
         card_mesh.materials.append(card_mat)
