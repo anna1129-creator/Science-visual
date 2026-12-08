@@ -273,7 +273,7 @@ export const finalCut = {
 
 export type CameraMove = "scale_zoom_in" | "pull_back_reveal" | "orbit_left" | "orbit_right" | "crane_over" | "push_hold_pull" | "tracking_turn" | "arc_tilt";
 export interface CinematicClip { index: number; seconds: number; title: string; still_time: number; move: CameraMove; prompt: string; edited: boolean }
-export type MusicMood = "space_drone" | "warm_pad" | "tension" | "quiet";
+export type MusicMood = "ambient" | "space_drone" | "nebula" | "warm_pad" | "tension" | "quiet";
 export interface CinematicOptions { label: boolean; titles: boolean; transition: "fade" | "cut"; music?: MusicMood | null; sfx?: boolean }
 export interface CinematicRunState {
   id: string;
