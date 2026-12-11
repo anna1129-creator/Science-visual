@@ -7,6 +7,7 @@ import { tables as api } from "@/lib/api/endpoints";
 import { useEditor } from "@/features/editor/state/store";
 import { newChart, type TableMeta } from "./chartTypes";
 import { useChartSelection } from "./chartStore";
+import { TextToChart } from "./TextToChart";
 
 /** 표(CSV · 엑셀): 올리기 · 열 정보(단위 · 숫자 · 빈칸 · 이상치 수) · 앞부분 미리 보기 · 그래프 만들기. 원본은 바꾸지 않는다. */
 export function TablesPanel({ projectId }: { projectId: number }) {
@@ -61,6 +62,10 @@ export function TablesPanel({ projectId }: { projectId: number }) {
         }} />
         <p className="text-[11px] text-muted">{t("dv.uploadNote")}</p>
         {error ? <Notice tone="error">{tError(error)}</Notice> : null}
+        <details className="rounded border border-line p-1.5">
+          <summary className="cursor-pointer text-[12px] font-medium">✦ {t("ft.title")}</summary>
+          <div className="mt-1.5"><TextToChart projectId={projectId} onCreated={() => void refresh()} /></div>
+        </details>
       </div>
       <ul className="divide-y divide-line">
         {list.length === 0 ? <li className="p-2 text-muted">{t("dv.noTables")}</li> : null}

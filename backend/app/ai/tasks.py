@@ -14,7 +14,10 @@ import json
 from app.papers import quotes
 
 MAX_OUTPUT = {"summary": 8000, "narration": 4000, "accuracy_check": 8000, "figure_analysis": 4000, "quality_review": 6000,
-              "data_columns": 4000, "sim_conditions": 6000, "edit_by_words": 3000}
+              "data_columns": 4000, "sim_conditions": 6000, "edit_by_words": 3000,
+              "text_to_chart": 8000, "text_to_schematic": 6000, "text_to_scene": 8000}
+# 글로 만들기(글 → 그래프 · 모식도 · 3D 장면). 말로 고치기처럼 보낼 때마다 요금 승인.
+FROM_TEXT = ("text_to_chart", "text_to_schematic", "text_to_scene")
 TASKS = tuple(MAX_OUTPUT)
 
 _QUOTED = {"type": "object", "properties": {"text": {"type": "string"}, "page": {"type": ["integer", "null"]}, "quote": {"type": "string"}},
@@ -59,6 +62,27 @@ SCHEMAS = {
     "edit_by_words": _obj({"reply": {"type": "string"},
                            "patch": {"type": "array", "items": _obj({"op": {"type": "string", "enum": ["add", "replace", "remove"]},
                                                                       "path": {"type": "string"}, "value_json": {"type": "string"}})}}),
+    # 글 → 그래프: 글 속 숫자를 표로(칸마다 원문 인용). 그리는 건 이 표로만.
+    "text_to_chart": _obj({"columns": {"type": "array", "items": _obj({"key": {"type": "string"}, "name": {"type": "string"},
+                                                                       "unit": {"type": ["string", "null"]},
+                                                                       "kind": {"type": "string", "enum": ["number", "text"]}})},
+                           "rows": {"type": "array", "items": _obj({"cells": {"type": "array", "items": _obj({
+                               "column": {"type": "string"}, "value": {"type": ["number", "null"]}, "label": {"type": ["string", "null"]},
+                               "quote": {"type": "string"}, "page": {"type": ["integer", "null"]}})}})},
+                           "chart": _obj({"kind": {"type": "string", "enum": ["line", "scatter", "bar", "histogram", "box"]},
+                                          "x": {"type": ["string", "null"]}, "y": {"type": "array", "items": {"type": "string"}},
+                                          "title": {"type": "string"}}),
+                           "notes": {"type": "string"}}),
+    # 글 → 모식도: 그림 편집 문서에 레이어를 더하는 값 목록(말로 고치기와 같은 모양)
+    "text_to_schematic": _obj({"reply": {"type": "string"},
+                               "patch": {"type": "array", "items": _obj({"op": {"type": "string", "enum": ["add", "replace", "remove"]},
+                                                                          "path": {"type": "string"}, "value_json": {"type": "string"}})}}),
+    # 글 → 3D 장면: 값 목록 + 글에서 온 값마다 출처(경로 · 인용)
+    "text_to_scene": _obj({"reply": {"type": "string"},
+                           "patch": {"type": "array", "items": _obj({"op": {"type": "string", "enum": ["add", "replace", "remove"]},
+                                                                      "path": {"type": "string"}, "value_json": {"type": "string"}})},
+                           "sources": {"type": "array", "items": _obj({"path": {"type": "string"}, "quote": {"type": "string"},
+                                                                        "page": {"type": ["integer", "null"]}})}}),
     "quality_review": _obj({"overall": {"type": "string"},
                             "items": {"type": "array", "items": _obj({"frame": {"type": "integer"},
                                                                       "category": {"type": "string", "enum": ["lighting", "camera", "model", "noise", "caption", "composition", "other"]},
@@ -93,6 +117,31 @@ SYSTEM = {
                      "Never invent measured or scientific values (calibration, data, structure sizes). If the instruction cannot be done "
                      "with the allowed fields, return no patch and say why. reply = one short sentence, in the language of the "
                      "instruction, saying what you changed.",
+    "text_to_chart": "Extract a data table from the scientific text (or PDF) so it can be plotted. Only use numbers that are written in "
+                     "the text; never compute, convert, average, estimate or read values off a figure. For every cell copy the sentence that "
+                     "contains the value as quote, verbatim and unchanged (it is checked against the source), and give the PDF page "
+                     "(1 = first page of the file) or null for pasted text. Put units in the column unit, not in the value. Use kind text "
+                     "for category columns (e.g. sample names) and give their value in label. Suggest one honest chart: kind, x column, "
+                     "y columns, a short title. If the user gives an instruction, follow it. If there is nothing to tabulate, return no "
+                     "rows and explain in notes, in the language of the text.",
+    "text_to_schematic": "You draw a clean scientific schematic (explanatory diagram) on a figure canvas by adding layers only: text labels, "
+                         "arrows, lines, rectangles and ellipses. The payload has the description, a guide to the layer fields and the "
+                         "current document (its canvas width and height are in context). Return a JSON-Patch-like list that appends layers "
+                         "with op add and path /layers/-; value_json = one layer as JSON text. Lay things out on a tidy grid with generous "
+                         "margins, keep everything inside the canvas, use at most 4 colours, readable text (size at least 2.5% of the "
+                         "canvas height), and arrows for processes or flows. Do not draw data, measured values or scale bars, and do not "
+                         "invent numbers that are not in the description. reply = one short sentence, in the language of the "
+                         "description, saying what you drew.",
+    "text_to_scene": "You build a simple explanatory 3D scene from a scientific text by changing values in the scene document. The payload "
+                     "has the text (or a PDF), an optional instruction, a guide to the scene fields and the current scene. Add geometry "
+                     "objects (shape kinds box, sphere, plane, helix, tube) with names, sizes, positions, materials and colours, set the "
+                     "view, camera and, if asked, animation and captions. Return a JSON-Patch-like list (op add | replace | remove, path "
+                     "as a JSON pointer, use /objects/- to append, value_json = the new value as JSON text). Every number that comes from "
+                     "the text (a size, count, angle, pitch, handedness, ...) must be listed in sources with the JSON pointer of the value "
+                     "after your patch, a verbatim quote containing it and the PDF page (or null). Values you choose for looks (colours, "
+                     "camera, positions) need no source. Never invent measured values: if the text does not give a size, use relative "
+                     "sizes and say so. reply = one or two short sentences, in the language of the text, saying what you built and what "
+                     "was assumed.",
     "quality_review": "Review frames from a scientific 3D video for visual quality (lighting, camera framing, model artefacts, render noise, "
                       "caption readability, composition). Be specific and practical; do not comment on scientific content.",
 }
@@ -107,7 +156,9 @@ class PayloadTooLarge(ValueError):
 
 
 def text(task: str, payload: dict) -> str:
-    """AI 에 보낼 글. 말로 고치기는 안내 + 줄인 문서(끝을 자르면 JSON 이 깨지므로 너무 크면 거절)."""
+    """AI 에 보낼 글. 말로 고치기 · 글로 만들기는 안내 + 줄인 문서(끝을 자르면 JSON 이 깨지므로 너무 크면 거절)."""
+    if task in FROM_TEXT:
+        return _from_text(task, payload)
     if task != "edit_by_words":
         return json.dumps(payload, ensure_ascii=False)[:MAX_TEXT]
     from app.ai import edit_patch
@@ -116,6 +167,22 @@ def text(task: str, payload: dict) -> str:
     doc = edit_patch.compact_scene(payload["doc"]) if target == "scene" else payload["doc"]
     out = json.dumps({"instruction": payload["instruction"], "target": target, "guide": edit_patch.GUIDE[target],
                       "context": payload.get("context") or {}, "document": doc}, ensure_ascii=False)
+    if len(out) > MAX_EDIT_TEXT:
+        raise PayloadTooLarge(len(out))
+    return out
+
+
+def _from_text(task: str, payload: dict) -> str:
+    from app.ai import edit_patch
+
+    body: dict = {"text": payload.get("text") or "", "instruction": payload.get("instruction") or ""}
+    if task == "text_to_schematic":
+        body = {"description": payload.get("text") or "", "target": "image", "guide": edit_patch.GUIDE["image"],
+                "context": payload.get("context") or {}, "document": payload["doc"]}
+    elif task == "text_to_scene":
+        body.update(target="scene", guide=edit_patch.GUIDE["scene"], context=payload.get("context") or {},
+                    document=edit_patch.compact_scene(payload["doc"]))
+    out = json.dumps(body, ensure_ascii=False)
     if len(out) > MAX_EDIT_TEXT:
         raise PayloadTooLarge(len(out))
     return out

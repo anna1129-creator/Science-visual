@@ -7,7 +7,7 @@ import json
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import edit_patch, tasks
+from app.ai import edit_patch, from_text, tasks
 from app.config import Settings
 from app.costs import service as cs
 from app.deps import get_session, get_settings
@@ -23,7 +23,8 @@ from app.publication import rules as publication_rules
 
 router = APIRouter(tags=["ai"])
 # 승인 창에 보이는 작업 이름(공급자 이름은 따로 나옴)
-TITLES = {"edit_by_words": "AI edit by words"}
+TITLES = {"edit_by_words": "AI edit by words", "text_to_chart": "AI text to chart", "text_to_schematic": "AI text to schematic",
+          "text_to_scene": "AI text to 3D scene"}
 MAX_IMAGE = 8 * 1024 * 1024
 
 
@@ -51,6 +52,8 @@ async def _inputs(task: str, project_id: int, payload: str, file: UploadFile | N
         raise api_error(422, "ai_needs_image")
     if task == "edit_by_words":
         _check_edit(data)
+    if task in tasks.FROM_TEXT:
+        _check_from_text(task, data, pdf)
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode() + (pdf or b"") + b"".join(d for d, _ in images)).hexdigest()
     return data, pdf, images, digest
 
@@ -70,7 +73,44 @@ def _check_edit(data: dict) -> None:
 
 
 # 그림 · 장면 · 그래프를 만들거나 고치는 작업: 제출처를 고르면 잠금(12/11 사용자 결정: 제출처 → AI · 부분 보정 잠금)
-LOCKED_BY_VENUE = {"edit_by_words"}
+LOCKED_BY_VENUE = {"edit_by_words", *tasks.FROM_TEXT}
+
+
+def _check_from_text(task: str, data: dict, pdf: bytes | None) -> None:
+    """글로 만들기 입력: 글(또는 PDF) · 지시 · 지금 문서(모식도 · 장면). 글이 너무 길면 거절."""
+    text, instruction = data.get("text") or "", data.get("instruction") or ""
+    if not isinstance(text, str) or not isinstance(instruction, str) or len(instruction) > 1000:
+        raise api_error(422, "ai_payload_invalid")
+    if len(text) > from_text.MAX_SOURCE_TEXT:
+        raise api_error(422, "ai_text_too_large", limit=from_text.MAX_SOURCE_TEXT)
+    if task == "text_to_schematic":
+        if not 0 < len(text.strip()) <= 4000 or pdf is not None:
+            raise api_error(422, "ai_payload_invalid")
+    elif not text.strip() and pdf is None:
+        raise api_error(422, "ai_needs_text")
+    try:
+        if task != "text_to_chart":
+            if not isinstance(data.get("doc"), dict):
+                raise ValueError("doc")
+            edit_patch.apply("image" if task == "text_to_schematic" else "scene", data["doc"], [])
+        tasks.text(task, data)
+    except tasks.PayloadTooLarge as exc:
+        raise api_error(422, "ai_edit_too_large") from exc
+    except ValueError as exc:
+        raise api_error(422, "ai_payload_invalid") from exc
+
+
+def _from_text_result(task: str, data: dict, pdf: bytes | None, result: dict) -> dict:
+    """AI 답 → 원문 대조 · 사양 적용(제안). 숫자는 원문에서 확인된 것만 쓰게 화면이 거른다."""
+    pages = from_text.source_pages(quotes.page_texts(pdf) if pdf else None, data.get("text"))
+    if task == "text_to_chart":
+        return from_text.check_chart(result, pages)
+    patch = [p for p in result.get("patch") or [] if isinstance(p, dict)]
+    target = "image" if task == "text_to_schematic" else "scene"
+    out = {"reply": str(result.get("reply") or "")[:1000], **edit_patch.apply(target, data["doc"], patch, data.get("context"))}
+    if task == "text_to_scene":
+        out["sources"] = from_text.check_sources(result.get("sources") or [], pages, out["proposed"])
+    return out
 
 
 def _venue_lock(task: str, project) -> None:
@@ -157,6 +197,8 @@ async def run(project_id: int, task: str, request: Request, payload: str = Form(
     await cs.finish(session, job, "failed" if result.get("refused") else "completed")
     if result.get("refused"):
         raise api_error(422, "paper_ai_refused", category=None)
+    if task in tasks.FROM_TEXT:
+        result = _from_text_result(task, data, pdf, result)
     if task == "edit_by_words":
         patch = result.get("patch") if isinstance(result.get("patch"), list) else []
         result.update(edit_patch.apply(data["target"], data["doc"], [p for p in patch if isinstance(p, dict)], data.get("context")))

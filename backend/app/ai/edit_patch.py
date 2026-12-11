@@ -42,9 +42,11 @@ GUIDE = {
         "/adjust and /dpi. New layers need a kind and their required fields; ids of new layers may be omitted."
     ),
     "scene": (
-        "Target: a 3D scene used to render a scientific video. Units are scene units; colors are #rrggbb. objects[] have id, name, "
-        "type, visible, transform {position, rotation (degrees), scale}, opacity, wireframe, material {base_color, roughness 0-1, "
-        "metalness 0-1}. view {background, grid, axes, look scientific|studio|bright|cinematic}. camera {position, target, fov}. "
+        "Target: a 3D scene used to render a scientific video. Units are scene units; colors are #rrggbb. objects[] have id "
+        "(letters, digits, _ or -), name, type, visible, transform {position, rotation (degrees), scale}, opacity, wireframe, material "
+        "{base_color, roughness 0-1, metalness 0-1}. New objects use type geometry with shape {kind box|sphere|plane|helix|tube, size "
+        "[x, y, z], helix {handedness right|left, turns, radius, pitch, tube_radius} for helix, tube {points [[x, y, z], ...], radius, "
+        "smooth, closed} for tube}; the helix axis is the object's +Y. view {background, grid, axes, look scientific|studio|bright|cinematic}. camera {position, target, fov}. "
         "animation {duration s, fps, interpolation, camera[] keys {time, position, target, fov}, tracks[] per object {object_id, "
         "transform[] keys {time, position, rotation, scale, opacity, visible}, spin {axis 0|1|2, deg_per_s, start, end}}, captions[] "
         "{start, end, title, subtitle, place, visible}, captions_on, effects {scale_bar, fade_cuts, fade_seconds, dust, light_sweep, "
