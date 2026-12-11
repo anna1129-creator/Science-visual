@@ -98,3 +98,32 @@ async def test_edit_by_words_checks_input_and_venue(client, app):
     await set_venue(client, pid, "nature_portfolio")
     locked = await client.post(f"/projects/{pid}/ai/edit_by_words/estimate", data={"payload": json.dumps({"target": "image", "instruction": "x", "doc": SPEC})})
     assert locked.status_code == 409 and locked.json()["detail"]["code"] == "ai_locked_by_venue"
+
+
+CHART = {"id": "chart_1", "table_id": "0123456789ab", "kind": "line", "x": "t", "series": [{"y": "v"}]}
+
+
+def test_chart_patch_guards_table_and_columns():
+    out = edit_patch.apply("chart", CHART, [
+        _p("replace", "/kind", "scatter"),
+        _p("replace", "/texts/title", "Absorbance over time"),
+        _p("replace", "/series/0/color", "#d62728"),
+        _p("replace", "/log_y", True),
+        _p("replace", "/table_id", "ffffffffffff"),  # 데이터는 사람만
+        _p("add", "/filters/-", {"column": "v", "op": ">", "value": 1}),
+        _p("add", "/series/-", {"y": "nope"}),  # 표에 없는 열
+        _p("replace", "/style/font_size", 99),  # 범위 밖
+    ], {"columns": ["t", "v", "err"]})
+    assert [r["path"] for r in out["rejected"]] == ["/table_id", "/filters/-", "/series/-", "/style/font_size"]
+    assert out["rejected"][2]["reason"].startswith("ValueError: unknown column: nope")
+    chart = out["proposed"]
+    assert chart["kind"] == "scatter" and chart["log_y"] is True and chart["series"][0]["color"] == "#d62728"
+    assert chart["texts"]["title"] == "Absorbance over time" and chart["table_id"] == "0123456789ab"
+
+
+@pytest.mark.asyncio
+async def test_chart_target_checks_input(client):
+    project = await make_project(client)
+    body = {"target": "chart", "instruction": "x", "doc": {"id": "c"}}
+    resp = await client.post(f"/projects/{project['id']}/ai/edit_by_words/estimate", data={"payload": json.dumps(body)})
+    assert resp.status_code == 422 and resp.json()["detail"]["code"] == "ai_payload_invalid"

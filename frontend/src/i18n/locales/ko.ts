@@ -102,6 +102,10 @@ export const ko: Messages = {
   "library.objects": "물체",
   "library.imported": "“{name}”을(를) 가져왔어요. 데이터셋을 다시 검증하고 있어요.",
 
+  "editor.back": "스튜디오로 돌아가기",
+  "editor.panelLeft": "왼쪽 칸 보이기 · 숨기기",
+  "editor.panelRight": "오른쪽 칸 보이기 · 숨기기",
+  "editor.panelBottom": "아래 칸 보이기 · 숨기기",
   "editor.hierarchy": "장면 계층",
   "editor.inspector": "속성",
   "editor.data": "데이터",

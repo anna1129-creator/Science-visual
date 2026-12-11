@@ -43,8 +43,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname() ?? "/";
 
-  // 그림 편집기는 포토샵처럼 화면 전체를 쓴다(편집기 안에 목록으로 돌아가는 링크가 있음)
-  if (pathname.startsWith("/figure/image/")) return <div className="h-dvh overflow-hidden">{children}</div>;
+  // 그림 · 3D 편집기는 포토샵처럼 화면 전체를 쓴다(편집기 안에 돌아가는 링크가 있음)
+  if (pathname.startsWith("/figure/image/") || /^\/projects\/\d+/.test(pathname)) return <div className="h-dvh overflow-hidden">{children}</div>;
 
   return (
     <div className="flex h-dvh flex-col">

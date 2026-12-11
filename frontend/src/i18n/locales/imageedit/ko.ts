@@ -206,5 +206,6 @@ export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "error.ai_edit_too_large": "문서가 너무 커서 말로 고치기에 보낼 수 없어요. 레이어나 물체를 줄이거나 직접 고쳐 주세요.",
   "ai.edit.lockedScene": "제출처({venue})를 골라서 말로 고치기(AI)는 잠겨 있어요. 규정 탭에서 제출처를 '없음'으로 바꾸면 쓸 수 있어요.",
   "ai.edit.scenePlaceholder": "예) 배경을 검게, 금 입자를 더 반짝이게, 5초 동안 카메라가 천천히 다가가게, 2초에 'Gold nanoparticle' 자막",
+  "ai.edit.chartPlaceholder": "예) 점 그래프로, 제목은 'Absorbance vs time', y축 로그, 선 굵게, 직선 맞춤 켜기",
   "ai.edit.previewLabel": "AI 제안",
 };

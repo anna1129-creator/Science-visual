@@ -13,16 +13,21 @@ import secrets
 
 from pydantic import ValidationError
 
+from app.charts.schema import ChartSpec
 from app.imageedit.schemas import ImageEditSpec
 from app.projects.scene import Scene
 
-TARGETS = ("image", "scene")
+TARGETS = ("image", "scene", "chart")
+MODELS = {"image": ImageEditSpec, "scene": Scene, "chart": ChartSpec}
 MAX_OPS = 60
 
 # 고칠 수 있는 곳(경로의 첫 칸). 그림: 편집 기록 · 축척 · 그림 종류는 사람만(데이터 · 잠금에 닿음).
-ALLOWED = {"image": ("layers", "adjust", "dpi"), "scene": ("objects", "view", "camera", "section", "animation")}
+ALLOWED = {"image": ("layers", "adjust", "dpi"), "scene": ("objects", "view", "camera", "section", "animation"),
+           "chart": ("kind", "x", "series", "x_range", "y_range", "log_x", "log_y", "texts", "style", "stats", "animate")}
 # 장면: 데이터 연결 · 분석 · 출처 · 측정 구조 값은 AI 가 바꾸지 않는다.
-DENIED_PARTS = {"image": set(), "scene": {"data", "analysis", "sources", "chiral", "source_node", "dataset_id"}}
+# 그래프: 어느 표를 쓰는지 · 행 거르기는 데이터를 바꾸는 일이라 사람만.
+DENIED_PARTS = {"image": set(), "scene": {"data", "analysis", "sources", "chiral", "source_node", "dataset_id"},
+                "chart": {"table_id", "filters"}}
 
 GUIDE = {
     "image": (
@@ -46,6 +51,15 @@ GUIDE = {
         "sweep_degrees, floor}, cuts[], shots[] {id, title, subtitle, duration, move, target, caption, zoom}}. You may only change "
         "/objects, /view, /camera, /section and /animation. Never change data bindings, analyses, measured structure values or "
         "their sources; never add dataset or analysis objects."
+    ),
+    "chart": (
+        "Target: one 2D chart drawn from a data table. kind line|scatter|bar|histogram|box. x = column key for the x axis. "
+        "series[] {y = column key, label, color #rrggbb, error = column key used as +/- error bars or null, visible}. x_range, "
+        "y_range = [min, max] or null (auto). log_x, log_y booleans. texts {title, title_on, x_label, y_label (empty = column name), "
+        "axis_labels_on, legend_on, legend_position upper right|upper left|lower right|lower left|outside, caption, caption_on}. "
+        "style {theme light|dark, font_size 6-40, grid, line_width, marker_size, bins 2-500 for histograms}. stats {mean_line, "
+        "fit none|linear}. animate {enabled, seconds}. Use only column keys listed in context.columns. You may not change "
+        "table_id or filters (they change which data is shown)."
     ),
 }
 
@@ -87,8 +101,17 @@ def _apply_one(doc, op: str, tokens: list[str], value) -> None:
 
 
 def _validate(target: str, doc: dict) -> dict:
-    model = ImageEditSpec if target == "image" else Scene
-    return model.model_validate(doc).model_dump(mode="json")
+    return MODELS[target].model_validate(doc).model_dump(mode="json")
+
+
+def _check_columns(target: str, doc: dict, columns: set[str] | None) -> None:
+    """그래프: 표에 없는 열을 가리키면 거절(그리면 빈 그래프가 됨)."""
+    if target != "chart" or not columns:
+        return
+    used = [doc.get("x")] + [c for s in doc.get("series", []) for c in (s.get("y"), s.get("error"))]
+    missing = sorted({c for c in used if c and c not in columns})
+    if missing:
+        raise ValueError(f"unknown column: {', '.join(missing)}"[:200])
 
 
 def _fill_ids(target: str, doc: dict) -> None:
@@ -110,9 +133,11 @@ def _short(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"[:200]
 
 
-def apply(target: str, doc: dict, patch: list[dict]) -> dict:
+def apply(target: str, doc: dict, patch: list[dict], context: dict | None = None) -> dict:
     """적용 결과: proposed(검사를 통과한 새 사양) · applied · rejected(이유)."""
     current = _validate(target, doc)
+    raw = context.get("columns") if isinstance(context, dict) else None
+    columns = {str(c) for c in raw} if isinstance(raw, list) else None
     applied: list[dict] = []
     rejected: list[dict] = []
     for item in patch[:MAX_OPS]:
@@ -134,7 +159,9 @@ def apply(target: str, doc: dict, patch: list[dict]) -> dict:
             trial = copy.deepcopy(current)
             _apply_one(trial, op, tokens, value)
             _fill_ids(target, trial)
-            current = _validate(target, trial)
+            checked = _validate(target, trial)
+            _check_columns(target, checked, columns)
+            current = checked
             applied.append(record)
         except (ValueError, KeyError, IndexError, TypeError, PermissionError, ValidationError) as exc:
             rejected.append({**record, "reason": _short(exc)})

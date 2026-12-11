@@ -73,7 +73,8 @@ async function download(href: string, spec: ChartSpec, name: string) {
 /** 가운데 칸: 고른 그래프(Plotly) + 변환 기록 + 내보내기(PNG · SVG · PDF · mp4). */
 export function ChartView({ projectId }: { projectId: number }) {
   const { t, tError } = useI18n();
-  const chartsInScene = useEditor((s) => s.scene.charts ?? []);
+  // 말로 고치기 제안이 있으면 그 그래프를 미리 보여 준다(적용 전)
+  const chartsInScene = useEditor((s) => s.preview?.scene.charts ?? s.scene.charts ?? []);
   const chartId = useChartSelection((s) => s.chartId);
   const spec = chartsInScene.find((c) => c.id === chartId) ?? chartsInScene[0] ?? null;
   const box = useRef<HTMLDivElement>(null);

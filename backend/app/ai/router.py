@@ -155,6 +155,6 @@ async def run(project_id: int, task: str, request: Request, payload: str = Form(
         raise api_error(422, "paper_ai_refused", category=None)
     if task == "edit_by_words":
         patch = result.get("patch") if isinstance(result.get("patch"), list) else []
-        result.update(edit_patch.apply(data["target"], data["doc"], [p for p in patch if isinstance(p, dict)]))
+        result.update(edit_patch.apply(data["target"], data["doc"], [p for p in patch if isinstance(p, dict)], data.get("context")))
     result["cost_job"] = await cs.job_out(session, job)
     return result

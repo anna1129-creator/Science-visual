@@ -204,5 +204,6 @@ export const imageeditEn = {
   "error.ai_edit_too_large": "The document is too large to send for edit by words. Reduce layers or objects, or edit by hand.",
   "ai.edit.lockedScene": "Edit by words (AI) is locked because a venue ({venue}) is chosen. Set it to none in the rules tab to use it.",
   "ai.edit.scenePlaceholder": "e.g. black background, make the gold particle shinier, camera slowly moves in over 5 s, caption 'Gold nanoparticle' at 2 s",
+  "ai.edit.chartPlaceholder": "e.g. make it a scatter plot, title 'Absorbance vs time', log y axis, thicker lines, add a linear fit",
   "ai.edit.previewLabel": "AI suggestion",
 };

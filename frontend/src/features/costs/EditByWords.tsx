@@ -6,7 +6,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { AiTaskButton } from "./AiTaskButton";
 import type { PolicyGate } from "./policyGate";
 
-export type EditTarget = "image" | "scene";
+export type EditTarget = "image" | "scene" | "chart";
 
 interface Result<T> {
   reply: string;

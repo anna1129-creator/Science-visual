@@ -101,6 +101,10 @@ export const en = {
   "library.objects": "Objects",
   "library.imported": "Imported “{name}”. Its datasets are being validated again.",
 
+  "editor.back": "Back to studio",
+  "editor.panelLeft": "Show or hide the left panel",
+  "editor.panelRight": "Show or hide the right panel",
+  "editor.panelBottom": "Show or hide the bottom panel",
   "editor.hierarchy": "Scene Hierarchy",
   "editor.inspector": "Properties Inspector",
   "editor.data": "Data",

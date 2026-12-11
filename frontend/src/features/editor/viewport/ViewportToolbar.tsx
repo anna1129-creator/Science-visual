@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Button, Select } from "@/components/ui";
+import { Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Axis } from "@/lib/api/types";
@@ -10,14 +10,16 @@ import { useEditor, type GizmoMode } from "../state/store";
 import { axisRange, VIEW_PRESETS } from "./cameraViews";
 import { useViewport } from "./viewportStore";
 import { useDraw } from "@/features/studios/shots/drawStore";
+import { IconButton, type EditorIconName } from "../EditorIcon";
 
 const MODES: [GizmoMode, MessageKey, string][] = [
   ["translate", "viewport.move", "w"],
   ["rotate", "viewport.rotate", "e"],
   ["scale", "viewport.scale", "r"],
 ];
+const ICON: Record<GizmoMode, EditorIconName> = { translate: "move", rotate: "rotate", scale: "scale" };
 
-/** 뷰포트 위 막대: 손잡이 · 보기 방향 · 맞춤 · 그리드 · 축 · 단면 · 배경 · 스크린샷. */
+/** 뷰포트 위 막대(아이콘 한 줄): 손잡이 · 보기 방향 · 맞춤 · 그리기 · 그리드 · 축 · 단면 · 배경 · 스크린샷. 이름은 마우스를 올리면. */
 export function ViewportToolbar() {
   const { t } = useI18n();
   const gizmo = useEditor((s) => s.gizmo);
@@ -39,12 +41,14 @@ export function ViewportToolbar() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const mode = MODES.find(([, , key]) => key === e.key.toLowerCase());
-      if (mode && !e.ctrlKey && !e.metaKey) setGizmo(mode[0]);
+      if (mode) setGizmo(mode[0]);
+      else if (e.key.toLowerCase() === "f") send({ kind: "fit" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setGizmo]);
+  }, [setGizmo, send]);
 
   const setView = (patch: Partial<typeof view>) => edit((s) => ({ ...s, view: { ...s.view, ...patch } }));
   const setSection = (patch: Partial<typeof section>) => edit((s) => ({ ...s, section: { ...s.section, ...patch } }));
@@ -58,61 +62,56 @@ export function ViewportToolbar() {
     link.click();
   };
 
+  const tip = (key: MessageKey, shortcut?: string) => `${t(key)}${shortcut ? ` (${shortcut})` : ""}`;
   return (
-    <div className="flex flex-wrap items-center gap-1 border-b border-line bg-panel px-2 py-1">
-      <div className="flex gap-1" role="group" aria-label={t("viewport.transformHint")} title={t("viewport.transformHint")}>
-        {MODES.map(([mode, label]) => (
-          <Button key={mode} active={gizmo === mode} onClick={() => setGizmo(mode)}>
-            {t(label)}
-          </Button>
+    <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line bg-panel px-1.5 [scrollbar-width:none]">
+      <div className="flex gap-0.5" role="group" aria-label={t("viewport.transformHint")}>
+        {MODES.map(([mode, label, key]) => (
+          <IconButton key={mode} icon={ICON[mode]} label={tip(label, key.toUpperCase())} active={gizmo === mode} onClick={() => setGizmo(mode)} />
         ))}
       </div>
-      <span className="mx-1 h-5 w-px bg-line" />
-      <div className="flex gap-1" role="group" aria-label={t("viewport.camera")}>
+      <span className="mx-1 h-5 w-px shrink-0 bg-line" />
+      <span className="w-24 shrink-0">
+      <Select aria-label={t("viewport.camera")} title={t("viewport.camera")} value=""
+        onChange={(e) => e.target.value && send({ kind: "preset", preset: e.target.value as (typeof VIEW_PRESETS)[number] })}>
+        <option value="">{t("viewport.camera")}</option>
         {VIEW_PRESETS.map((preset) => (
-          <Button key={preset} onClick={() => send({ kind: "preset", preset })}>
-            {t(`viewport.${preset}` as MessageKey)}
-          </Button>
+          <option key={preset} value={preset}>{t(`viewport.${preset}` as MessageKey)}</option>
         ))}
-        <Button onClick={() => send({ kind: "fit" })}>{t("viewport.fit")}</Button>
-      </div>
-      <span className="mx-1 h-5 w-px bg-line" />
-      <Button active={drawing} title={t("draw.hint")} onClick={() => setDrawing(!drawing)}>
-        ✎ {t("draw.toggle")}
-      </Button>
-      <Button active={view.grid} onClick={() => setView({ grid: !view.grid })}>
-        {t("viewport.grid")}
-      </Button>
-      <Button active={view.axes} onClick={() => setView({ axes: !view.axes })}>
-        {t("viewport.axes")}
-      </Button>
-      <Button active={wireframeAll} onClick={() => setWireframeAll(!wireframeAll)}>
-        {t("viewport.wireframe")}
-      </Button>
-      <label className="flex items-center gap-1 text-[11px] text-muted">
-        {t("viewport.upAxis")}
-        <Select className="w-12" value={view.up_axis} onChange={(e) => setView({ up_axis: e.target.value as "y" | "z" })}>
+      </Select>
+      </span>
+      <IconButton icon="fit" label={tip("viewport.fit", "F")} onClick={() => send({ kind: "fit" })} />
+      <span className="mx-1 h-5 w-px shrink-0 bg-line" />
+      <IconButton icon="draw" label={`${t("draw.toggle")}
+${t("draw.hint")}`} active={drawing} onClick={() => setDrawing(!drawing)} />
+      <IconButton icon="grid" label={t("viewport.grid")} active={view.grid} onClick={() => setView({ grid: !view.grid })} />
+      <IconButton icon="axes" label={t("viewport.axes")} active={view.axes} onClick={() => setView({ axes: !view.axes })} />
+      <IconButton icon="wireframe" label={t("viewport.wireframe")} active={wireframeAll} onClick={() => setWireframeAll(!wireframeAll)} />
+      <label className="ml-1 flex shrink-0 items-center gap-1 text-[11px] text-muted" title={t("viewport.upAxis")}>
+        <span className="sr-only">{t("viewport.upAxis")}</span>↑
+        <span className="w-11"><Select aria-label={t("viewport.upAxis")} value={view.up_axis} onChange={(e) => setView({ up_axis: e.target.value as "y" | "z" })}>
           <option value="y">Y</option>
           <option value="z">Z</option>
-        </Select>
+        </Select></span>
       </label>
-      <label className="flex items-center gap-1 text-[11px] text-muted">
-        {t("viewport.background")}
-        <input type="color" className="h-6 w-7" value={view.background} onChange={(e) => setView({ background: e.target.value })} />
+      <label className="relative ml-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-panel-2" title={t("viewport.background")}>
+        <span className="h-4 w-4 rounded-sm border border-line" style={{ background: view.background }} />
+        <input type="color" aria-label={t("viewport.background")} className="absolute inset-0 cursor-pointer opacity-0" value={view.background} onChange={(e) => setView({ background: e.target.value })} />
       </label>
-      <span className="mx-1 h-5 w-px bg-line" />
-      <Button active={section.enabled} onClick={() => setSection({ enabled: !section.enabled, position: section.enabled ? section.position : (low + high) / 2 })}>
-        {t("viewport.section")}
-      </Button>
+      <span className="mx-1 h-5 w-px shrink-0 bg-line" />
+      <IconButton icon="section" label={`${t("viewport.section")}
+${t("viewport.sectionNote")}`} active={section.enabled}
+        onClick={() => setSection({ enabled: !section.enabled, position: section.enabled ? section.position : (low + high) / 2 })} />
       {section.enabled ? (
-        <div className="flex items-center gap-1" title={t("viewport.sectionNote")}>
-          <Select aria-label={t("viewport.sectionAxis")} className="w-12" value={section.axis} onChange={(e) => setSection({ axis: e.target.value as Axis })}>
+        <div className="flex shrink-0 items-center gap-1" title={t("viewport.sectionNote")}>
+          <span className="w-11"><Select aria-label={t("viewport.sectionAxis")} value={section.axis} onChange={(e) => setSection({ axis: e.target.value as Axis })}>
             <option value="x">X</option>
             <option value="y">Y</option>
             <option value="z">Z</option>
-          </Select>
+          </Select></span>
           <input
             type="range"
+            className="w-28"
             aria-label={t("viewport.sectionPosition")}
             min={low}
             max={high}
@@ -120,15 +119,11 @@ export function ViewportToolbar() {
             value={Math.min(high, Math.max(low, section.position))}
             onChange={(e) => setSection({ position: Number(e.target.value) })}
           />
-          <span className="num w-16 text-[11px] text-muted">{formatNumber(section.position, 4)}</span>
-          <Button active={section.flip} onClick={() => setSection({ flip: !section.flip })}>
-            {t("viewport.sectionFlip")}
-          </Button>
+          <span className="num w-14 text-[11px] text-muted">{formatNumber(section.position, 4)}</span>
+          <IconButton icon="flip" label={t("viewport.sectionFlip")} active={section.flip} onClick={() => setSection({ flip: !section.flip })} />
         </div>
       ) : null}
-      <Button className="ml-auto" onClick={screenshot} disabled={!capture}>
-        {t("viewport.screenshot")}
-      </Button>
+      <IconButton className="ml-auto" icon="camera" label={t("viewport.screenshot")} onClick={screenshot} disabled={!capture} />
     </div>
   );
 }

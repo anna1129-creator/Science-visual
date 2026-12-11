@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState, type WheelEvent } from "react";
 import { Button, Notice, Panel } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { projects, system } from "@/lib/api/endpoints";
@@ -19,6 +20,8 @@ import { SceneHierarchy } from "./hierarchy/SceneHierarchy";
 import { Inspector } from "./inspector/Inspector";
 import { JobPanel } from "./jobs/JobPanel";
 import { SaveStatus } from "./SaveStatus";
+import { EditorIcon, IconButton } from "./EditorIcon";
+import { usePanels } from "./usePanels";
 import { datasetObject } from "./state/defaults";
 import { addObject, usesDataset } from "./state/sceneOps";
 import { useEditor } from "./state/store";
@@ -37,6 +40,7 @@ import { PaperLibrary } from "@/features/papers/PaperLibrary";
 import { AnimationPanel } from "@/features/studios/animation/AnimationPanel";
 import { ChartEditor } from "@/features/studios/dataviz/ChartEditor";
 import { ChartView } from "@/features/studios/dataviz/ChartView";
+import { ChartWords } from "@/features/studios/dataviz/ChartWords";
 import { TablesPanel } from "@/features/studios/dataviz/TablesPanel";
 import { SimPanel } from "@/features/studios/simulation/SimPanel";
 import { ShapeGallery } from "@/features/studios/shots/ShapeGallery";
@@ -50,14 +54,15 @@ const LAST_PROJECT = "svs.lastProject";
 
 function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, string][] }) {
   return (
-    <div className="flex gap-1" role="tablist">
+    <div className="flex gap-0.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none]" role="tablist"
+      onWheel={(e: WheelEvent<HTMLDivElement>) => { if (e.deltaY) e.currentTarget.scrollLeft += e.deltaY; }}>
       {items.map(([key, label]) => (
         <button
           key={key}
           role="tab"
           aria-selected={value === key}
           onClick={() => onChange(key)}
-          className={`rounded px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${value === key ? "bg-accent/15 text-ink" : "text-muted hover:text-ink"}`}
+          className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase ${value === key ? "bg-accent/15 text-ink" : "text-muted hover:text-ink"}`}
         >
           {label}
         </button>
@@ -88,6 +93,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const setPhotoOpen = useStart((s) => s.setPhotoOpen);
   const timeline = useEditor((s) => s.timeline);
   const setTimeline = useEditor((s) => s.setTimeline);
+  const [panels, togglePanel] = usePanels();
 
   useEffect(() => {
     // 모드가 정해지면 그 모드의 첫 칸들로(주소의 ?panel= 이 있으면 그 칸)
@@ -186,32 +192,57 @@ export function EditorPage({ projectId }: { projectId: number }) {
   };
   const bottomLabel: Record<BottomTab, string> = { shots: t("shots.tab"), jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
 
+  const tall = bottom === "nodes" || bottom === "timeline" || bottom === "shots";
+  const chartCenter = (mode === "dataviz" || mode === "simulation") && center === "chart";
   return (
     <div
-      className={`grid h-full min-h-[640px] grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_340px] ${
-        bottom === "nodes" || bottom === "timeline" || bottom === "shots"
-          ? "grid-rows-[auto_minmax(320px,1fr)_auto_auto_420px] lg:grid-rows-[auto_minmax(0,1fr)_minmax(300px,45%)]"
-          : "grid-rows-[auto_minmax(360px,1fr)_auto_auto_200px] lg:grid-rows-[auto_minmax(0,1fr)_200px]"
+      // 칸은 접을 수 있고(위 막대 오른쪽 버튼, 기억함) 가운데가 그만큼 넓어진다. 자리는 줄 · 칸 번호로 고정해 접힌 칸이 빠져도 안 밀린다.
+      className={`grid h-full min-h-[560px] grid-cols-1 lg:grid-cols-[var(--ed-left)_minmax(0,1fr)_var(--ed-right)] ${
+        tall
+          ? "grid-rows-[auto_minmax(320px,1fr)_auto_auto_420px] lg:grid-rows-[auto_minmax(0,1fr)_var(--ed-bottom)]"
+          : "grid-rows-[auto_minmax(360px,1fr)_auto_auto_200px] lg:grid-rows-[auto_minmax(0,1fr)_var(--ed-bottom)]"
       }`}
+      style={{
+        "--ed-left": panels.left ? "260px" : "0px",
+        "--ed-right": panels.right ? "340px" : "0px",
+        "--ed-bottom": panels.bottom ? (tall ? "minmax(240px,36%)" : "200px") : "0px",
+      } as React.CSSProperties}
     >
-      <div className="flex h-9 items-center gap-2 border-b border-line bg-panel px-3 lg:col-span-3">
+      <div className="flex h-10 items-center gap-1.5 border-b border-line bg-panel px-2 lg:col-span-3 lg:row-start-1">
+        <Link href={`/studio?mode=${mode}`} title={t("editor.back")} aria-label={t("editor.back")}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-panel-2 hover:text-ink">
+          <EditorIcon name="back" />
+        </Link>
         <span className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-black" style={{ background: MODE_ACCENT[mode] }}>
           {t(`studio.${mode}`)}
         </span>
-        <h1 className="truncate text-[13px] font-semibold">{projectName}</h1>
-        <Button variant="ghost" disabled={!canUndo} onClick={undo} title={`${t("history.undo")} (Ctrl+Z)`} aria-label={t("history.undo")}>
-          ↶
-        </Button>
-        <Button variant="ghost" disabled={!canRedo} onClick={redo} title={`${t("history.redo")} (Ctrl+Shift+Z)`} aria-label={t("history.redo")}>
-          ↷
-        </Button>
-        <div className="ml-auto">
+        <h1 className="min-w-0 truncate text-[13px] font-semibold">{projectName}</h1>
+        <span className="mx-1 h-5 w-px shrink-0 bg-line" />
+        <IconButton icon="undo" label={`${t("history.undo")} (Ctrl+Z)`} disabled={!canUndo} onClick={undo} />
+        <IconButton icon="redo" label={`${t("history.redo")} (Ctrl+Shift+Z)`} disabled={!canRedo} onClick={redo} />
+        {mode === "dataviz" || mode === "simulation" ? (
+          <div className="ml-2 flex shrink-0 rounded border border-line p-0.5" role="tablist">
+            {([["chart", mode === "dataviz" ? t("dv.centerChart") : t("sim.centerResult")], ["view3d", t("dv.center3d")]] as const).map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={center === key} onClick={() => setCenter(key)}
+                className={`rounded px-2 py-0.5 text-[11px] font-semibold ${center === key ? "bg-accent/20 text-ink" : "text-muted hover:text-ink"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="ml-auto flex min-w-0 items-center gap-1">
           <SaveStatus save={save} reload={() => void open()} />
+          <span className="mx-1 hidden h-5 w-px shrink-0 bg-line lg:block" />
+          <div className="hidden gap-0.5 lg:flex">
+            <IconButton icon="panelLeft" label={t("editor.panelLeft")} active={panels.left} onClick={() => togglePanel("left")} />
+            <IconButton icon="panelBottom" label={t("editor.panelBottom")} active={panels.bottom} onClick={() => togglePanel("bottom")} />
+            <IconButton icon="panelRight" label={t("editor.panelRight")} active={panels.right} onClick={() => togglePanel("right")} />
+          </div>
         </div>
       </div>
 
       <Panel
-        className="order-3 border-r lg:order-none lg:row-span-1"
+        className={`order-3 border-r lg:order-none lg:col-start-1 lg:row-start-2 ${panels.left ? "" : "lg:hidden"}`}
         title={
           <Tabs
             value={left}
@@ -237,15 +268,10 @@ export function EditorPage({ projectId }: { projectId: number }) {
         ) : null}
       </Panel>
 
-      <div className="order-2 flex min-h-0 flex-col lg:order-none">
-        {mode === "dataviz" || mode === "simulation" ? (
-          <div className="flex gap-1 border-b border-line bg-panel px-2 py-1">
-            <Tabs value={center} onChange={setCenter} items={[["chart", mode === "dataviz" ? t("dv.centerChart") : t("sim.centerResult")], ["view3d", t("dv.center3d")]]} />
-          </div>
-        ) : null}
-        {mode === "dataviz" && center === "chart" ? <div className="min-h-0 flex-1 overflow-auto"><ChartView projectId={projectId} /></div> : null}
+      <div className="order-2 flex min-h-0 flex-col lg:order-none lg:col-start-2 lg:row-start-2">
+        {mode === "dataviz" && center === "chart" ? <><div className="min-h-0 flex-1 overflow-auto"><ChartView projectId={projectId} /></div><ChartWords projectId={projectId} /></> : null}
         {mode === "simulation" && center === "chart" ? <div className="min-h-0 flex-1 overflow-auto"><SimResultView projectId={projectId} /></div> : null}
-        <div className={(mode === "dataviz" || mode === "simulation") && center === "chart" ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+        <div className={chartCenter ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
         <ViewportToolbar />
         <div className="relative min-h-0 flex-1">
           <Viewport datasets={data.datasets} series={data.series} />
@@ -275,7 +301,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
       </div>
 
       <Panel
-        className="order-4 border-l lg:order-none"
+        className={`order-4 border-l lg:order-none lg:col-start-3 lg:row-start-2 ${panels.right ? "" : "lg:hidden"}`}
         title={
           <Tabs
             value={right}
@@ -300,7 +326,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
       </Panel>
 
       <Panel
-        className="order-5 border-t lg:order-none lg:col-span-3"
+        className={`order-5 border-t lg:order-none lg:col-span-3 lg:row-start-3 ${panels.bottom ? "" : "lg:hidden"}`}
         title={
           <Tabs
             value={bottom}

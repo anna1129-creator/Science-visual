@@ -85,7 +85,7 @@ SYSTEM = {
                       "growth of a spherical particle: params D [m^2/s], molar_volume [m^3/mol], c_bulk [mol/m^3], c_surface [mol/m^3], "
                       "r0 [m], total_time [s]). Give each value with its unit, the PDF page (1 = first page of the file) and a verbatim quote. "
                       "Use null when the paper does not state it; never invent values. Choose model none if neither fits.",
-    "edit_by_words": "You edit a document for a scientific figure or video by changing values only. The user writes an instruction; "
+    "edit_by_words": "You edit a document for a scientific figure, chart or video by changing values only. The user writes an instruction; "
                      "the payload has the target, a guide to its fields and the current document. Return a JSON-Patch-like list: op add | "
                      "replace | remove, path as a JSON pointer into the document (use /layers/- or /objects/- to append), value_json = the "
                      "new value encoded as JSON text (empty for remove). Change only what the instruction asks; keep ids and every other "
@@ -113,7 +113,7 @@ def text(task: str, payload: dict) -> str:
     from app.ai import edit_patch
 
     target = payload["target"]
-    doc = payload["doc"] if target == "image" else edit_patch.compact_scene(payload["doc"])
+    doc = edit_patch.compact_scene(payload["doc"]) if target == "scene" else payload["doc"]
     out = json.dumps({"instruction": payload["instruction"], "target": target, "guide": edit_patch.GUIDE[target],
                       "context": payload.get("context") or {}, "document": doc}, ensure_ascii=False)
     if len(out) > MAX_EDIT_TEXT:
