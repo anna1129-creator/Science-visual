@@ -88,12 +88,11 @@ async def test_image_and_prohibited_venue(client, app):
     scene["publication"] = {"venue": "nature_portfolio", "custom": None, "approvals": []}  # AI 그림 금지 제출처
     await client.put(f"/projects/{project['id']}/scene", json={"scene": scene, "base_revision": current["scene_revision"]})
     body = {"kind": "image", "prompt": "abstract dark blue gradient background", "size": "2K"}
-    est = (await client.post(f"/projects/{project['id']}/genmedia/estimate", json=body)).json()
-    assert est["publication"]["level"] == "prohibited" and est["cost"]["usd"] == pytest.approx(0.101, abs=1e-3)
-    job = est["cost_job"]
-    await client.post(f"/costs/jobs/{job['id']}/approve", json={"spec_hash": job["spec_hash"]})
-    res = await client.post(f"/projects/{project['id']}/genmedia/generate", json={**body, "cost_job_id": job["id"]})
-    assert res.status_code == 409 and res.json()["detail"]["code"] == "publication_not_confirmed"  # 금지 제출처는 잠김
+    # 제출처를 고르면 견적부터 잠김: SynthID 워터마크가 든 그림이 생기지 않는다
+    est = await client.post(f"/projects/{project['id']}/genmedia/estimate", json=body)
+    assert est.status_code == 409 and est.json()["detail"]["code"] == "ai_locked_by_venue"
+    res = await client.post(f"/projects/{project['id']}/genmedia/generate", json={**body, "cost_job_id": 1})
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "ai_locked_by_venue"
 
 
 @pytest.mark.asyncio

@@ -200,3 +200,21 @@ def test_prompt_uses_palette_scale_and_drops_figure_numbers():
     assert ("Scale: the particle is about" in first) == bool(cine.scale_line(sb))
     raw.pop("palette")
     assert palette_of(Storyboard.model_validate(raw)) == palette_of(Storyboard.model_validate(raw)) in PALETTES  # 없으면 제목으로 늘 같은 틀
+
+
+@pytest.mark.asyncio
+async def test_cinematic_locked_when_venue_chosen(client, app):
+    """제출처를 고르면 AI 연출 영상(SynthID · 보이는 AI 표시)을 견적 · 생성 · 다시 잇기 모두 막는다."""
+    fake = FakeOmni()
+    app.state.genmedia_client = fake
+    pid, shots = await _storyboard_project(client)
+    current = (await client.get(f"/projects/{pid}")).json()
+    scene = {**current["scene"], "publication": {"venue": "nature_portfolio", "custom": None, "approvals": []}}
+    ok = await client.put(f"/projects/{pid}/scene", json={"scene": scene, "base_revision": current["scene_revision"]})
+    assert ok.status_code == 200, ok.text
+    est = await client.post(f"/projects/{pid}/cinematic/estimate", json={"resolution": "720p"})
+    assert est.status_code == 409 and est.json()["detail"]["code"] == "ai_locked_by_venue"
+    run = await client.post(f"/projects/{pid}/cinematic/run", json={"resolution": "720p", "cost_job_id": 1, "stills": await _stills(app, pid, shots)})
+    assert run.status_code == 409 and run.json()["detail"]["code"] == "ai_locked_by_venue"
+    again = await client.post(f"/projects/{pid}/cinematic/runs/x/assemble", json={})
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "ai_locked_by_venue"

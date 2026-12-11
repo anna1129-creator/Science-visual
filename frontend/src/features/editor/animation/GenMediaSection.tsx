@@ -8,6 +8,7 @@ import { url } from "@/lib/api/client";
 import { genmedia } from "@/lib/api/endpoints";
 import type { CostJob, GenMediaIn, GenMediaItem } from "@/lib/api/types";
 import { saveScene } from "../state/useAutosave";
+import { useEditor } from "../state/store";
 
 /**
  * AI 영상 · 이미지(Gemini): 배경 · 전환 · 표지용만. 과학 구조는 Blender 로 그린다.
@@ -22,6 +23,8 @@ export function GenMediaSection({ projectId }: { projectId: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [keyOk, setKeyOk] = useState<boolean | null>(null);
+  // 제출처를 고르면 잠금: 워터마크(SynthID)가 든 결과가 생기지 않게(서버도 409)
+  const venue = useEditor((s) => s.scene.publication?.venue ?? null);
 
   const load = useCallback(() => genmedia.list(projectId).then(setItems, setError), [projectId]);
   useEffect(() => {
@@ -60,6 +63,7 @@ export function GenMediaSection({ projectId }: { projectId: number }) {
       <h3 className="text-[11px] font-semibold tracking-wide text-muted uppercase">{t("gen.title")}</h3>
       <p className="text-[11px] text-muted">{t("gen.about")}</p>
       {keyOk === false ? <Notice tone="warning">{t("gen.noKey")}</Notice> : null}
+      {venue ? <Notice tone="warning">{t("error.ai_locked_by_venue")}</Notice> : null}
       <div className="grid gap-2 md:grid-cols-6">
         <Field label={t("gen.kind")}>
           <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as GenMediaIn["kind"] })}>
@@ -92,7 +96,7 @@ export function GenMediaSection({ projectId }: { projectId: number }) {
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Button disabled={busy || form.prompt.trim().length < 3} onClick={() => void estimate()}>{busy ? t("ai.working") : t("gen.make")}</Button>
+        <Button disabled={busy || Boolean(venue) || form.prompt.trim().length < 3} onClick={() => void estimate()}>{busy ? t("ai.working") : t("gen.make")}</Button>
         {level === "prohibited" ? <Badge tone="err">{t("gen.prohibited")}</Badge> : null}
       </div>
       {job ? <CostApprovalDialog job={job} onClose={() => setJob(null)} onApproved={(a) => { setJob(null); void generate(a); }} /> : null}

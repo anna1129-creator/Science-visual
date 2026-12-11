@@ -18,6 +18,7 @@ from app.llm import provider as llm_provider
 from app.papers import quotes
 from app.papers.router import FEATURE, _ai_error, _charge, _client, _pdf, _project
 from app.projects.scene import Scene
+from app.publication import ai_lock
 from app.publication import rules as publication_rules
 
 router = APIRouter(tags=["ai"])
@@ -68,10 +69,13 @@ def _check_edit(data: dict) -> None:
         raise api_error(422, "ai_payload_invalid") from exc
 
 
+# 그림 · 장면 · 그래프를 만들거나 고치는 작업: 제출처를 고르면 잠금(12/11 사용자 결정: 제출처 → AI · 부분 보정 잠금)
+LOCKED_BY_VENUE = {"edit_by_words"}
+
+
 def _venue_lock(task: str, project) -> None:
-    """제출처를 고르면 말로 고치기(AI)는 잠금(12/11 사용자 결정: 제출처 → AI · 부분 보정 잠금)."""
-    if task == "edit_by_words" and Scene.model_validate(project.scene).publication.venue:
-        raise api_error(409, "ai_locked_by_venue")
+    if task in LOCKED_BY_VENUE:
+        ai_lock.require_unlocked(project)
 
 
 def _final_frames(settings: Settings, project_id: int, count: int = 6) -> list[tuple[bytes, str]]:

@@ -16,6 +16,7 @@ from app.errors import api_error
 from app.genmedia import service as gm
 from app.projects.models import Project
 from app.projects.scene import Scene
+from app.publication import ai_lock
 from app.publication import rules as publication_rules
 
 router = APIRouter(tags=["genmedia"])
@@ -77,8 +78,9 @@ async def status():
 
 @router.post("/projects/{project_id}/genmedia/estimate")
 async def estimate(project_id: int, body: MediaIn, session: AsyncSession = Depends(get_session)):
-    """견적 → 비용 작업(승인 대기). 제출처 규정 상태도 함께(금지면 만들 수 없음)."""
+    """견적 → 비용 작업(승인 대기). 제출처를 골랐으면 잠금(SynthID 워터마크가 든 결과를 만들지 않음)."""
     project = await _project(session, project_id)
+    ai_lock.require_unlocked(project)
     publication = Scene.model_validate(project.scene).publication.model_dump()
     state = publication_rules.feature_state(publication, FEATURE[body.kind])
     cost = _cost(body)
@@ -101,8 +103,9 @@ async def estimate(project_id: int, body: MediaIn, session: AsyncSession = Depen
 @router.post("/projects/{project_id}/genmedia/generate")
 async def generate(project_id: int, body: MediaIn, request: Request, session: AsyncSession = Depends(get_session),
                    settings: Settings = Depends(get_settings)):
-    """제출처 규정 확인 → 비용 승인 확인(같은 사양, 한 번만) → 생성 → 저장 → 실제 비용 기록."""
+    """제출처 잠금 · 규정 확인 → 비용 승인 확인(같은 사양, 한 번만) → 생성 → 저장 → 실제 비용 기록."""
     project = await _project(session, project_id)
+    ai_lock.require_unlocked(project)
     publication = Scene.model_validate(project.scene).publication.model_dump()
     try:
         publication_rules.require(publication, FEATURE[body.kind])

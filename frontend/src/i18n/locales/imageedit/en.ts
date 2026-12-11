@@ -200,7 +200,7 @@ export const imageeditEn = {
   "ai.edit.why": "Why some changes were not applied",
   "ai.edit.summary": "{applied} change(s) · {rejected} not applied — previewing on the canvas.",
   "ai.edit.noReply": "The AI sent a suggestion.",
-  "error.ai_locked_by_venue": "Edit by words (AI) is not available in a project with a venue. Set the venue to none to use it.",
+  "error.ai_locked_by_venue": "AI features that make or change content (edit by words, create from text, AI images, AI video) are off in a project with a venue, so no watermarked output can be made. Set the venue to none to use them.",
   "error.ai_edit_too_large": "The document is too large to send for edit by words. Reduce layers or objects, or edit by hand.",
   "ai.edit.lockedScene": "Edit by words (AI) is locked because a venue ({venue}) is chosen. Set it to none in the rules tab to use it.",
   "ai.edit.scenePlaceholder": "e.g. black background, make the gold particle shinier, camera slowly moves in over 5 s, caption 'Gold nanoparticle' at 2 s",

@@ -32,6 +32,7 @@ from app.errors import api_error
 from app.genmedia import service as gm
 from app.genmedia.router import _client, _folder, _project
 from app.projects.scene import Scene
+from app.publication import ai_lock
 from app.publication import rules as publication_rules
 from app.render.models import Render
 from app.storage.local import LocalStorage
@@ -114,6 +115,7 @@ def _load(settings: Settings, project_id: int, run_id: str) -> tuple[Path, dict]
 
 
 def _publication(project) -> dict:
+    ai_lock.require_unlocked(project)  # 제출처가 있으면 AI 영상(SynthID · AI 표시)을 만들지 않음
     publication = Scene.model_validate(project.scene).publication.model_dump()
     try:
         publication_rules.require(publication, FEATURE)
@@ -139,6 +141,7 @@ def _public(clip: dict) -> dict:
 async def estimate(project_id: int, body: CinematicIn, session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
     """장면마다 길이 · 카메라 움직임 · 프롬프트 · 요금(공식 계산식) → 비용 작업 하나(승인 대기). 돈은 들지 않는다."""
     project = await _project(session, project_id)
+    ai_lock.require_unlocked(project)
     sb = _storyboard(settings, project_id, body.storyboard)
     clips = cine.plan(sb, body.prompts)
     cost = cine.total_cost(clips, body.resolution)
@@ -267,8 +270,10 @@ async def produce(app, project_id: int, path: Path, indexes: list[int], resoluti
 
 
 @router.post("/projects/{project_id}/cinematic/runs/{run_id}/assemble", status_code=202)
-async def reassemble(project_id: int, run_id: str, body: AssembleOptions, request: Request, settings: Settings = Depends(get_settings)):
-    """다시 이어 붙이기(무료): 제목 · AI 표시 · 전환만 바꾼다. AI 를 부르지 않는다."""
+async def reassemble(project_id: int, run_id: str, body: AssembleOptions, request: Request, session: AsyncSession = Depends(get_session),
+                     settings: Settings = Depends(get_settings)):
+    """다시 이어 붙이기(무료): 제목 · AI 표시 · 전환만 바꾼다. AI 를 부르지 않는다. 제출처가 있으면 AI 영상을 새로 내보내지 않음."""
+    ai_lock.require_unlocked(await _project(session, project_id))
     path, state = _load(settings, project_id, run_id)
     if state["state"] not in ("done", "failed") or not all(c.get("ready") for c in state["clips"]):
         raise api_error(409, "cinematic_not_ready")
@@ -300,7 +305,7 @@ def _clip_for(state: dict, index: int, prompt: str | None) -> dict:
 async def clip_estimate(project_id: int, run_id: str, index: int, body: ClipIn, session: AsyncSession = Depends(get_session),
                         settings: Settings = Depends(get_settings)):
     """장면 하나만 다시 만들 때의 요금(무료 견적) → 비용 작업(승인 대기)."""
-    await _project(session, project_id)
+    ai_lock.require_unlocked(await _project(session, project_id))
     _, state = _load(settings, project_id, run_id)
     clip = _clip_for(state, index, body.prompt)
     cost = cine.clip_cost(clip, state["resolution"])

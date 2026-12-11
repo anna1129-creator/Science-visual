@@ -202,7 +202,7 @@ export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "ai.edit.why": "적용 못 한 이유",
   "ai.edit.summary": "바꿀 것 {applied}개 · 적용 못 한 것 {rejected}개 — 캔버스에서 미리 보는 중이에요.",
   "ai.edit.noReply": "AI 가 제안을 보냈어요.",
-  "error.ai_locked_by_venue": "제출처를 고른 프로젝트에서는 말로 고치기(AI)를 쓸 수 없어요. 제출처를 '없음'으로 바꾸면 쓸 수 있어요.",
+  "error.ai_locked_by_venue": "제출처를 고른 프로젝트에서는 AI 로 만들거나 고치는 기능(말로 고치기 · 글로 만들기 · AI 그림 · AI 영상)을 쓸 수 없어요. 그래서 워터마크가 든 결과도 생기지 않아요. 제출처를 '없음'으로 바꾸면 쓸 수 있어요.",
   "error.ai_edit_too_large": "문서가 너무 커서 말로 고치기에 보낼 수 없어요. 레이어나 물체를 줄이거나 직접 고쳐 주세요.",
   "ai.edit.lockedScene": "제출처({venue})를 골라서 말로 고치기(AI)는 잠겨 있어요. 규정 탭에서 제출처를 '없음'으로 바꾸면 쓸 수 있어요.",
   "ai.edit.scenePlaceholder": "예) 배경을 검게, 금 입자를 더 반짝이게, 5초 동안 카메라가 천천히 다가가게, 2초에 'Gold nanoparticle' 자막",
