@@ -3,6 +3,7 @@ import { renderingEn } from "./rendering/en";
 import { chiralEn } from "./chiral/en";
 import { ragEn } from "./rag/en";
 import { chatEn } from "./chat/en";
+import { imageeditEn } from "./imageedit/en";
 
 export const en = {
   "app.name": "Science Visual Studio",
@@ -1503,4 +1504,5 @@ export const en = {
   ...chatEn,
   ...renderingEn,
   ...publicationEn,
+  ...imageeditEn,
 } as const;

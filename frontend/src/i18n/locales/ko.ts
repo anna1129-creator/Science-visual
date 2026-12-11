@@ -3,6 +3,7 @@ import { renderingKo } from "./rendering/ko";
 import { chiralKo } from "./chiral/ko";
 import { ragKo } from "./rag/ko";
 import { chatKo } from "./chat/ko";
+import { imageeditKo } from "./imageedit/ko";
 import type { Messages } from "../messages";
 
 export const ko: Messages = {
@@ -1504,4 +1505,5 @@ export const ko: Messages = {
   ...chatKo,
   ...renderingKo,
   ...publicationKo,
+  ...imageeditKo,
 };

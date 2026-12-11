@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Field, Notice, Select, TextInput } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
-import { figures as figureApi, projects as projectApi } from "@/lib/api/endpoints";
+import { figures as figureApi, imageDocs, projects as projectApi } from "@/lib/api/endpoints";
+import type { ImageDoc } from "@/features/imageedit/types";
 import type { FigureInfo, ProjectSummary } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
 
@@ -18,9 +19,13 @@ export function FigureList() {
   const [projectId, setProjectId] = useState<number | null>(null);
   const [name, setName] = useState("Figure 1");
   const [error, setError] = useState<unknown>(null);
+  const [images, setImages] = useState<ImageDoc[]>([]);
+  const [opening, setOpening] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void figureApi.all().then(setList, setError);
+    void imageDocs.all().then(setImages, setError);
     void projectApi.list().then((ps) => {
       setProjects(ps);
       setProjectId((current) => current ?? ps[0]?.id ?? null);
@@ -37,10 +42,57 @@ export function FigureList() {
     }
   };
   const names = Object.fromEntries(projects.map((p) => [p.id, p.name]));
+  /** 그림 파일 열기: 원본을 올리고(바뀌지 않음) 편집 문서를 만든 뒤 편집기로. */
+  const openImage = async (file: File | undefined) => {
+    if (!file || !projectId) return;
+    setOpening(true);
+    try {
+      const asset = await figureApi.upload(projectId, file);
+      const doc = await imageDocs.create(projectId, file.name.replace(/\.[^.]+$/, "") || "Image", asset.id);
+      router.push(`/figure/image/${doc.id}`);
+    } catch (e) {
+      setError(e);
+      setOpening(false);
+    }
+  };
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-3 p-4 text-[13px]">
       <h1 className="text-[16px] font-semibold">{t("nav.figure")}</h1>
+      <section className="flex flex-col gap-2 rounded border border-accent/50 bg-panel p-3">
+        <h2 className="text-[14px] font-semibold">{t("ie.listTitle")}</h2>
+        <p className="text-[12px] text-muted">{t("ie.listIntro")}</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t("figure.project")}>
+            <Select value={projectId ?? ""} onChange={(e) => setProjectId(Number(e.target.value))}>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button variant="primary" disabled={!projectId || opening} onClick={() => fileInput.current?.click()}>
+            {opening ? t("common.loading") : t("ie.open")}
+          </Button>
+          <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff" className="hidden" onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            void openImage(file);
+          }} />
+        </div>
+        {images.length === 0 ? <p className="text-[12px] text-muted">{t("ie.empty")}</p> : (
+          <ul className="divide-y divide-line rounded border border-line">
+            {images.map((d) => (
+              <li key={d.id} className="flex items-center gap-2 px-3 py-2">
+                <Link className="font-medium text-accent hover:underline" href={`/figure/image/${d.id}`}>{d.name}</Link>
+                <span className="text-[11px] text-muted">{names[d.project_id] ?? `#${d.project_id}`}</span>
+                <span className="num ml-auto text-[11px] text-muted">{formatDate(d.updated_at, locale)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <p className="text-[12px] text-muted">{t("figure.intro")}</p>
       <div className="flex flex-wrap items-end gap-2 rounded border border-line bg-panel p-3">
         <Field label={t("figure.project")}>

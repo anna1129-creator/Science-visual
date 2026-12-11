@@ -1,6 +1,7 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type { ChartData, ChartSpec, TableMeta } from "@/features/studios/dataviz/chartTypes";
 import type { SimFrame, SimModel, SimRun } from "@/features/studios/simulation/simTypes";
+import type { ImageDoc, ImageEditSpec } from "@/features/imageedit/types";
 import type {
   GenMediaIn,
   Look,
@@ -357,6 +358,17 @@ export const figures = {
   exportUrl: (id: number, format: "png" | "tiff" | "svg" | "pdf") => url(`/figures/${id}/export?format=${format}`),
   assets: (projectId: number) => request<FigureAsset[]>(`/projects/${projectId}/figure-assets`),
   upload: (projectId: number, file: File) => upload<FigureAsset>(`/projects/${projectId}/figure-assets`, file),
+};
+
+/** 그림 파일 편집(원본 + 편집 목록). 원본은 figures.upload 로 올린 이미지. */
+export const imageDocs = {
+  all: () => request<ImageDoc[]>("/image-docs"),
+  create: (projectId: number, name: string, assetId: number) => sendJson<ImageDoc>(`/projects/${projectId}/image-docs`, "POST", { name, asset_id: assetId }),
+  get: (id: number) => request<ImageDoc>(`/image-docs/${id}`),
+  save: (id: number, name: string, spec: ImageEditSpec) => sendJson<ImageDoc>(`/image-docs/${id}`, "PUT", { name, spec }),
+  remove: (id: number) => request<void>(`/image-docs/${id}`, { method: "DELETE" }),
+  source: (id: number) => binary(`/image-docs/${id}/source`),
+  exportUrl: (id: number, format: "png" | "tiff" | "svg" | "pdf" | "json") => url(`/image-docs/${id}/export?format=${format}`),
 };
 
 export const publication = {

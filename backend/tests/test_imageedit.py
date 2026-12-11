@@ -1,0 +1,241 @@
+"""그림 파일 편집: 픽셀 계산(화면과 같은 고정 값) · 편집 순서 · 내보내기 · 제출처 잠금 · 편집 기록."""
+
+import io
+import json
+
+import numpy as np
+import pytest
+from helpers import make_project
+from PIL import Image
+
+from app.imageedit import pixels, render
+
+# 화면 테스트(frontend/src/features/imageedit/pixels.test.ts)와 같은 값이어야 한다.
+LUT_CASES = {
+    (0, 0, 1.0): {0: 0, 64: 64, 128: 128, 200: 200, 255: 255},
+    (20, 30, 1.5): {0: 0, 64: 108, 128: 182, 200: 250, 255: 255},
+    (-40, -50, 0.7): {0: 4, 64: 21, 128: 46, 200: 79, 255: 109},
+}
+
+
+@pytest.mark.parametrize("params", list(LUT_CASES))
+def test_tone_lut_fixed_values(params):
+    lut = pixels.tone_lut(*params)
+    assert {i: int(lut[i]) for i in LUT_CASES[params]} == LUT_CASES[params]
+
+
+def test_neutral_adjust_keeps_pixels():
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 256, (7, 9, 4), dtype=np.uint8)
+    assert np.array_equal(pixels.apply_all(img, [], {"brightness": 0, "contrast": 0, "gamma": 1.0}), img)
+
+
+def test_grayscale_formula_and_alpha_kept():
+    img = np.array([[[255, 0, 0, 10], [0, 255, 0, 20], [0, 0, 255, 30], [10, 20, 30, 40]]], np.uint8)
+    out = pixels.grayscale(img)
+    assert out[0, :, 0].tolist() == [76, 150, 29, 18]
+    assert out[0, :, 3].tolist() == [10, 20, 30, 40]
+
+
+def ramp(h=4, w=6):
+    """픽셀마다 다른 값(어디로 옮겨졌는지 알 수 있게)."""
+    a = np.zeros((h, w, 4), np.uint8)
+    a[..., 0] = np.arange(w)[None, :]
+    a[..., 1] = np.arange(h)[:, None]
+    a[..., 3] = 255
+    return a
+
+
+def test_rotate_clockwise_and_flip():
+    img = ramp()
+    out = pixels.apply_op(img, {"kind": "rotate", "turns": 1})
+    assert out.shape == (6, 4, 4)
+    # 시계 방향: 왼쪽 아래(0, h-1) 가 왼쪽 위로
+    assert out[0, 0, :2].tolist() == [0, 3]
+    assert out[0, 3, :2].tolist() == [0, 0]
+    assert pixels.apply_op(img, {"kind": "flip", "axis": "h"})[0, 0, 0] == 5
+    assert pixels.apply_op(img, {"kind": "flip", "axis": "v"})[0, 0, 1] == 3
+
+
+def test_crop_rounds_and_clips():
+    out = pixels.apply_op(ramp(), {"kind": "crop", "x": 1.4, "y": -3, "w": 100, "h": 4.6})
+    assert out.shape == (2, 5, 4)  # y 는 0 부터, 끝은 반올림(1.6 → 2)
+    assert out[0, 0, 0] == 1
+    with pytest.raises(pixels.OpError):
+        pixels.apply_op(ramp(), {"kind": "crop", "x": 50, "y": 0, "w": 3, "h": 3}, 2)
+
+
+def test_partial_ops_only_touch_their_box():
+    img = np.full((10, 10, 4), 100, np.uint8)
+    img[..., 3] = 255
+    out = pixels.apply_op(img, {"kind": "region_adjust", "x": 2, "y": 2, "w": 3, "h": 3, "brightness": 50, "contrast": 0})
+    assert out[3, 3, 0] == int(pixels.tone_lut(50, 0)[100]) and out[0, 0, 0] == 100
+    out = pixels.apply_op(img, {"kind": "erase", "x": 0, "y": 0, "w": 2, "h": 2, "color": "#ff0000"})
+    assert out[1, 1, :3].tolist() == [255, 0, 0] and out[2, 2, 0] == 100
+    src = ramp(10, 10)
+    out = pixels.apply_op(src, {"kind": "clone", "x": 0, "y": 0, "w": 3, "h": 3, "dx": 8, "dy": 8})
+    assert out[8, 8, :2].tolist() == [0, 0] and out[9, 9, :2].tolist() == [1, 1]  # 그림 밖으로 나간 부분은 잘림
+
+
+def test_16bit_is_reduced_with_warning():
+    a = np.array([[0, 257, 65535]], np.uint16)
+    rgba, warnings = pixels.to_rgba(a)
+    assert rgba[0, :, 0].tolist() == [0, 1, 255] and rgba[0, 0, 3] == 255
+    assert warnings == ["image_16bit_reduced"]
+
+
+def png_bytes(w=60, h=40, color=(10, 200, 30)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def tiff16_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(np.full((20, 30), 40000, np.uint16)).save(buf, format="TIFF")
+    return buf.getvalue()
+
+
+async def new_doc(client, project_id: int, content: bytes = None, filename="photo.png") -> dict:
+    asset = (await client.post(f"/projects/{project_id}/figure-assets", files={"file": (filename, content or png_bytes())})).json()
+    res = await client.post(f"/projects/{project_id}/image-docs", json={"name": "Fig 2b", "asset_id": asset["id"]})
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+async def set_venue(client, project_id: int, venue):
+    project = (await client.get(f"/projects/{project_id}")).json()
+    scene = {**project["scene"], "publication": {"venue": venue, "custom": None, "approvals": []}}
+    res = await client.put(f"/projects/{project_id}/scene", json={"scene": scene, "base_revision": project["scene_revision"]})
+    assert res.status_code == 200, res.text
+
+
+SPEC = {
+    "ops": [{"kind": "crop", "x": 5, "y": 5, "w": 50, "h": 30}, {"kind": "rotate", "turns": 1}],
+    "adjust": {"brightness": 10, "contrast": 0, "gamma": 1.0, "grayscale": False},
+    "layers": [
+        {"id": "t1", "kind": "text", "x": 2, "y": 2, "text": "a", "size": 12, "color": "#000000", "bold": True},
+        {"id": "a1", "kind": "arrow", "x1": 5, "y1": 40, "x2": 20, "y2": 20, "color": "#ff0000", "width": 2, "head": 8},
+        {"id": "s1", "kind": "scale_bar", "x": 3, "y": 45, "length": 2, "color": "#ffffff"},
+    ],
+    "calibration": {"pixel_size": 0.1, "unit": "µm"},
+    "dpi": 300,
+}
+
+
+@pytest.mark.asyncio
+async def test_create_save_and_export_all_formats(client):
+    project = await make_project(client)
+    doc = await new_doc(client, project["id"])
+    assert doc["spec"]["ops"] == [] and doc["spec"]["adjust"]["gamma"] == 1.0
+    res = await client.put(f"/image-docs/{doc['id']}", json={"name": "Fig 2b edited", "spec": SPEC})
+    assert res.status_code == 200, res.text
+    png = await client.get(f"/image-docs/{doc['id']}/export?format=png")
+    assert png.status_code == 200
+    image = Image.open(io.BytesIO(png.content))
+    assert image.size == (30, 50)  # 자른 뒤 시계 방향 90°
+    assert round(image.info["dpi"][0]) == 300
+    tiff = await client.get(f"/image-docs/{doc['id']}/export?format=tiff")
+    assert Image.open(io.BytesIO(tiff.content)).size == (30, 50)
+    svg = await client.get(f"/image-docs/{doc['id']}/export?format=svg")
+    assert "<svg" in svg.text and "a</text>" in svg.text  # 글자가 글자로 남음(svg.fonttype none)
+    pdf = await client.get(f"/image-docs/{doc['id']}/export?format=pdf")
+    assert pdf.content.startswith(b"%PDF")
+    assert 'filename="Fig_2b_edited.pdf"' in pdf.headers["content-disposition"]
+
+
+@pytest.mark.asyncio
+async def test_png_export_keeps_edited_pixels_exactly(client):
+    """레이어가 없으면 내보낸 PNG 픽셀 = 편집 계산 결과(다시 샘플링 없음)."""
+    project = await make_project(client)
+    rng = np.random.default_rng(1)
+    arr = rng.integers(0, 256, (25, 35, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    doc = await new_doc(client, project["id"], buf.getvalue())
+    spec = {**SPEC, "layers": [], "ops": [{"kind": "flip", "axis": "h"}], "adjust": {"brightness": -20, "contrast": 40, "gamma": 1.3, "grayscale": False}}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": spec})
+    out = np.asarray(Image.open(io.BytesIO((await client.get(f"/image-docs/{doc['id']}/export?format=png")).content)).convert("RGB"))
+    rgba, _ = pixels.to_rgba(arr)
+    expected = pixels.apply_all(rgba, spec["ops"], spec["adjust"])[..., :3]
+    assert np.array_equal(out, expected)
+
+
+@pytest.mark.asyncio
+async def test_layers_change_pixels_only_where_drawn(client):
+    project = await make_project(client)
+    doc = await new_doc(client, project["id"], png_bytes(100, 80, (255, 255, 255)))
+    spec = {"layers": [{"id": "r", "kind": "rect", "x": 10, "y": 10, "w": 20, "h": 20, "color": "#000000", "width": 0, "fill": "#0000ff"}]}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": spec})
+    out = np.asarray(Image.open(io.BytesIO((await client.get(f"/image-docs/{doc['id']}/export?format=png")).content)).convert("RGB"))
+    assert out[20, 20].tolist() == [0, 0, 255]
+    assert out[60, 60].tolist() == [255, 255, 255]
+
+
+@pytest.mark.asyncio
+async def test_venue_locks_partial_edits_but_not_whole_image(client):
+    project = await make_project(client)
+    doc = await new_doc(client, project["id"])
+    partial = {"ops": [{"kind": "erase", "x": 0, "y": 0, "w": 5, "h": 5, "color": "#ffffff"}]}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": partial})
+    assert (await client.get(f"/image-docs/{doc['id']}/export?format=png")).status_code == 200  # 제출처 없음 → 자유
+    await set_venue(client, project["id"], "nature_portfolio")
+    res = await client.get(f"/image-docs/{doc['id']}/export?format=png")
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "image_partial_locked"
+    assert res.json()["detail"]["params"] == {"venue": "nature_portfolio", "count": 1, "content": "research_image"}
+    # 편집 기록은 언제나 받을 수 있고, 부분 보정이 적혀 있다
+    record = (await client.get(f"/image-docs/{doc['id']}/export?format=json")).json()
+    assert record["partial_ops"] == [{"index": 0, "kind": "erase"}] and record["venue"] == "nature_portfolio"
+    assert record["content"] == "research_image"
+    # 데이터 그래프 그림도 잠금, 직접 그린 모식도는 손 편집이 자유
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {**partial, "content": "chart"}})
+    assert (await client.get(f"/image-docs/{doc['id']}/export?format=png")).status_code == 422
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {**partial, "content": "illustration"}})
+    assert (await client.get(f"/image-docs/{doc['id']}/export?format=png")).status_code == 200
+    # 전체 보정 · 자르기만 있으면 제출처가 있어도 내보낸다
+    whole = {"ops": [{"kind": "crop", "x": 0, "y": 0, "w": 10, "h": 10}], "adjust": {"brightness": 30, "contrast": 0, "gamma": 1.0, "grayscale": True}}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": whole})
+    assert (await client.get(f"/image-docs/{doc['id']}/export?format=png")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_record_has_original_hash_and_result(client):
+    project = await make_project(client)
+    doc = await new_doc(client, project["id"], tiff16_bytes(), "scan.tif")
+    record = (await client.get(f"/image-docs/{doc['id']}/export?format=json")).json()
+    assert len(record["original"]["sha256"]) == 64
+    assert record["original"]["format"] == "TIFF"
+    assert record["original"]["conversion_warnings"] == ["image_16bit_reduced"]
+    assert record["result"] == {"width": 30, "height": 20, "pixels_sha256": record["result"]["pixels_sha256"]}
+    assert "brightness / 200" in record["formula"]
+    res = await client.get(f"/image-docs/{doc['id']}/source")
+    assert res.headers["content-type"] == "image/png" and res.headers["x-image-warnings"] == "image_16bit_reduced"
+    assert Image.open(io.BytesIO(res.content)).size == (30, 20)
+    json.dumps(record)
+
+
+@pytest.mark.asyncio
+async def test_errors(client):
+    project = await make_project(client)
+    other = await make_project(client, "other")
+    asset = (await client.post(f"/projects/{other['id']}/figure-assets", files={"file": ("p.png", png_bytes())})).json()
+    res = await client.post(f"/projects/{project['id']}/image-docs", json={"name": "x", "asset_id": asset["id"]})
+    assert res.json()["detail"]["code"] == "figure_asset_unknown"
+    doc = await new_doc(client, project["id"])
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {"ops": [{"kind": "crop", "x": 500, "y": 0, "w": 5, "h": 5}]}})
+    res = await client.get(f"/image-docs/{doc['id']}/export?format=png")
+    assert res.json()["detail"] == {"code": "image_op_outside", "params": {"index": 1, "kind": "crop"}}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {"layers": [{"id": "s", "kind": "scale_bar", "x": 1, "y": 30, "length": 5}]}})
+    res = await client.get(f"/image-docs/{doc['id']}/export?format=png")
+    assert res.json()["detail"]["code"] == "image_scale_bar_needs_calibration"
+    bad = await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {"ops": [{"kind": "rotate", "turns": 4}]}})
+    assert bad.status_code == 422
+    assert (await client.get("/image-docs/9999")).json()["detail"]["code"] == "image_doc_not_found"
+    assert (await client.delete(f"/image-docs/{doc['id']}")).status_code == 204
+    assert len((await client.get("/image-docs")).json()) == 0
+
+
+def test_scale_bar_pixels():
+    assert render.scale_bar_pixels({"length": 2}, {"pixel_size": 0.1, "unit": "µm"}) == pytest.approx(20)
+    with pytest.raises(render.ScaleBarError):
+        render.scale_bar_pixels({"length": 2}, None)
