@@ -13,6 +13,8 @@ const PATHS = {
   wireframe: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></>,
   section: <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" strokeDasharray="2 2" /><path d="M3 13l18-4" /></>,
   flip: <path d="M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3" />,
+  record: <circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" />,
+  stop: <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />,
   camera: <><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></>,
   panelLeft: <><rect x="3" y="4" width="18" height="16" rx="1.5" /><path d="M9 4v16" /></>,
   panelRight: <><rect x="3" y="4" width="18" height="16" rx="1.5" /><path d="M15 4v16" /></>,

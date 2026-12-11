@@ -15,6 +15,7 @@ import { DrawLayer } from "@/features/studios/shots/DrawLayer";
 import { SpinHelper } from "@/features/studios/animation/SpinHelper";
 import { useDraw } from "@/features/studios/shots/drawStore";
 import { AnimationCamera } from "../animation/AnimationCamera";
+import { RecordingSampler } from "../animation/recorder";
 import { useShownScene } from "../animation/useShownScene";
 import { useViewport } from "./viewportStore";
 
@@ -226,6 +227,7 @@ export function Viewport({ datasets, series }: { datasets: Dataset[]; series: Se
       {preview || animated ? null : <Gizmo />}
       {animated ? <AnimationCamera camera={scene.camera} /> : null}
       <CaptureRegistrar />
+      {preview || animated ? null : <RecordingSampler />}
       {view.axes ? (
         <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
           <GizmoViewport axisColors={["#e5534b", "#57ab5a", "#539bf5"]} labelColor="#0b0e13" />

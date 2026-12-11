@@ -235,5 +235,10 @@ export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "ft.scenePlaceholder": "예) Gold nanorods with a length of 91 nm and a diameter of 20 nm were coated with a 5 nm silica shell …",
   "ft.startText": "글로 시작 (AI)",
   "ft.startTextAbout": "논문 문장이나 설명을 넣으면 장면을 만들어요. 요금 확인 뒤에 보내요.",
+  "record.start": "녹화 시작",
+  "record.stop": "녹화 멈추기",
+  "record.hint": "타임라인의 지금 시각부터 화면을 돌리거나 물체를 손잡이로 옮기는 대로 기록해요(최대 {max}초). 멈추면 키프레임으로 줄여 타임라인에 넣어요. 실행 취소할 수 있어요.",
+  "record.done": "카메라 키 {camera}개 · 물체 {objects}개를 {from}~{to}초에 넣었어요",
+  "record.nothing": "움직임이 없어서 넣은 키가 없어요",
   "ai.edit.previewLabel": "AI 제안",
 };

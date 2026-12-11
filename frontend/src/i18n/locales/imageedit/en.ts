@@ -233,5 +233,10 @@ export const imageeditEn = {
   "ft.scenePlaceholder": "e.g. Gold nanorods with a length of 91 nm and a diameter of 20 nm were coated with a 5 nm silica shell …",
   "ft.startText": "Start from text (AI)",
   "ft.startTextAbout": "Paste paper sentences or a description to build a scene. Sent only after a cost check.",
+  "record.start": "Start recording",
+  "record.stop": "Stop recording",
+  "record.hint": "From the timeline's current time, records how you orbit the view or move objects with the handles (up to {max} s). On stop it is reduced to keyframes on the timeline. Undoable.",
+  "record.done": "Added {camera} camera keys · {objects} objects at {from}–{to} s",
+  "record.nothing": "Nothing moved, so no keys were added",
   "ai.edit.previewLabel": "AI suggestion",
 };

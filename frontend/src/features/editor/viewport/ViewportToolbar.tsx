@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
@@ -11,6 +11,9 @@ import { axisRange, VIEW_PRESETS } from "./cameraViews";
 import { useViewport } from "./viewportStore";
 import { useDraw } from "@/features/studios/shots/drawStore";
 import { IconButton, type EditorIconName } from "../EditorIcon";
+import { useRecorder } from "../animation/recorder";
+import { MAX_SECONDS, mergeRecording, toKeys } from "../animation/recording";
+import { sphereOfBounds } from "./cameraViews";
 
 const MODES: [GizmoMode, MessageKey, string][] = [
   ["translate", "viewport.move", "w"],
@@ -36,6 +39,43 @@ export function ViewportToolbar() {
   const bounds = useViewport((s) => s.bounds);
   const capture = useViewport((s) => s.capture);
   const [low, high] = axisRange(bounds, section.axis);
+  const recording = useRecorder((s) => s.recording);
+  const [elapsed, setElapsed] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(() => setElapsed((performance.now() - useRecorder.getState().startedAt) / 1000), 200);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+  useEffect(() => {
+    // 최대 길이에서 저절로 멈춘 녹화도 타임라인에 넣는다
+    if (!recording && elapsed > 0) finishRecording();
+  }, [recording]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 녹화: 타임라인의 지금 시각부터, 화면을 돌리거나 물체를 손잡이로 옮기는 대로 기록 → 멈추면 키프레임으로 줄여 타임라인에. */
+  const startRecording = () => {
+    const state = useEditor.getState();
+    state.setTimeline({ preview: false, playing: false });
+    setNote(null);
+    setElapsed(0.001);
+    useRecorder.getState().start(state.timeline.time);
+  };
+  const finishRecording = () => {
+    const { t0, stop, take } = useRecorder.getState();
+    stop();
+    const samples = take();
+    setElapsed(0);
+    const scene = useEditor.getState().scene;
+    const size = bounds ? sphereOfBounds(bounds).radius : 1;
+    const rec = toKeys(samples, t0, size, scene);
+    if (!rec.camera.length && !rec.tracks.length) {
+      setNote(t("record.nothing"));
+      return;
+    }
+    edit((s) => mergeRecording(s, rec, t0));
+    setNote(t("record.done", { camera: rec.camera.length, objects: rec.tracks.length, from: t0.toFixed(1), to: (t0 + rec.seconds).toFixed(1) }));
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -123,6 +163,12 @@ ${t("viewport.sectionNote")}`} active={section.enabled}
           <IconButton icon="flip" label={t("viewport.sectionFlip")} active={section.flip} onClick={() => setSection({ flip: !section.flip })} />
         </div>
       ) : null}
+      <span className="mx-1 h-5 w-px shrink-0 bg-line" />
+      <IconButton icon={recording ? "stop" : "record"} label={`${t(recording ? "record.stop" : "record.start")}
+${t("record.hint", { max: MAX_SECONDS })}`}
+        className={recording ? "text-err ring-1 ring-err" : "text-err/80"} onClick={() => (recording ? finishRecording() : startRecording())} />
+      {recording ? <span className="num shrink-0 text-[11px] text-err">● {elapsed.toFixed(1)}s</span> : null}
+      {note && !recording ? <span className="shrink-0 truncate text-[11px] text-muted" title={note}>{note}</span> : null}
       <IconButton className="ml-auto" icon="camera" label={t("viewport.screenshot")} onClick={screenshot} disabled={!capture} />
     </div>
   );
