@@ -7,7 +7,7 @@ import json
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import tasks
+from app.ai import edit_patch, tasks
 from app.config import Settings
 from app.costs import service as cs
 from app.deps import get_session, get_settings
@@ -21,6 +21,8 @@ from app.projects.scene import Scene
 from app.publication import rules as publication_rules
 
 router = APIRouter(tags=["ai"])
+# 승인 창에 보이는 작업 이름(공급자 이름은 따로 나옴)
+TITLES = {"edit_by_words": "AI edit by words"}
 MAX_IMAGE = 8 * 1024 * 1024
 
 
@@ -46,8 +48,30 @@ async def _inputs(task: str, project_id: int, payload: str, file: UploadFile | N
         raise api_error(422, "ai_needs_pdf")
     if task == "figure_analysis" and not images:
         raise api_error(422, "ai_needs_image")
+    if task == "edit_by_words":
+        _check_edit(data)
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode() + (pdf or b"") + b"".join(d for d, _ in images)).hexdigest()
     return data, pdf, images, digest
+
+
+def _check_edit(data: dict) -> None:
+    """말로 고치기 입력: 대상 · 문장 · 지금 문서(원래 검사를 통과해야 함) · 보낼 글 크기."""
+    instruction = data.get("instruction")
+    if data.get("target") not in edit_patch.TARGETS or not isinstance(instruction, str) or not 0 < len(instruction.strip()) <= 1000             or not isinstance(data.get("doc"), dict):
+        raise api_error(422, "ai_payload_invalid")
+    try:
+        edit_patch.apply(data["target"], data["doc"], [])
+        tasks.text("edit_by_words", data)
+    except tasks.PayloadTooLarge as exc:
+        raise api_error(422, "ai_edit_too_large") from exc
+    except ValueError as exc:
+        raise api_error(422, "ai_payload_invalid") from exc
+
+
+def _venue_lock(task: str, project) -> None:
+    """제출처를 고르면 말로 고치기(AI)는 잠금(12/11 사용자 결정: 제출처 → AI · 부분 보정 잠금)."""
+    if task == "edit_by_words" and Scene.model_validate(project.scene).publication.venue:
+        raise api_error(409, "ai_locked_by_venue")
 
 
 def _final_frames(settings: Settings, project_id: int, count: int = 6) -> list[tuple[bytes, str]]:
@@ -71,7 +95,7 @@ def _final_frames(settings: Settings, project_id: int, count: int = 6) -> list[t
 @router.post("/projects/{project_id}/ai/{task}/estimate")
 async def estimate(project_id: int, task: str, request: Request, payload: str = Form("{}"), file: UploadFile | None = File(None),
                    image: UploadFile | None = File(None), session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
-    await _project(session, project_id)
+    _venue_lock(task, await _project(session, project_id))
     data, pdf, images, digest = await _inputs(task, project_id, payload, file, image, settings)
     provider, model = llm_provider.current(settings.paper_model)
     exact = True
@@ -79,7 +103,7 @@ async def estimate(project_id: int, task: str, request: Request, payload: str = 
         client = _client(request, provider)
         if provider == "google":
             texts = quotes.page_texts(pdf) if pdf else []
-            input_tokens, exact = await google_text.count(client, model, tasks.SYSTEM[task], pdf, images, json.dumps(data, ensure_ascii=False),
+            input_tokens, exact = await google_text.count(client, model, tasks.SYSTEM[task], pdf, images, tasks.text(task, data),
                                                           len(texts), pdf_chars=sum(len(t) for t in texts), schema=tasks.SCHEMAS.get(task))
         else:
             input_tokens = await tasks.count(client, model, task, tasks.messages(task, payload=data, pdf=pdf, images=images))
@@ -89,7 +113,7 @@ async def estimate(project_id: int, task: str, request: Request, payload: str = 
             "output_tokens": tasks.MAX_OUTPUT[task], "output_is_upper_bound": provider == "anthropic" and exact}
     extra = {"task": task, "inputs": digest, "provider": provider, "model": model}
     try:
-        job, checks = await cs.estimate(session, project_id=project_id, kind=f"claude_{task}", title=f"Claude {task}", items=[item],
+        job, checks = await cs.estimate(session, project_id=project_id, kind=f"claude_{task}", title=TITLES.get(task, f"AI {task}"), items=[item],
                                         idempotency_key=f"claude:{project_id}:{task}:{digest[:40]}", extra=extra, minutes=2.0)
     except cs.CostError as exc:
         raise api_error(exc.http, exc.code, **exc.params) from exc
@@ -101,6 +125,7 @@ async def run(project_id: int, task: str, request: Request, payload: str = Form(
               file: UploadFile | None = File(None), image: UploadFile | None = File(None),
               session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
     project = await _project(session, project_id)
+    _venue_lock(task, project)
     publication = Scene.model_validate(project.scene).publication.model_dump()
     try:
         publication_rules.require(publication, FEATURE)
@@ -116,7 +141,7 @@ async def run(project_id: int, task: str, request: Request, payload: str = Form(
     client = _client(request, provider)
     try:
         if provider == "google":
-            text, usage = await google_text.generate(client, model, tasks.SYSTEM[task], pdf, images, json.dumps(data, ensure_ascii=False)[:20000],
+            text, usage = await google_text.generate(client, model, tasks.SYSTEM[task], pdf, images, tasks.text(task, data),
                                                      tasks.SCHEMAS[task], tasks.MAX_OUTPUT[task])
             result = tasks.verify(google_text.parse(text), pdf)
         else:
@@ -128,5 +153,8 @@ async def run(project_id: int, task: str, request: Request, payload: str = Form(
     await cs.finish(session, job, "failed" if result.get("refused") else "completed")
     if result.get("refused"):
         raise api_error(422, "paper_ai_refused", category=None)
+    if task == "edit_by_words":
+        patch = result.get("patch") if isinstance(result.get("patch"), list) else []
+        result.update(edit_patch.apply(data["target"], data["doc"], [p for p in patch if isinstance(p, dict)]))
     result["cost_job"] = await cs.job_out(session, job)
     return result

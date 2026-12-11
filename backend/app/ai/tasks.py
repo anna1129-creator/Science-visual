@@ -14,7 +14,7 @@ import json
 from app.papers import quotes
 
 MAX_OUTPUT = {"summary": 8000, "narration": 4000, "accuracy_check": 8000, "figure_analysis": 4000, "quality_review": 6000,
-              "data_columns": 4000, "sim_conditions": 6000}
+              "data_columns": 4000, "sim_conditions": 6000, "edit_by_words": 3000}
 TASKS = tuple(MAX_OUTPUT)
 
 _QUOTED = {"type": "object", "properties": {"text": {"type": "string"}, "page": {"type": ["integer", "null"]}, "quote": {"type": "string"}},
@@ -55,6 +55,10 @@ SCHEMAS = {
                                 "basis": {"type": "string", "enum": ["stated_in_text", "measured_from_figure", "not_reported"]},
                                 "page": {"type": ["integer", "null"]}, "quote": {"type": "string"}})},
                             "notes": {"type": "string"}}),
+    # 말로 고치기: 바꿀 값 목록(JSON 경로 + 값을 JSON 글로). 적용 · 검사는 edit_patch 가 한다.
+    "edit_by_words": _obj({"reply": {"type": "string"},
+                           "patch": {"type": "array", "items": _obj({"op": {"type": "string", "enum": ["add", "replace", "remove"]},
+                                                                      "path": {"type": "string"}, "value_json": {"type": "string"}})}}),
     "quality_review": _obj({"overall": {"type": "string"},
                             "items": {"type": "array", "items": _obj({"frame": {"type": "integer"},
                                                                       "category": {"type": "string", "enum": ["lighting", "camera", "model", "noise", "caption", "composition", "other"]},
@@ -81,9 +85,40 @@ SYSTEM = {
                       "growth of a spherical particle: params D [m^2/s], molar_volume [m^3/mol], c_bulk [mol/m^3], c_surface [mol/m^3], "
                       "r0 [m], total_time [s]). Give each value with its unit, the PDF page (1 = first page of the file) and a verbatim quote. "
                       "Use null when the paper does not state it; never invent values. Choose model none if neither fits.",
+    "edit_by_words": "You edit a document for a scientific figure or video by changing values only. The user writes an instruction; "
+                     "the payload has the target, a guide to its fields and the current document. Return a JSON-Patch-like list: op add | "
+                     "replace | remove, path as a JSON pointer into the document (use /layers/- or /objects/- to append), value_json = the "
+                     "new value encoded as JSON text (empty for remove). Change only what the instruction asks; keep ids and every other "
+                     "value; prefer replacing single fields over whole objects. Positions must stay inside the image or near the scene. "
+                     "Never invent measured or scientific values (calibration, data, structure sizes). If the instruction cannot be done "
+                     "with the allowed fields, return no patch and say why. reply = one short sentence, in the language of the "
+                     "instruction, saying what you changed.",
     "quality_review": "Review frames from a scientific 3D video for visual quality (lighting, camera framing, model artefacts, render noise, "
                       "caption readability, composition). Be specific and practical; do not comment on scientific content.",
 }
+
+
+MAX_TEXT = 20000
+MAX_EDIT_TEXT = 60000
+
+
+class PayloadTooLarge(ValueError):
+    pass
+
+
+def text(task: str, payload: dict) -> str:
+    """AI 에 보낼 글. 말로 고치기는 안내 + 줄인 문서(끝을 자르면 JSON 이 깨지므로 너무 크면 거절)."""
+    if task != "edit_by_words":
+        return json.dumps(payload, ensure_ascii=False)[:MAX_TEXT]
+    from app.ai import edit_patch
+
+    target = payload["target"]
+    doc = payload["doc"] if target == "image" else edit_patch.compact_scene(payload["doc"])
+    out = json.dumps({"instruction": payload["instruction"], "target": target, "guide": edit_patch.GUIDE[target],
+                      "context": payload.get("context") or {}, "document": doc}, ensure_ascii=False)
+    if len(out) > MAX_EDIT_TEXT:
+        raise PayloadTooLarge(len(out))
+    return out
 
 
 def messages(task: str, *, payload: dict, pdf: bytes | None, images: list[tuple[bytes, str]]) -> list[dict]:
@@ -92,7 +127,7 @@ def messages(task: str, *, payload: dict, pdf: bytes | None, images: list[tuple[
         content.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.standard_b64encode(pdf).decode("ascii")}})
     for data, mime in images:
         content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.standard_b64encode(data).decode("ascii")}})
-    content.append({"type": "text", "text": json.dumps(payload, ensure_ascii=False)[:20000]})
+    content.append({"type": "text", "text": text(task, payload)})
     return [{"role": "user", "content": content}]
 
 
