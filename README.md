@@ -73,7 +73,7 @@ docker compose up --build        # 화면 http://localhost:3000 · 서버 http:/
 
 ### Docker 없이 실행
 
-Python 3.11이 필요합니다(VTK · asyncpg 휠 때문).
+Python 3.11이 필요합니다(VTK 휠 때문).
 
 ```powershell
 # 서버

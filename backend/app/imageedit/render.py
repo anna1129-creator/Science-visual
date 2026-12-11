@@ -17,11 +17,12 @@ import numpy as np  # noqa: E402
 from matplotlib import rc_context  # noqa: E402
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.patches import Ellipse, FancyArrowPatch, Rectangle  # noqa: E402
+from matplotlib.patches import Ellipse, FancyArrowPatch, PathPatch, Rectangle  # noqa: E402
+from matplotlib.path import Path as MplPath  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from app.figures.compose import _fonts  # noqa: E402
-from app.imageedit import pixels  # noqa: E402
+from app.imageedit import pathdata, pixels  # noqa: E402
 from app.imageedit.schemas import PARTIAL_OPS  # noqa: E402
 
 MAX_IMAGE_PIXELS = 100_000_000
@@ -95,6 +96,28 @@ def inset_source(layer: dict, width: int, height: int) -> tuple[int, int, int, i
     return box
 
 
+def mpl_path(d: str) -> MplPath:
+    """d → matplotlib Path(M · L · C · Z)."""
+    verts: list[tuple[float, float]] = []
+    codes: list[int] = []
+    start = (0.0, 0.0)
+    for cmd, nums in pathdata.parse(d):
+        if cmd == "M":
+            start = (nums[0], nums[1])
+            verts.append(start)
+            codes.append(MplPath.MOVETO)
+        elif cmd == "L":
+            verts.append((nums[0], nums[1]))
+            codes.append(MplPath.LINETO)
+        elif cmd == "C":
+            verts += [(nums[0], nums[1]), (nums[2], nums[3]), (nums[4], nums[5])]
+            codes += [MplPath.CURVE4] * 3
+        else:
+            verts.append(start)
+            codes.append(MplPath.CLOSEPOLY)
+    return MplPath(verts, codes)
+
+
 def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = None) -> None:
     """레이어를 목록 순서대로(zorder = 순서, 뒤에 있는 것이 위). 화면 LayerShape.tsx 와 같은 기준."""
     dpi = spec.get("dpi", 300)
@@ -112,7 +135,8 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
                 box = {"boxstyle": "square,pad=0.15", "facecolor": layer["background"], "edgecolor": "none", "alpha": alpha}
             ax.text(layer["x"], layer["y"], layer["text"], fontsize=_pt(layer["size"], dpi), color=layer["color"], alpha=alpha,
                     fontweight="bold" if layer.get("bold") else "normal", fontstyle="italic" if layer.get("italic") else "normal",
-                    va="top", ha="left", fontfamily=family, linespacing=1.15, bbox=box, zorder=z)
+                    va="top", ha="left", fontfamily=family, linespacing=1.15, bbox=box, zorder=z,
+                    rotation=-layer.get("rotation", 0), rotation_mode="anchor")
         elif kind == "line":
             ax.plot([layer["x1"], layer["x2"]], [layer["y1"], layer["y2"]], color=layer["color"], alpha=alpha,
                     linewidth=_pt(layer["width"], dpi), solid_capstyle="butt", linestyle=(0, (4, 3)) if layer.get("dash") else "-", zorder=z)
@@ -136,6 +160,12 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
                 ax.add_patch(Rectangle((layer["x"], layer["y"]), w, h, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
                 if layer.get("show_source", True):
                     ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
+        elif kind == "path":
+            path = mpl_path(layer["d"])
+            width = layer.get("width", 0)
+            ax.add_patch(PathPatch(path, facecolor=layer.get("fill") or "none", edgecolor=layer["color"] if width > 0 else "none",
+                                   linewidth=_pt(width, dpi), linestyle=(0, (4, 3)) if layer.get("dash") else "-", alpha=alpha,
+                                   joinstyle="round", capstyle="butt", zorder=z))
         elif kind in ("rect", "ellipse"):
             common = {"edgecolor": layer["color"] if layer.get("width", 0) > 0 else "none", "linewidth": _pt(layer.get("width", 0), dpi),
                       "facecolor": layer.get("fill") or "none", "alpha": alpha, "zorder": z}

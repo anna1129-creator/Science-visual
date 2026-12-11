@@ -21,6 +21,7 @@ from app.datasets.router import router as datasets_router
 from app.db import Database
 from app.figures.router import router as figures_router
 from app.imageedit.router import router as imageedit_router
+from app.vectorimport.router import router as vectorimport_router
 from app.final.router import router as final_router
 from app.genmedia.router import router as genmedia_router
 from app.gpu import models as _gpu_models  # noqa: F401  (표 만들기)
@@ -117,7 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         system_router, projects_router, datasets_router, series_router, analysis_router, assistant_router, presets_router, jobs_router,
         render_router, figures_router, simulations_router, chiral_router, publication_router, papers_router, rag_router, storyboard_router, final_router, costs_router, genmedia_router, gpu_router, ai_router,
-        cinematic_router, charts_router, simsolvers_router, image3d_router, imageedit_router,
+        cinematic_router, charts_router, simsolvers_router, image3d_router, imageedit_router, vectorimport_router,
     ):
         app.include_router(router)
     return app

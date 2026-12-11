@@ -32,6 +32,7 @@ export function LayersPanel({ layers, selectedIds, onPick, onLayer, onReorder }:
                 onClick={() => onLayer({ ...l, visible: !l.visible })}>👁</button>
               <button type="button" aria-label={t("ie.lockLayer")} title={t("ie.lockLayer")} className={`w-4 text-[11px] ${l.locked ? "" : "opacity-0 group-hover:opacity-40"}`}
                 onClick={() => onLayer({ ...l, locked: !l.locked })}>🔒</button>
+              {l.group ? <span title={t("lk.grouped")} className="text-[10px] text-accent">▣</span> : null}
               {renaming === l.id ? (
                 <input autoFocus aria-label={t("common.name")} className="min-w-0 flex-1 rounded border border-line bg-bg px-1 text-[12px]" defaultValue={l.name} maxLength={60}
                   onBlur={(e) => { if (e.target.value !== l.name) onLayer({ ...l, name: e.target.value }); setRenaming(null); }}

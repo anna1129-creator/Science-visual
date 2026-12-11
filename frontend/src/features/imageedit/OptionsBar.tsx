@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Align } from "./geometry";
+import { SHAPES, type ShapePreset } from "./pathData";
 import type { Tool } from "./Stage";
 import { styleValue, TOOL_KIND, visibleKeys, type Style, type StyleKey } from "./style";
 import type { FontKey, Layer } from "./types";
@@ -87,7 +88,7 @@ function Symbols({ onAppend }: { onAppend: (c: string) => void }) {
  * 위쪽 옵션 막대(포토샵처럼): 고른 레이어가 있으면 그 값, 없으면 지금 도구로 새로 그릴 모양.
  * 값을 바꾸면 기본 모양과 고른 레이어가 같이 바뀐다.
  */
-export function OptionsBar({ tool, selected, style, unit, onStyle, onLayer, onSettle, onAlign, onDuplicate, onDelete }: {
+export function OptionsBar({ tool, selected, style, unit, nodeEditing, onStyle, onLayer, onSettle, onAlign, onDuplicate, onDelete, onTurn, onNodeEdit, onToPath, onDesigns }: {
   tool: Tool;
   selected: Layer[];
   style: Style;
@@ -99,6 +100,14 @@ export function OptionsBar({ tool, selected, style, unit, onStyle, onLayer, onSe
   onAlign: (how: Align) => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** 점 고치기 중인지. */
+  nodeEditing: boolean;
+  onTurn: (how: "flipH" | "flipV" | "rot90") => void;
+  onNodeEdit: () => void;
+  /** 네모 · 동그라미 · 선 → 패스(점을 고칠 수 있게). */
+  onToPath: () => void;
+  /** 오른쪽 '디자인 고르기' 탭 열기. */
+  onDesigns: () => void;
 }) {
   const { t } = useI18n();
   const toolKind = TOOL_KIND[tool];
@@ -146,14 +155,36 @@ export function OptionsBar({ tool, selected, style, unit, onStyle, onLayer, onSe
           <span className="num shrink-0 text-muted">{t("ie.insetZoom", { zoom: (single.w / single.sw).toFixed(1) })}</span>
         </>
       ) : null}
+      {tool === "shape" && !selected.length ? (
+        <select aria-label={t("ie.tool.shape")} value={style.shape} onChange={(e) => set("shape", e.target.value as ShapePreset)}
+          className="h-6 shrink-0 rounded border border-line bg-bg px-1 text-[12px]">
+          {SHAPES.map((k) => <option key={k} value={k}>{t(`ie.shape.${k}` as MessageKey)}</option>)}
+        </select>
+      ) : null}
+      {single?.kind === "text" ? (
+        <Num label={t("ie.rotation")} value={single.rotation ?? 0} min={-360} max={360} suffix="°" onLive={(x) => onLayer({ ...single, rotation: x }, false)} onDone={onSettle} />
+      ) : null}
+      {single && (single.kind === "path" || single.kind === "rect" || single.kind === "ellipse" || single.kind === "line") ? (
+        <button type="button" title={t("ie.editNodesHelp")} aria-pressed={nodeEditing} onClick={onNodeEdit}
+          className={`h-6 shrink-0 rounded border px-1.5 ${nodeEditing ? "border-accent bg-accent/20 text-ink" : "border-line text-muted hover:text-ink"}`}>{t("ie.editNodes")}</button>
+      ) : null}
+      {selected.some((l) => l.kind === "rect" || l.kind === "ellipse" || l.kind === "line") ? (
+        <button type="button" title={t("ie.toPathHelp")} onClick={onToPath} className="h-6 shrink-0 rounded border border-line px-1.5 text-muted hover:text-ink">{t("ie.toPath")}</button>
+      ) : null}
       {keys.includes("opacity") ? <Num label={t("ie.opacity")} value={Math.round(v("opacity") * 100)} min={0} max={100} suffix="%" onLive={(x) => set("opacity", x / 100, false)} onDone={onSettle} /> : null}
       {selected.length ? (
         <span className="ml-auto flex shrink-0 items-center gap-1">
+          <button type="button" title={t("ds.help")} onClick={onDesigns} className="h-6 rounded border border-accent/60 px-1.5 text-ink hover:bg-accent/15">{t("ds.open")}</button>
+          <Sep />
           {ALIGNS.map((a) => (
             <button key={a.how} type="button" title={`${t(`ie.align.${a.how}` as MessageKey)} — ${selected.length > 1 ? t("ie.alignToSelection") : t("ie.alignToImage")}`}
               aria-label={t(`ie.align.${a.how}` as MessageKey)} onClick={() => onAlign(a.how)}
               className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">{a.icon}</button>
           ))}
+          <Sep />
+          <button type="button" title={t("ie.flipH")} aria-label={t("ie.flipH")} onClick={() => onTurn("flipH")} className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">⇋</button>
+          <button type="button" title={t("ie.flipV")} aria-label={t("ie.flipV")} onClick={() => onTurn("flipV")} className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">⇵</button>
+          <button type="button" title={t("ie.rotate90")} aria-label={t("ie.rotate90")} onClick={() => onTurn("rot90")} className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">↻</button>
           <Sep />
           <button type="button" title="Ctrl+D" onClick={onDuplicate} className="h-6 rounded border border-line px-1.5 text-muted hover:text-ink">{t("ie.duplicate")}</button>
           <button type="button" title="Delete" onClick={onDelete} className="h-6 rounded border border-err/50 px-1.5 text-err hover:bg-err/10">{t("common.delete")}</button>

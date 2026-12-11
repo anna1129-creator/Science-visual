@@ -12,6 +12,7 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.imageedit import pathdata
 from app.types import Strict
 
 ID = r"^[A-Za-z0-9_-]{1,64}$"
@@ -131,6 +132,7 @@ class LayerBase(Strict):
     visible: bool = True
     locked: bool = False  # 캔버스에서 고르거나 옮기지 못하게
     opacity: Opacity = 1
+    group: Annotated[str, Field(pattern=ID)] | None = None  # 같은 묶음은 같이 골라지고 같이 움직인다
 
 
 class TextLayer(LayerBase):
@@ -146,6 +148,7 @@ class TextLayer(LayerBase):
     italic: bool = False
     font: Literal["sans", "arial", "serif"] = "sans"
     background: Color | None = None  # 글자 뒤 상자 색
+    rotation: Annotated[float, Field(ge=-360, le=360)] = 0  # (x, y) 를 중심으로 시계 방향 각도
 
 
 class LineLayer(LayerBase):
@@ -174,6 +177,26 @@ class BoxLayer(LayerBase):
     color: Color = "#000000"
     width: Annotated[float, Field(ge=0, le=500)] = 4
     fill: Color | None = None
+
+
+MAX_PATH_TOTAL = 4_000_000  # 모든 패스 d 글자 수 합
+PATH_D = r"^[MLCZ0-9eE.+\- ]*$"
+
+
+class PathLayer(LayerBase):
+    """자유 모양(패스). d 는 절대 좌표 M · L · C · Z 만(논문 그림에서 꺼낸 선 · 도형, 펜 · 도형 도구로 그린 것)."""
+
+    kind: Literal["path"]
+    d: Annotated[str, Field(min_length=1, max_length=100_000, pattern=PATH_D)]
+    color: Color = "#000000"
+    width: Annotated[float, Field(ge=0, le=500)] = 4
+    fill: Color | None = None
+    dash: bool = False
+
+    @model_validator(mode="after")
+    def _d(self):
+        pathdata.parse(self.d)
+        return self
 
 
 class ScaleBarLayer(LayerBase):
@@ -205,7 +228,22 @@ class InsetLayer(LayerBase):
     show_source: bool = True
 
 
-Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, ScaleBarLayer, InsetLayer], Field(discriminator="kind")]
+Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, PathLayer, ScaleBarLayer, InsetLayer], Field(discriminator="kind")]
+
+
+class Link(Strict):
+    """요소 사이 연결: from 의 한 점(선 시작 · 끝, 또는 가운데)이 to 의 상자 안 (fx, fy) 비율 자리에 붙는다.
+    follow 는 대상이 움직이면 따라가고, stay 는 남아서 어긋나면 화면에서 끊어짐 경고. 내보내기에는 영향 없음."""
+
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+
+    id: Annotated[str, Field(pattern=ID)]
+    from_: Annotated[str, Field(pattern=ID, alias="from")]
+    to: Annotated[str, Field(pattern=ID)]
+    end: Literal["start", "end", "all"] = "all"
+    fx: Annotated[float, Field(ge=-1000, le=1000)] = 0.5
+    fy: Annotated[float, Field(ge=-1000, le=1000)] = 0.5
+    mode: Literal["follow", "stay"] = "follow"
 
 
 class Calibration(Strict):
@@ -219,9 +257,16 @@ class ImageEditSpec(Strict):
     content: Literal["research_image", "chart", "illustration"] = "research_image"
     ops: list[Op] = Field(default_factory=list, max_length=300)
     adjust: Adjust = Adjust()
-    layers: list[Layer] = Field(default_factory=list, max_length=300)
+    layers: list[Layer] = Field(default_factory=list, max_length=3000)
+    links: list[Link] = Field(default_factory=list, max_length=6000)
     calibration: Calibration | None = None
     dpi: int = Field(300, ge=72, le=1200)
+
+    @model_validator(mode="after")
+    def _size(self):
+        if sum(len(layer.d) for layer in self.layers if isinstance(layer, PathLayer)) > MAX_PATH_TOTAL:
+            raise ValueError("paths too large")
+        return self
 
 
 class ImageDocIn(BaseModel):

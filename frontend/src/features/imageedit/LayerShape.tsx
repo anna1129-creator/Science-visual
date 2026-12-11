@@ -17,6 +17,7 @@ function TextShape({ layer, onMeasure }: { layer: TextLayer; onMeasure?: (id: st
   const ref = useRef<SVGTextElement>(null);
   const [box, setBox] = useState<Box | null>(null);
   const key = `${layer.text}|${layer.size}|${layer.font}|${layer.bold}|${layer.italic}|${layer.x}|${layer.y}`;
+  const turn = layer.rotation ? `rotate(${layer.rotation} ${layer.x} ${layer.y})` : undefined;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -28,7 +29,7 @@ function TextShape({ layer, onMeasure }: { layer: TextLayer; onMeasure?: (id: st
   const pad = layer.size * 0.15;
   const lines = layer.text.split("\n");
   return (
-    <g opacity={layer.opacity}>
+    <g opacity={layer.opacity} transform={turn}>
       {layer.background && box ? <rect x={box.x - pad} y={box.y - pad} width={box.w + pad * 2} height={box.h + pad * 2} fill={layer.background} /> : null}
       <text ref={ref} x={layer.x} y={layer.y} fill={layer.color} fontSize={layer.size} fontFamily={FONTS[layer.font ?? "sans"]}
         fontWeight={layer.bold ? 700 : 400} fontStyle={layer.italic ? "italic" : "normal"} dominantBaseline="text-before-edge" style={{ whiteSpace: "pre" }}>
@@ -73,6 +74,10 @@ export function LayerShape({ layer, calibration, image, onMeasure }: Props) {
         {size > 0 && layer.both ? head(layer.x1, layer.y1, -ux, -uy, size, layer.color) : null}
       </g>
     );
+  }
+  if (layer.kind === "path") {
+    return <path d={layer.d} fill={layer.fill ?? "none"} stroke={layer.width > 0 ? layer.color : "none"} strokeWidth={layer.width}
+      strokeDasharray={layer.dash ? `${layer.width * 4} ${layer.width * 3}` : undefined} strokeLinejoin="round" opacity={o} />;
   }
   if (layer.kind === "rect" || layer.kind === "ellipse") {
     const common = { fill: layer.fill ?? "none", stroke: layer.width > 0 ? layer.color : "none", strokeWidth: layer.width, opacity: o };

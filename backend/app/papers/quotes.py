@@ -6,12 +6,11 @@ AI 가 만든 인용은 믿지 않는다: 띄어쓰기 · 줄바꿈 · 하이픈
 
 from __future__ import annotations
 
-import io
 import re
 import unicodedata
 
 from app.lazy import lazy
-pypdf = lazy("pypdf")
+pdfium = lazy("pypdfium2")
 
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—−­"), "-")
@@ -27,8 +26,18 @@ def normalize(text: str) -> str:
 
 def page_texts(pdf: bytes) -> list[str]:
     """쪽마다 글자(1쪽이 [0])."""
-    reader = pypdf.PdfReader(io.BytesIO(pdf))
-    return [page.extract_text() or "" for page in reader.pages]
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        out = []
+        for i in range(len(doc)):
+            textpage = doc[i].get_textpage()
+            try:
+                out.append(textpage.get_text_range() or "")
+            finally:
+                textpage.close()
+        return out
+    finally:
+        doc.close()
 
 
 def find_quote(quote: str, pages: list[str], hint: int | None) -> int | None:

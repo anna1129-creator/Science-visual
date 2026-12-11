@@ -12,6 +12,8 @@ const PATHS: Record<Tool, React.ReactNode> = {
   line: <path d="M5 19L19 5" />,
   rect: <rect x="4" y="6" width="16" height="12" rx="1" />,
   ellipse: <ellipse cx="12" cy="12" rx="8" ry="6" />,
+  shape: <><path d="M12 3l3 6 6 .8-4.5 4.2 1.2 6.5L12 17.3 6.3 20.5 7.5 14 3 9.8 9 9z" /></>,
+  pen: <><path d="M12 3l5 9-5 9-5-9z" /><circle cx="12" cy="12" r="1.5" /><path d="M12 3v7.5" /></>,
   scale_bar: <><path d="M4 15h16" strokeWidth="3" /><path d="M8 10h8" /></>,
   crop: <path d="M7 3v14h14M3 7h14v14" />,
   measure: <><path d="M4 17L17 4l3 3L7 20z" /><path d="M8 13l2 2M11 10l2 2M14 7l2 2" /></>,

@@ -1,4 +1,5 @@
 /** 레이어 위치 계산: 자르기 · 회전 · 뒤집기 · 여백 때 레이어를 같이 옮기기, 고르기, 정렬, 축척 막대 길이. */
+import { hitPath, mapPath, pathBox } from "./pathData";
 import type { Calibration, EditOp, InsetLayer, Layer } from "./types";
 
 type Pt = { x: number; y: number };
@@ -38,6 +39,7 @@ export function moveLayer(layer: Layer, op: EditOp, W: number, H: number): Layer
     return { ...layer, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
   }
   if (layer.kind === "rect" || layer.kind === "ellipse") return { ...layer, ...moveBox(layer, op, W, H) };
+  if (layer.kind === "path") return { ...layer, d: mapPath(layer.d, m) };
   if (layer.kind === "inset") {
     const src = moveBox({ x: layer.sx, y: layer.sy, w: layer.sw, h: layer.sh }, op, W, H);
     const dst = moveBox(insetBox(layer), op, W, H);
@@ -50,10 +52,15 @@ export function moveLayer(layer: Layer, op: EditOp, W: number, H: number): Layer
 /** 대략의 상자(고르기 · 선택 표시 · 정렬용). 글자 폭은 글자 수 × 0.6 × 크기로 어림(화면은 실제 글자 크기를 재서 덮어씀). */
 export function layerBox(layer: Layer, cal: Calibration | null, measured?: Record<string, Box>): Box {
   if (layer.kind === "text") {
-    if (measured?.[layer.id]) return measured[layer.id];
     const lines = layer.text.split("\n");
     const longest = Math.max(...lines.map((l) => l.length), 1);
-    return { x: layer.x, y: layer.y, w: longest * layer.size * 0.6, h: lines.length * layer.size * 1.15 };
+    const b = measured?.[layer.id] ?? { x: layer.x, y: layer.y, w: longest * layer.size * 0.6, h: lines.length * layer.size * 1.15 };
+    return layer.rotation ? rotatedBox(b, layer.x, layer.y, layer.rotation) : b;
+  }
+  if (layer.kind === "path") {
+    const b = pathBox(layer.d);
+    const pad = layer.width / 2;
+    return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
   }
   if (layer.kind === "line" || layer.kind === "arrow") {
     const pad = Math.max(layer.width, layer.head / 2, 6);
@@ -66,6 +73,16 @@ export function layerBox(layer: Layer, cal: Calibration | null, measured?: Recor
   }
   if (layer.kind === "inset") return insetBox(layer);
   return { x: layer.x, y: layer.y, w: layer.w, h: layer.h };
+}
+
+/** 상자를 (cx, cy) 중심으로 deg 만큼 돌렸을 때 감싸는 상자. */
+export function rotatedBox(b: Box, cx: number, cy: number, deg: number): Box {
+  const a = (deg * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const pts = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(([x, y]) => ({
+    x: cx + (x - cx) * cos - (y - cy) * sin, y: cy + (x - cx) * sin + (y - cy) * cos,
+  }));
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
 function nearLine(p: Pt, a: Pt, b: Pt, tolerance: number): boolean {
@@ -84,6 +101,13 @@ export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolera
       if (nearLine(p, { x: layer.x1, y: layer.y1 }, { x: layer.x2, y: layer.y2 }, tolerance + layer.width / 2)) return layer;
       continue;
     }
+    if (layer.kind === "path") {
+      // 상자로 먼저 거르고(빠름), 그 안에서 실제 선 · 칠한 면을 본다
+      const b = layerBox(layer, cal, measured);
+      if (p.x < b.x - tolerance || p.x > b.x + b.w + tolerance || p.y < b.y - tolerance || p.y > b.y + b.h + tolerance) continue;
+      if (hitPath(layer.d, layer.fill !== null, p, tolerance + layer.width / 2)) return layer;
+      continue;
+    }
     const b = layerBox(layer, cal, measured);
     if (p.x >= b.x - tolerance && p.x <= b.x + b.w + tolerance && p.y >= b.y - tolerance && p.y <= b.y + b.h + tolerance) return layer;
   }
@@ -92,6 +116,7 @@ export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolera
 
 export function shiftLayer(layer: Layer, dx: number, dy: number): Layer {
   if (layer.kind === "line" || layer.kind === "arrow") return { ...layer, x1: layer.x1 + dx, y1: layer.y1 + dy, x2: layer.x2 + dx, y2: layer.y2 + dy };
+  if (layer.kind === "path") return { ...layer, d: mapPath(layer.d, (x, y) => ({ x: x + dx, y: y + dy })) };
   return { ...layer, x: layer.x + dx, y: layer.y + dy };
 }
 

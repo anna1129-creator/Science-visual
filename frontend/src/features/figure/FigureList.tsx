@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Notice, Select, TextInput } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
-import { figures as figureApi, imageDocs, projects as projectApi } from "@/lib/api/endpoints";
+import { figures as figureApi, imageDocs, projects as projectApi, vectorSources, type VectorSource } from "@/lib/api/endpoints";
 import type { ImageDoc } from "@/features/imageedit/types";
 import type { FigureInfo, ProjectSummary } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
-import { rasterizeSvg } from "./rasterizeSvg";
+import { VectorImport } from "./VectorImport";
 
 /** 논문 그림 목록 · 새 그림. */
 export function FigureList() {
@@ -24,6 +24,8 @@ export function FigureList() {
   const [opening, setOpening] = useState(false);
   const [canvasSize, setCanvasSize] = useState("1600x1000");
   const fileInput = useRef<HTMLInputElement>(null);
+  const paperInput = useRef<HTMLInputElement>(null);
+  const [vector, setVector] = useState<{ source: VectorSource; name: string } | null>(null);
 
   useEffect(() => {
     void figureApi.all().then(setList, setError);
@@ -49,11 +51,31 @@ export function FigureList() {
     if (!file || !projectId) return;
     setOpening(true);
     try {
-      // SVG 는 브라우저가 고해상도 PNG 로 그려서 올린다(레이어는 내보낼 때 다시 벡터)
-      const image = /\.svg$/i.test(file.name) || file.type === "image/svg+xml" ? await rasterizeSvg(file) : file;
-      const asset = await figureApi.upload(projectId, image);
+      // PDF · SVG 는 그림 한 장이 아니라 선 · 도형 · 글자를 고칠 수 있는 모양으로 가져온다
+      if (/\.(pdf|svg)$/i.test(file.name) || file.type === "application/pdf" || file.type === "image/svg+xml") return await openPaper(file);
+      const asset = await figureApi.upload(projectId, file);
       const doc = await imageDocs.create(projectId, file.name.replace(/\.[^.]+$/, "") || "Image", asset.id);
       router.push(`/figure/image/${doc.id}`);
+    } catch (e) {
+      setError(e);
+      setOpening(false);
+    }
+  };
+
+  /** 논문 그림(PDF · SVG): 올리고 → PDF 는 쪽 · 영역 고르기 창, SVG 는 바로 모양으로. */
+  const openPaper = async (file: File | undefined) => {
+    if (!file || !projectId) return;
+    setOpening(true);
+    setError(null);
+    try {
+      const source = await vectorSources.upload(projectId, file);
+      const docName = file.name.replace(/\.[^.]+$/, "") || "Figure";
+      if (source.kind === "svg") {
+        const out = await vectorSources.importShapes(projectId, source.sha256, docName, 0, null);
+        return router.push(`/figure/image/${out.doc.id}`);
+      }
+      setVector({ source, name: docName });
+      setOpening(false);
     } catch (e) {
       setError(e);
       setOpening(false);
@@ -107,6 +129,12 @@ export function FigureList() {
             e.target.value = "";
             void openImage(file);
           }} />
+          <Button disabled={!projectId || opening} title={t("vi.openHelp")} onClick={() => paperInput.current?.click()}>{t("vi.open")}</Button>
+          <input ref={paperInput} type="file" accept=".pdf,.svg,application/pdf,image/svg+xml" className="hidden" onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            void openPaper(file);
+          }} />
           <Field label={t("ie.blankSize")}>
             <Select value={canvasSize} onChange={(e) => setCanvasSize(e.target.value)}>
               {["1600x1000", "1200x1200", "1000x1600", "2400x1000"].map((v) => <option key={v} value={v}>{v.replace("x", " × ")}</option>)}
@@ -114,6 +142,11 @@ export function FigureList() {
           </Field>
           <Button disabled={!projectId || opening} onClick={() => void openBlank()}>{t("ie.blank")}</Button>
         </div>
+        <p className="text-[11px] text-muted">{t("vi.openHelp")}</p>
+        {vector && projectId ? (
+          <VectorImport projectId={projectId} source={vector.source} name={vector.name} onCancel={() => setVector(null)}
+            onDone={(id) => router.push(`/figure/image/${id}`)} />
+        ) : null}
         {images.length === 0 ? <p className="text-[12px] text-muted">{t("ie.empty")}</p> : (
           <ul className="divide-y divide-line rounded border border-line">
             {images.map((d) => (

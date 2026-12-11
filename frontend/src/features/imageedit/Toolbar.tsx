@@ -6,12 +6,12 @@ import type { Tool } from "./Stage";
 import { ToolIcon } from "./ToolIcon";
 
 export const GROUPS: { key: "draw" | "image" | "partial"; tools: Tool[] }[] = [
-  { key: "draw", tools: ["select", "hand", "text", "label", "arrow", "line", "rect", "ellipse", "scale_bar", "inset"] },
+  { key: "draw", tools: ["select", "hand", "text", "label", "arrow", "line", "rect", "ellipse", "shape", "pen", "scale_bar", "inset"] },
   { key: "image", tools: ["crop", "measure", "eyedropper"] },
   { key: "partial", tools: ["region_adjust", "erase", "clone"] },
 ];
 export const PARTIAL_TOOLS = GROUPS[2].tools;
-export const KEYS: Partial<Record<string, Tool>> = { v: "select", h: "hand", t: "text", a: "arrow", l: "line", r: "rect", e: "ellipse", c: "crop", i: "eyedropper", z: "inset" };
+export const KEYS: Partial<Record<string, Tool>> = { v: "select", h: "hand", t: "text", a: "arrow", l: "line", r: "rect", e: "ellipse", c: "crop", i: "eyedropper", z: "inset", u: "shape", p: "pen" };
 export const SHORTCUT = Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [v, k.toUpperCase()])) as Partial<Record<Tool, string>>;
 
 /** 왼쪽 도구 막대(포토샵처럼 아이콘만, 이름 · 단축키 · 설명은 마우스를 올리면). */

@@ -360,6 +360,18 @@ export const figures = {
   upload: (projectId: number, file: File) => upload<FigureAsset>(`/projects/${projectId}/figure-assets`, file),
 };
 
+export type VectorSource = { sha256: string; kind: "pdf" | "svg"; filename: string; pages: { width: number; height: number }[] };
+export type VectorRegion = { x: number; y: number; w: number; h: number };
+export type VectorImport = { doc: ImageDoc; shapes: number; texts: number; images: number; skipped: number; truncated: number };
+
+/** 논문 그림(PDF · SVG) 가져오기: 선 · 도형 · 글자를 고칠 수 있는 레이어로. */
+export const vectorSources = {
+  upload: (projectId: number, file: File) => upload<VectorSource>(`/projects/${projectId}/vector-sources`, file),
+  pageUrl: (projectId: number, sha256: string, index: number) => url(`/projects/${projectId}/vector-sources/${sha256}/pages/${index}.png`),
+  importShapes: (projectId: number, sha256: string, name: string, page: number, region: VectorRegion | null) =>
+    sendJson<VectorImport>(`/projects/${projectId}/vector-sources/${sha256}/import`, "POST", { name, page, region }),
+};
+
 /** 그림 파일 편집(원본 + 편집 목록). 원본은 figures.upload 로 올린 이미지. */
 export const imageDocs = {
   all: () => request<ImageDoc[]>("/image-docs"),

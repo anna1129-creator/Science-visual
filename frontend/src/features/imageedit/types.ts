@@ -33,10 +33,14 @@ interface LayerBase {
   visible: boolean;
   locked: boolean;
   opacity: number;
+  /** 묶음 이름: 같은 묶음은 같이 골라지고 같이 움직인다. */
+  group?: string | null;
 }
 export type FontKey = "sans" | "arial" | "serif";
 export type TextLayer = LayerBase & {
   kind: "text"; x: number; y: number; text: string; size: number; color: string; bold: boolean; italic: boolean; font: FontKey; background: string | null;
+  /** (x, y) 를 중심으로 시계 방향 각도. 예전 문서에는 없다. */
+  rotation?: number;
 };
 type LineProps = LayerBase & { x1: number; y1: number; x2: number; y2: number; color: string; width: number; head: number; dash: boolean; both: boolean };
 type BoxProps = LayerBase & { x: number; y: number; w: number; h: number; color: string; width: number; fill: string | null };
@@ -44,6 +48,8 @@ export type LineLayer = LineProps & { kind: "line" };
 export type ArrowLayer = LineProps & { kind: "arrow" };
 export type RectLayer = BoxProps & { kind: "rect" };
 export type EllipseLayer = BoxProps & { kind: "ellipse" };
+/** 자유 모양: d 는 절대 좌표 M · L · C · Z(논문 그림에서 꺼낸 선 · 도형, 펜 · 도형 도구). */
+export type PathLayer = LayerBase & { kind: "path"; d: string; color: string; width: number; fill: string | null; dash: boolean };
 export type ScaleBarLayer = LayerBase & {
   kind: "scale_bar"; x: number; y: number; length: number; thickness: number; color: string; label_size: number; show_label: boolean;
 };
@@ -51,7 +57,11 @@ export type ScaleBarLayer = LayerBase & {
 export type InsetLayer = LayerBase & {
   kind: "inset"; sx: number; sy: number; sw: number; sh: number; x: number; y: number; w: number; color: string; width: number; show_source: boolean;
 };
-export type Layer = TextLayer | LineLayer | ArrowLayer | RectLayer | EllipseLayer | ScaleBarLayer | InsetLayer;
+export type Layer = TextLayer | LineLayer | ArrowLayer | RectLayer | EllipseLayer | PathLayer | ScaleBarLayer | InsetLayer;
+
+/** 요소 사이 연결(links.ts 설명 참고). */
+export type LinkEnd = "start" | "end" | "all";
+export type Link = { id: string; from: string; to: string; end: LinkEnd; fx: number; fy: number; mode: "follow" | "stay" };
 
 export interface Calibration {
   pixel_size: number;
@@ -69,6 +79,7 @@ export interface ImageEditSpec {
   ops: EditOp[];
   adjust: Adjust;
   layers: Layer[];
+  links: Link[];
   calibration: Calibration | null;
   dpi: number;
 }
@@ -86,5 +97,5 @@ export interface ImageDoc {
 export const NEUTRAL: Adjust = { black: 0, white: 255, brightness: 0, contrast: 0, gamma: 1, saturation: 0, grayscale: false, invert: false, tint: "none" };
 
 export function emptySpec(): ImageEditSpec {
-  return { content: "research_image", ops: [], adjust: { ...NEUTRAL }, layers: [], calibration: null, dpi: 300 };
+  return { content: "research_image", ops: [], adjust: { ...NEUTRAL }, layers: [], links: [], calibration: null, dpi: 300 };
 }
