@@ -9,6 +9,7 @@ import { TimelinePanel } from "./animation/TimelinePanel";
 import { useShownScene } from "./animation/useShownScene";
 import { AssistantPanel } from "./assistant/AssistantPanel";
 import { ChatEditPanel } from "@/features/studios/chat/ChatEditPanel";
+import { SceneWords } from "./assistant/SceneWords";
 import { DataPanel } from "./data/DataPanel";
 import { GraphEditor } from "./graph/GraphEditor";
 import { HistoryPanel } from "./history/HistoryPanel";
@@ -269,6 +270,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
             </div>
           ) : null}
         </div>
+        <SceneWords projectId={projectId} />
         </div>
       </div>
 

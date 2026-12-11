@@ -8,7 +8,7 @@ import type { CostJob } from "@/lib/api/types";
 import { CostApprovalDialog } from "./CostApprovalDialog";
 import { projectGate, type PolicyGate } from "./policyGate";
 
-export type AiTask = "summary" | "narration" | "accuracy_check" | "figure_analysis" | "quality_review" | "data_columns" | "sim_conditions";
+export type AiTask = "summary" | "narration" | "accuracy_check" | "figure_analysis" | "quality_review" | "data_columns" | "sim_conditions" | "edit_by_words";
 
 /** AI 작업 버튼: 요금 확인(비용 작업) → 승인 창 하나(지금까지 쓴 돈 · 처음이면 제출처 규정 확인 포함) → 실행 → 결과. 승인 없이는 서버가 실행하지 않는다. */
 export function AiTaskButton({ projectId, task, label, payload, file, image, disabled, onResult, gateFor }: {

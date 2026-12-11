@@ -135,3 +135,51 @@ export function nextPanelLetter(layers: Layer[]): string {
   for (const c of "abcdefghijklmnopqrstuvwxyz") if (!used.has(c)) return c;
   return "a";
 }
+
+/** 고른 것들을 감싸는 상자. */
+export function unionBox(boxes: Box[]): Box | null {
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+}
+
+/**
+ * 맞춤선(스마트 가이드): 옮기는 상자의 왼쪽 · 가운데 · 오른쪽(위 · 가운데 · 아래)이 기준선(그림 끝 · 가운데, 다른 레이어의 끝 · 가운데)에
+ * tol 안으로 가까우면 붙인다. 붙은 선 자리를 돌려줘 화면에 그린다.
+ */
+export function snapDelta(box: Box, dx: number, dy: number, xs: number[], ys: number[], tol: number) {
+  const pick = (start: number, size: number, d: number, lines: number[]) => {
+    let best: { shift: number; at: number } | null = null;
+    for (const edge of [start, start + size / 2, start + size]) {
+      for (const line of lines) {
+        const shift = line - (edge + d);
+        if (Math.abs(shift) <= tol && (!best || Math.abs(shift) < Math.abs(best.shift))) best = { shift, at: line };
+      }
+    }
+    return best;
+  };
+  const sx = pick(box.x, box.w, dx, xs);
+  const sy = pick(box.y, box.h, dy, ys);
+  return { dx: dx + (sx?.shift ?? 0), dy: dy + (sy?.shift ?? 0), vx: sx?.at ?? null, hy: sy?.at ?? null };
+}
+
+/** 기준선 후보: 그림 끝 · 가운데 + 다른 레이어 상자의 끝 · 가운데. */
+export function snapLines(others: Box[], W: number, H: number) {
+  return {
+    xs: [0, W / 2, W, ...others.flatMap((b) => [b.x, b.x + b.w / 2, b.x + b.w])],
+    ys: [0, H / 2, H, ...others.flatMap((b) => [b.y, b.y + b.h / 2, b.y + b.h])],
+  };
+}
+
+/** Shift 고정: 선은 45° 단위, 상자는 정사각형, 옮기기는 가로나 세로 한쪽으로만. */
+export function constrain(start: Pt, end: Pt, how: "angle" | "square" | "axis"): Pt {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  if (how === "axis") return Math.abs(dx) >= Math.abs(dy) ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+  if (how === "square") {
+    const s = Math.max(Math.abs(dx), Math.abs(dy));
+    return { x: start.x + Math.sign(dx || 1) * s, y: start.y + Math.sign(dy || 1) * s };
+  }
+  const len = Math.hypot(dx, dy);
+  const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  return { x: start.x + Math.round(Math.cos(angle) * len * 1e6) / 1e6, y: start.y + Math.round(Math.sin(angle) * len * 1e6) / 1e6 };
+}
