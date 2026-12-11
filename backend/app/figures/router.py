@@ -14,6 +14,7 @@ from app.datasets.router import clean_filename
 from app.db import utcnow
 from app.deps import get_session, get_settings, get_storage
 from app.errors import api_error
+from app.figures import pdf_page
 from app.figures.models import Figure, FigureAsset
 from app.figures.schemas import AssetOut, FigureIn, FigureOut, FigureSpec, PreviewOut
 from app.projects.models import Project
@@ -113,13 +114,25 @@ async def upload_asset(
     storage: LocalStorage = Depends(get_storage),
     settings: Settings = Depends(get_settings),
 ):
-    """그림에 넣을 이미지(PNG · JPEG · TIFF). 내용을 열어 확인하고 원본은 읽기 전용으로 둔다."""
+    """그림에 넣을 이미지(PNG · JPEG · TIFF, PDF 는 첫 쪽을 PNG 로). 내용을 열어 확인하고 원본은 읽기 전용으로 둔다."""
     await _project(session, project_id)
     try:
         sha256, size = await storage.save_upload(file, settings.max_upload_bytes)
     except TooLarge:
         raise api_error(413, "file_too_large", max_mb=settings.max_upload_mb) from None
     path = storage.original_path(sha256)
+    filename = clean_filename(file.filename)
+    if await asyncio.to_thread(pdf_page.is_pdf, path):
+        # PDF 그림: 첫 쪽을 300 dpi PNG 로 그려 그 PNG 를 그림으로 쓴다(원본 PDF 는 보관된 채로 둠)
+        try:
+            png, _, _ = await asyncio.to_thread(pdf_page.first_page_png, path)
+        except pdf_page.PdfUnsupported:
+            raise api_error(422, "figure_pdf_unsupported") from None
+        except pdf_page.PdfInvalid:
+            raise api_error(422, "figure_image_invalid") from None
+        sha256, size = await asyncio.to_thread(storage.save_bytes, png)
+        path = storage.original_path(sha256)
+        filename = (filename.rsplit(".", 1)[0] or "figure") + ".png"
 
     def inspect() -> tuple[str, int, int]:
         Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
@@ -134,7 +147,7 @@ async def upload_asset(
         raise api_error(422, "figure_image_invalid") from None
     if kind not in IMAGE_FORMATS:
         raise api_error(422, "figure_image_invalid")
-    asset = FigureAsset(project_id=project_id, filename=clean_filename(file.filename), sha256=sha256, size=size, width=width, height=height)
+    asset = FigureAsset(project_id=project_id, filename=filename, sha256=sha256, size=size, width=width, height=height)
     session.add(asset)
     await session.commit()
     return asset

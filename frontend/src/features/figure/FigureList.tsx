@@ -102,7 +102,7 @@ export function FigureList() {
           <Button variant="primary" disabled={!projectId || opening} onClick={() => fileInput.current?.click()}>
             {opening ? t("common.loading") : t("ie.open")}
           </Button>
-          <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.svg" className="hidden" onChange={(e) => {
+          <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.svg,.pdf" className="hidden" onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             void openImage(file);

@@ -1,7 +1,7 @@
 /** 그림 파일 편집기 화면 · 오류. */
 export const imageeditEn = {
   "ie.listTitle": "Edit an image file",
-  "ie.listIntro": "Open a PNG, JPG, TIFF or SVG figure and edit it like a photo editor: crop, rotate, brightness, text, arrows, scale bars. The original file is never changed.",
+  "ie.listIntro": "Open a PNG, JPG, TIFF, SVG or PDF figure and edit it like a photo editor: crop, rotate, brightness, text, arrows, scale bars. The original file is never changed.",
   "ie.open": "Open image file",
   "ie.empty": "No edited images yet.",
   "ie.undo": "Undo",
@@ -242,5 +242,6 @@ export const imageeditEn = {
   "dv.tools": "Chart tools",
   "dv.toolLogX": "Log x axis",
   "dv.toolLogY": "Log y axis",
+  "error.figure_pdf_unsupported": "The free library needed to open PDF figures (pypdfium2) is not installed on the server yet. In the backend folder run .venv\\Scripts\\python -m pip install -r requirements.txt, then restart the server.",
   "ai.edit.previewLabel": "AI suggestion",
 };

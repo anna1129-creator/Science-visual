@@ -3,7 +3,7 @@ import type { imageeditEn } from "./en";
 /** 그림 파일 편집기 화면 · 오류. */
 export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "ie.listTitle": "그림 파일 고치기",
-  "ie.listIntro": "PNG · JPG · TIFF · SVG 그림을 열어 사진 편집기처럼 고쳐요: 자르기 · 회전 · 밝기 · 글자 · 화살표 · 축척 막대. 원본 파일은 바뀌지 않아요.",
+  "ie.listIntro": "PNG · JPG · TIFF · SVG · PDF 그림을 열어 사진 편집기처럼 고쳐요: 자르기 · 회전 · 밝기 · 글자 · 화살표 · 축척 막대. 원본 파일은 바뀌지 않아요.",
   "ie.open": "그림 파일 열기",
   "ie.empty": "아직 고친 그림이 없어요.",
   "ie.undo": "실행 취소",
@@ -244,5 +244,6 @@ export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "dv.tools": "그래프 도구판",
   "dv.toolLogX": "가로축 로그",
   "dv.toolLogY": "세로축 로그",
+  "error.figure_pdf_unsupported": "PDF 그림을 여는 데 필요한 무료 라이브러리(pypdfium2)가 서버에 아직 없어요. backend 폴더에서 .venv\\Scripts\\python -m pip install -r requirements.txt 를 실행한 뒤 서버를 다시 켜 주세요.",
   "ai.edit.previewLabel": "AI 제안",
 };
