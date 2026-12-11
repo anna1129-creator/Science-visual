@@ -240,5 +240,6 @@ export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "record.hint": "타임라인의 지금 시각부터 화면을 돌리거나 물체를 손잡이로 옮기는 대로 기록해요(최대 {max}초). 멈추면 키프레임으로 줄여 타임라인에 넣어요. 실행 취소할 수 있어요.",
   "record.done": "카메라 키 {camera}개 · 물체 {objects}개를 {from}~{to}초에 넣었어요",
   "record.nothing": "움직임이 없어서 넣은 키가 없어요",
+  "dv.canvasEditHint": "제목 · 축 이름 · 범례 이름을 눌러 바로 고치고, 범례는 끌어서 옮겨요. 그래프를 끌면 그 범위로, 두 번 누르면 자동 범위로 돌아가요(실행 취소 가능).",
   "ai.edit.previewLabel": "AI 제안",
 };

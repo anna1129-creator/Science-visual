@@ -7,6 +7,7 @@ import { charts as api } from "@/lib/api/endpoints";
 import { useEditor } from "@/features/editor/state/store";
 import type { ChartData, ChartSpec, LegendPosition } from "./chartTypes";
 import { useChartSelection } from "./chartStore";
+import { applyRelayout, applyRestyle } from "./chartEdits";
 
 const LEGEND: Record<LegendPosition, Record<string, unknown>> = {
   "upper right": { x: 0.99, y: 0.99, xanchor: "right", yanchor: "top" },
@@ -70,6 +71,12 @@ async function download(href: string, spec: ChartSpec, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+/** 캔버스에서 고친 그래프를 장면에 저장(실행 취소 한 번). AI 제안을 보는 중이면 무시. */
+function saveEdit(next: ChartSpec | null) {
+  if (!next || useEditor.getState().preview) return;
+  useEditor.getState().edit((s) => ({ ...s, charts: (s.charts ?? []).map((c) => (c.id === next.id ? next : c)) }));
+}
+
 /** 가운데 칸: 고른 그래프(Plotly) + 변환 기록 + 내보내기(PNG · SVG · PDF · mp4). */
 export function ChartView({ projectId }: { projectId: number }) {
   const { t, tError } = useI18n();
@@ -82,6 +89,9 @@ export function ChartView({ projectId }: { projectId: number }) {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const key = JSON.stringify(spec);
+  const latest = useRef<ChartSpec | null>(spec);
+  latest.current = spec;
+  const editing = useEditor((s) => s.preview === null);
 
   useEffect(() => {
     if (!spec) return;
@@ -96,8 +106,20 @@ export function ChartView({ projectId }: { projectId: number }) {
     if (!spec || !data || !box.current) return;
     const el = box.current;
     const { traces, layout } = plotlyFigure(spec, data);
-    void import("plotly.js-dist-min").then(({ default: Plotly }) => Plotly.react(el, traces, layout, { displaylogo: false, responsive: true }));
-  }, [data, key]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 캔버스에서 바로 고치기: 제목 · 축 이름 · 범례 이름을 눌러 고치고, 범례를 끌고, 끌어서 범위(두 번 누르면 자동). AI 제안을 보는 중엔 끔.
+    const config = { displaylogo: false, responsive: true, edits: editing ? { titleText: true, axisTitleText: true, legendPosition: true, legendText: true } : {} };
+    void import("plotly.js-dist-min").then(async ({ default: Plotly }) => {
+      await Plotly.react(el, traces, layout, config);
+      const graph = el as HTMLDivElement & { on?: (ev: string, fn: (...a: unknown[]) => void) => void; removeAllListeners?: (ev: string) => void };
+      graph.removeAllListeners?.("plotly_relayout");
+      graph.removeAllListeners?.("plotly_restyle");
+      graph.on?.("plotly_relayout", (ev) => latest.current && saveEdit(applyRelayout(latest.current, ev as Record<string, unknown>)));
+      graph.on?.("plotly_restyle", (ev) => {
+        const [update, indices] = ev as [Record<string, unknown>, number[]];
+        if (latest.current) saveEdit(applyRestyle(latest.current, update, indices ?? []));
+      });
+    });
+  }, [data, key, editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!spec) return <div className="flex h-full items-center justify-center p-4 text-center text-[12px] text-muted">{t("dv.noChart")}</div>;
   const run = (label: string, job: () => Promise<void>) => {
@@ -116,6 +138,7 @@ export function ChartView({ projectId }: { projectId: number }) {
           {busy === "mp4" ? t("dv.videoMaking") : t("dv.video")}
         </Button>
         <span className="ml-auto text-muted">{t("dv.exportNote")}</span>
+        <span className="w-full text-muted">✎ {t("dv.canvasEditHint")}</span>
       </div>
       <div ref={box} className="min-h-[280px] flex-1" />
       {error ? <Notice tone="error">{tError(error)}</Notice> : null}

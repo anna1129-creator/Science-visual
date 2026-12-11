@@ -238,5 +238,6 @@ export const imageeditEn = {
   "record.hint": "From the timeline's current time, records how you orbit the view or move objects with the handles (up to {max} s). On stop it is reduced to keyframes on the timeline. Undoable.",
   "record.done": "Added {camera} camera keys · {objects} objects at {from}–{to} s",
   "record.nothing": "Nothing moved, so no keys were added",
+  "dv.canvasEditHint": "Click the title, axis titles or legend names to edit them, drag the legend to move it. Drag on the plot to set the range; double-click to return to auto (undoable).",
   "ai.edit.previewLabel": "AI suggestion",
 };
