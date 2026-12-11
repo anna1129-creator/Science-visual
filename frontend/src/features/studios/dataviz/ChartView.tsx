@@ -8,6 +8,7 @@ import { useEditor } from "@/features/editor/state/store";
 import type { ChartData, ChartSpec, LegendPosition } from "./chartTypes";
 import { useChartSelection } from "./chartStore";
 import { applyRelayout, applyRestyle } from "./chartEdits";
+import { ChartTools } from "./ChartTools";
 
 const LEGEND: Record<LegendPosition, Record<string, unknown>> = {
   "upper right": { x: 0.99, y: 0.99, xanchor: "right", yanchor: "top" },
@@ -140,7 +141,10 @@ export function ChartView({ projectId }: { projectId: number }) {
         <span className="ml-auto text-muted">{t("dv.exportNote")}</span>
         <span className="w-full text-muted">✎ {t("dv.canvasEditHint")}</span>
       </div>
-      <div ref={box} className="min-h-[280px] flex-1" />
+      <div className="flex min-h-[280px] flex-1">
+        {editing ? <ChartTools spec={spec} /> : null}
+        <div ref={box} className="min-w-0 flex-1" />
+      </div>
       {error ? <Notice tone="error">{tError(error)}</Notice> : null}
       {data ? (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 border-t border-line px-2 py-1 text-[11px] text-muted">

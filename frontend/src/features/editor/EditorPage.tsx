@@ -197,6 +197,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const chartCenter = (mode === "dataviz" || mode === "simulation") && center === "chart";
   return (
     <div
+      data-mode={mode}
       // 칸은 접을 수 있고(위 막대 오른쪽 버튼, 기억함) 가운데가 그만큼 넓어진다. 자리는 줄 · 칸 번호로 고정해 접힌 칸이 빠져도 안 밀린다.
       className={`grid h-full min-h-[560px] grid-cols-1 lg:grid-cols-[var(--ed-left)_minmax(0,1fr)_var(--ed-right)] ${
         tall
@@ -209,7 +210,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
         "--ed-bottom": panels.bottom ? (tall ? "minmax(240px,36%)" : "200px") : "0px",
       } as React.CSSProperties}
     >
-      <div className="flex h-10 items-center gap-1.5 border-b border-line bg-panel px-2 lg:col-span-3 lg:row-start-1">
+      <div className="mode-bar flex h-10 items-center gap-1.5 px-2 lg:col-span-3 lg:row-start-1">
         <Link href={`/studio?mode=${mode}`} title={t("editor.back")} aria-label={t("editor.back")}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-panel-2 hover:text-ink">
           <EditorIcon name="back" />

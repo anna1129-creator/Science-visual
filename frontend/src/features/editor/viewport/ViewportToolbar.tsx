@@ -166,7 +166,7 @@ ${t("viewport.sectionNote")}`} active={section.enabled}
       <span className="mx-1 h-5 w-px shrink-0 bg-line" />
       <IconButton icon={recording ? "stop" : "record"} label={`${t(recording ? "record.stop" : "record.start")}
 ${t("record.hint", { max: MAX_SECONDS })}`}
-        className={recording ? "text-err ring-1 ring-err" : "text-err/80"} onClick={() => (recording ? finishRecording() : startRecording())} />
+        className={recording ? "ring-1 ring-err [&_svg]:text-err" : "[&_svg]:text-err/80"} onClick={() => (recording ? finishRecording() : startRecording())} />
       {recording ? <span className="num shrink-0 text-[11px] text-err">● {elapsed.toFixed(1)}s</span> : null}
       {note && !recording ? <span className="shrink-0 truncate text-[11px] text-muted" title={note}>{note}</span> : null}
       <IconButton className="ml-auto" icon="camera" label={t("viewport.screenshot")} onClick={screenshot} disabled={!capture} />

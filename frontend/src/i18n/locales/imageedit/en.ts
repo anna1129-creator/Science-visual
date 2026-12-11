@@ -239,5 +239,8 @@ export const imageeditEn = {
   "record.done": "Added {camera} camera keys · {objects} objects at {from}–{to} s",
   "record.nothing": "Nothing moved, so no keys were added",
   "dv.canvasEditHint": "Click the title, axis titles or legend names to edit them, drag the legend to move it. Drag on the plot to set the range; double-click to return to auto (undoable).",
+  "dv.tools": "Chart tools",
+  "dv.toolLogX": "Log x axis",
+  "dv.toolLogY": "Log y axis",
   "ai.edit.previewLabel": "AI suggestion",
 };
