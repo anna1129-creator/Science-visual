@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { applyVariant, candidateColors, figurePalette, swapShape, variantsFor } from "./designs";
 import { hitLayer, layerBox, shiftLayer } from "./geometry";
-import { findLinks, followLinks, linkStatus, makeLink, snapDependent, withGroups } from "./links";
+import { findLinks, followLinks, keepCentered, linkStatus, makeLink, snapDependent, withGroups } from "./links";
 import { anchors, deleteNode, formatPath, hitPath, mapPath, moveNode, nearestSegment, parsePath, pathBox, shapeD, splitSegment, toggleSmooth } from "./pathData";
 import { scaleFromHandle, toPath, transformLayer } from "./transform";
-import type { Layer, PathLayer } from "./types";
+import type { Layer, PathLayer, TextLayer } from "./types";
 
 const BASE = { name: "", visible: true, locked: false, opacity: 1 };
 const path = (d: string, extra: Partial<PathLayer> = {}): PathLayer => ({ ...BASE, id: "p", kind: "path", d, color: "#000000", width: 2, fill: null, dash: false, ...extra });
@@ -135,6 +135,32 @@ describe("links and groups", () => {
     const out = followLinks([box, dragged], [link], ["arr"], ctx);
     expect(out[1]).toBe(dragged);
     expect(linkStatus(link, out, ctx)).toBe("broken");
+  });
+
+  const label: TextLayer = { ...BASE, id: "t", kind: "text", x: 110, y: 110, text: "A", size: 20, color: "#000000", bold: false, italic: false, font: "sans", background: null };
+
+  it("the arrow follows a text target at the new place, not the old one", () => {
+    const at = layerBox(label, null);
+    const tip = { ...arrow, x2: at.x, y2: at.y } as Layer;
+    const link = makeLink("k", tip, label, "end", ctx);
+    const moved = shiftLayer(label, 40, 25);
+    const out = followLinks([moved, tip], [link], ["t"], ctx);
+    expect(out[1]).toMatchObject({ x2: at.x + 40, y2: at.y + 25 });
+    expect(linkStatus(link, out, ctx)).toBe("ok");
+  });
+
+  it("editing the words or the size of a linked label keeps its centre; a broken one is left alone", () => {
+    const link = makeLink("k", label, box, "all", ctx);
+    const edited = { ...label, text: "A longer label", size: 12 };
+    expect(linkStatus(link, [box, edited], ctx)).toBe("broken");
+    const out = keepCentered([box, label], [box, edited], [link], ctx);
+    expect(linkStatus(link, out, ctx)).toBe("ok");
+    expect(out[1]).toMatchObject({ text: "A longer label", size: 12 });
+    const far = shiftLayer(label, 200, 0) as TextLayer;
+    const farEdited = { ...far, text: "B!" };
+    expect(keepCentered([box, far], [box, farEdited], [link], ctx)[1]).toBe(farEdited);
+    const dragged = shiftLayer(label, 30, 0);
+    expect(keepCentered([box, label], [box, dragged], [link], ctx)[1]).toBe(dragged);
   });
 
   it("finds arrow ends on shapes and groups expand the selection", () => {

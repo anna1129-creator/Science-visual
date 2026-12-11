@@ -25,7 +25,7 @@ export function LinksPanel({ layers, links, statuses, selectedIds, onGroup, onUn
   const name = (id: string) => {
     const l = byId.get(id);
     if (!l) return t("lk.missing");
-    return l.name || (l.kind === "text" ? l.text.split("\n")[0].slice(0, 18) : t(`ie.kind.${l.kind}` as MessageKey));
+    return l.name || (l.kind === "text" ? l.text.split("\n")[0].slice(0, 18) : `${t(`ie.kind.${l.kind}` as MessageKey)} ${layers.indexOf(l) + 1}`);
   };
   const selected = layers.filter((l) => selectedIds.includes(l.id));
   const grouped = selected.some((l) => l.group);
@@ -56,16 +56,16 @@ export function LinksPanel({ layers, links, statuses, selectedIds, onGroup, onUn
                   <span className={bad ? "text-err" : "text-ok"}>{bad ? "⚠" : "●"}</span> {name(k.from)}
                   <span className="text-muted"> ({t(`lk.end.${k.end}` as MessageKey)}) → </span>{name(k.to)}
                 </button>
-                <div className="mt-1 flex items-center gap-1">
+                <div className="mt-1 flex flex-wrap items-center gap-1">
                   <select aria-label={t("lk.modeLabel")} value={k.mode} onChange={(e) => onMode(k.id, e.target.value as Link["mode"])}
                     className="h-6 rounded border border-line bg-bg px-1 text-[11px]" title={t("lk.modeHelp")}>
                     <option value="follow">{t("lk.follow")}</option>
                     <option value="stay">{t("lk.stay")}</option>
                   </select>
-                  <span className={`text-[11px] ${bad ? "text-err" : "text-muted"}`}>{t(`lk.${status}` as MessageKey)}</span>
+                  <span className={`whitespace-nowrap text-[11px] ${bad ? "text-err" : "text-muted"}`}>{t(`lk.${status}` as MessageKey)}</span>
                   <span className="ml-auto flex gap-1">
-                    {status === "broken" ? <button type="button" className="h-6 rounded border border-accent/60 px-1.5 text-[11px]" onClick={() => onReattach(k.id)}>{t("lk.reattach")}</button> : null}
-                    <button type="button" className="h-6 rounded border border-line px-1.5 text-[11px] text-muted hover:text-err" onClick={() => onRemove(k.id)}>{t("lk.remove")}</button>
+                    {status === "broken" ? <button type="button" className="h-6 whitespace-nowrap rounded border border-accent/60 px-1.5 text-[11px]" onClick={() => onReattach(k.id)}>{t("lk.reattach")}</button> : null}
+                    <button type="button" className="h-6 whitespace-nowrap rounded border border-line px-1.5 text-[11px] text-muted hover:text-err" onClick={() => onRemove(k.id)}>{t("lk.remove")}</button>
                   </span>
                 </div>
               </li>

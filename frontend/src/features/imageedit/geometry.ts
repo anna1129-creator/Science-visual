@@ -1,5 +1,6 @@
 /** 레이어 위치 계산: 자르기 · 회전 · 뒤집기 · 여백 때 레이어를 같이 옮기기, 고르기, 정렬, 축척 막대 길이. */
 import { hitPath, mapPath, pathBox } from "./pathData";
+import { textSize } from "./textSize";
 import type { Calibration, EditOp, InsetLayer, Layer } from "./types";
 
 type Pt = { x: number; y: number };
@@ -49,12 +50,10 @@ export function moveLayer(layer: Layer, op: EditOp, W: number, H: number): Layer
   return { ...layer, x: p.x, y: p.y };
 }
 
-/** 대략의 상자(고르기 · 선택 표시 · 정렬용). 글자 폭은 글자 수 × 0.6 × 크기로 어림(화면은 실제 글자 크기를 재서 덮어씀). */
-export function layerBox(layer: Layer, cal: Calibration | null, measured?: Record<string, Box>): Box {
+/** 요소를 감싸는 상자(고르기 · 선택 표시 · 정렬 · 연결용). */
+export function layerBox(layer: Layer, cal: Calibration | null): Box {
   if (layer.kind === "text") {
-    const lines = layer.text.split("\n");
-    const longest = Math.max(...lines.map((l) => l.length), 1);
-    const b = measured?.[layer.id] ?? { x: layer.x, y: layer.y, w: longest * layer.size * 0.6, h: lines.length * layer.size * 1.15 };
+    const b = { x: layer.x, y: layer.y, ...textSize(layer) };
     return layer.rotation ? rotatedBox(b, layer.x, layer.y, layer.rotation) : b;
   }
   if (layer.kind === "path") {
@@ -93,7 +92,7 @@ function nearLine(p: Pt, a: Pt, b: Pt, tolerance: number): boolean {
 }
 
 /** 누른 곳의 맨 위 레이어(숨긴 것 · 잠근 것은 건너뜀). tolerance 는 화면 몇 픽셀을 그림 픽셀로 바꾼 값. */
-export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolerance: number, measured?: Record<string, Box>): Layer | null {
+export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolerance: number): Layer | null {
   for (let i = layers.length - 1; i >= 0; i--) {
     const layer = layers[i];
     if (!layer.visible || layer.locked) continue;
@@ -103,12 +102,12 @@ export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolera
     }
     if (layer.kind === "path") {
       // 상자로 먼저 거르고(빠름), 그 안에서 실제 선 · 칠한 면을 본다
-      const b = layerBox(layer, cal, measured);
+      const b = layerBox(layer, cal);
       if (p.x < b.x - tolerance || p.x > b.x + b.w + tolerance || p.y < b.y - tolerance || p.y > b.y + b.h + tolerance) continue;
       if (hitPath(layer.d, layer.fill !== null, p, tolerance + layer.width / 2)) return layer;
       continue;
     }
-    const b = layerBox(layer, cal, measured);
+    const b = layerBox(layer, cal);
     if (p.x >= b.x - tolerance && p.x <= b.x + b.w + tolerance && p.y >= b.y - tolerance && p.y <= b.y + b.h + tolerance) return layer;
   }
   return null;
@@ -126,10 +125,10 @@ export type Align = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
  * 정렬: 여러 개면 고른 것들을 감싸는 상자에, 하나면 그림 전체(W × H)에 맞춘다(포토샵 · Figma 와 같은 규칙).
  * 축척 막대 · 글자는 상자 기준으로 옮긴다.
  */
-export function alignLayers(layers: Layer[], ids: string[], how: Align, W: number, H: number, cal: Calibration | null, measured?: Record<string, Box>): Layer[] {
+export function alignLayers(layers: Layer[], ids: string[], how: Align, W: number, H: number, cal: Calibration | null): Layer[] {
   const chosen = layers.filter((l) => ids.includes(l.id));
   if (!chosen.length) return layers;
-  const boxes = Object.fromEntries(chosen.map((l) => [l.id, layerBox(l, cal, measured)]));
+  const boxes = Object.fromEntries(chosen.map((l) => [l.id, layerBox(l, cal)]));
   const all = Object.values(boxes);
   const frame = chosen.length > 1
     ? { x: Math.min(...all.map((b) => b.x)), y: Math.min(...all.map((b) => b.y)), r: Math.max(...all.map((b) => b.x + b.w)), b: Math.max(...all.map((b) => b.y + b.h)) }

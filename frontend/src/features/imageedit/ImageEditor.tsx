@@ -16,7 +16,7 @@ import { OptionsBar } from "./OptionsBar";
 import { AdjustPanel } from "./panels/AdjustPanel";
 import { DesignPanel } from "./panels/DesignPanel";
 import { LinksPanel } from "./panels/LinksPanel";
-import { findLinks, followLinks, linkPair, linkStatus, makeLink, snapDependent, targetAt, type LinkStatus } from "./links";
+import { findLinks, followLinks, keepCentered, linkPair, linkStatus, makeLink, snapDependent, targetAt, type LinkStatus } from "./links";
 import { ExportPanel, type ExportFormat } from "./panels/ExportPanel";
 import { HistoryPanel } from "./panels/HistoryPanel";
 import { LayersPanel } from "./panels/LayersPanel";
@@ -27,6 +27,7 @@ import { toPath, transformLayer, type Change } from "./transform";
 import { defaultStyle, withStyle, type Style, type StyleKey } from "./style";
 import { KEYS, PARTIAL_TOOLS, Toolbar } from "./Toolbar";
 import { emptySpec, isPartial, LOCKED_CONTENT, NEUTRAL, type EditOp, type ImageDoc, type ImageEditSpec, type Layer, type Link as LayerLink } from "./types";
+import { loadFonts } from "./textSize";
 import { useHistory } from "./useHistory";
 
 const SAVE_MS = 600;
@@ -86,7 +87,6 @@ export function ImageEditor({ docId }: { docId: number }) {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
   const [hover, setHover] = useState<Pt | null>(null);
-  const [measured, setMeasured] = useState<Record<string, Box>>({});
   const [cloneSource, setCloneSource] = useState<Box | null>(null);
   const [measure, setMeasure] = useState<{ px: number; length: string; unit: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,7 +107,7 @@ export function ImageEditor({ docId }: { docId: number }) {
   useEffect(() => {
     void (async () => {
       try {
-        const d = await imageDocs.get(docId);
+        const [d] = await Promise.all([imageDocs.get(docId), loadFonts()]);
         setDoc(d);
         setName(d.name);
         history.reset(normalize(d.spec));
@@ -237,20 +237,23 @@ export function ImageEditor({ docId }: { docId: number }) {
     setSelectedIds([layer.id]);
     setTool("select");
   };
-  /** 레이어 여러 개를 한 번에 바꾸기(id 로 찾아 바꿈). */
-  const linkCtx = { cal: spec.calibration, measured };
-  /** 레이어 목록 바꾸기 + '따라가기' 연결의 딸린 요소를 같이 옮김. 바뀐 것은 같은 객체가 아닌 것. */
-  const setLayers = (layers: Layer[], final: boolean) => {
-    const before = new Map(history.get().layers.map((l) => [l.id, l]));
+  const linkCtx = { cal: spec.calibration };
+  /**
+   * 레이어 목록 바꾸기 + '따라가기' 연결의 딸린 요소를 같이 옮김. 바뀐 것은 같은 객체가 아닌 것.
+   * dragged: 캔버스에서 직접 끄는 중(붙은 글자의 가운데를 다시 맞추지 않음).
+   */
+  const setLayers = (layers: Layer[], final: boolean, dragged = false) => {
+    const { layers: old, links } = history.get();
+    const before = new Map(old.map((l) => [l.id, l]));
     const changed = layers.filter((l) => before.get(l.id) !== l).map((l) => l.id);
-    const next = followLinks(layers, history.get().links, changed, linkCtx);
+    const next = followLinks(dragged ? layers : keepCentered(old, layers, links, linkCtx), links, changed, linkCtx);
     if (final) commit({ layers: next });
     else live({ layers: next });
   };
   /** 레이어 여러 개를 한 번에 바꾸기(id 로 찾아 바꿈). */
-  const updateLayers = (changed: Layer[], final = true) => {
+  const updateLayers = (changed: Layer[], final = true, dragged = false) => {
     const byId = new Map(changed.map((l) => [l.id, l]));
-    setLayers(history.get().layers.map((l) => byId.get(l.id) ?? l), final);
+    setLayers(history.get().layers.map((l) => byId.get(l.id) ?? l), final, dragged);
   };
   const updateLayer = (layer: Layer, final = true) => updateLayers([layer], final);
   const removeSelected = () => {
@@ -267,8 +270,8 @@ export function ImageEditor({ docId }: { docId: number }) {
   };
   const ungroupSelected = () => updateLayers(selected.filter((l) => l.group).map((l) => ({ ...l, group: null })));
   const setLinks = (links: LayerLink[]) => commit({ links });
-  const statuses = useMemo(() => Object.fromEntries(view.links.map((k) => [k.id, linkStatus(k, view.layers, { cal: view.calibration, measured })])) as Record<string, LinkStatus>,
-    [view.links, view.layers, view.calibration, measured]);
+  const statuses = useMemo(() => Object.fromEntries(view.links.map((k) => [k.id, linkStatus(k, view.layers, { cal: view.calibration })])) as Record<string, LinkStatus>,
+    [view.links, view.layers, view.calibration]);
   const brokenCount = Object.values(statuses).filter((s) => s !== "ok").length;
   const paste = (items: Layer[], offset: number) => {
     if (!items.length) return;
@@ -298,7 +301,8 @@ export function ImageEditor({ docId }: { docId: number }) {
     history.settle();
     const empty = history.get().layers.find((l) => l.id === editingId && l.kind === "text" && !l.text.trim());
     if (empty) {
-      commit({ layers: history.get().layers.filter((l) => l.id !== empty.id) });
+      const s = history.get();
+      commit({ layers: s.layers.filter((l) => l.id !== empty.id), links: s.links.filter((k) => k.from !== empty.id) });
       setSelectedIds([]);
     }
     setEditingId(null);
@@ -405,7 +409,7 @@ export function ImageEditor({ docId }: { docId: number }) {
 
   /** 고른 것들을 한꺼번에 뒤집기 · 90° 돌리기(고른 것들을 감싸는 상자의 가운데 기준). */
   const turnSelected = (how: "flipH" | "flipV" | "rot90") => {
-    const box = unionBox(selected.map((l) => layerBox(l, spec.calibration, measured)));
+    const box = unionBox(selected.map((l) => layerBox(l, spec.calibration)));
     if (!box) return;
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
     const change: Change = how === "rot90" ? { kind: "rotate", cx, cy, deg: 90 } : { kind: "scale", ox: cx, oy: cy, sx: how === "flipH" ? -1 : 1, sy: how === "flipV" ? -1 : 1 };
@@ -560,7 +564,7 @@ export function ImageEditor({ docId }: { docId: number }) {
 
       <OptionsBar tool={tool} selected={selected} style={style} unit={spec.calibration?.unit ?? null}
         onStyle={setStyleValue} onLayer={updateLayer} onSettle={history.settle}
-        onAlign={(how) => setLayers(alignLayers(spec.layers, selectedIds, how, size.width, size.height, spec.calibration, measured), true)}
+        onAlign={(how) => setLayers(alignLayers(spec.layers, selectedIds, how, size.width, size.height, spec.calibration), true)}
         onDuplicate={() => paste(selected, 20)} onDelete={removeSelected}
         nodeEditing={nodeEdit !== null} onTurn={turnSelected} onDesigns={() => setTab("design")}
         onNodeEdit={() => (nodeEdit ? setNodeEdit(null) : single && startNodeEdit({ id: single.id, node: null }))}
@@ -578,8 +582,8 @@ export function ImageEditor({ docId }: { docId: number }) {
               <div className="flex min-h-full min-w-full w-fit items-center justify-center p-6">
                 <div className={`bg-[repeating-conic-gradient(#3a3f47_0%_25%,#2d3138_0%_50%)] bg-[length:16px_16px] shadow-[0_2px_16px_rgba(0,0,0,0.5)] ${preview ? "ring-2 ring-accent" : ""}`}>
                   <Stage image={shown} zoom={zoom} layers={view.layers} calibration={view.calibration} selectedIds={preview ? [] : selectedIds} tool={tool} panning={panning}
-                    cloneSource={cloneSource} measured={measured} editingId={editingId} nodeEdit={preview ? null : nodeEdit} onNodeEdit={startNodeEdit} onPen={onPen} links={view.links} statuses={statuses} onMeasure={(id, b) => setMeasured((m) => ({ ...m, [id]: b }))}
-                    onSelect={(ids) => { setSelectedIds(ids); if (nodeEdit && !ids.includes(nodeEdit.id)) setNodeEdit(null); }} onLayers={(changed, final) => (final ? history.settle() : updateLayers(changed, false))}
+                    cloneSource={cloneSource} editingId={editingId} nodeEdit={preview ? null : nodeEdit} onNodeEdit={startNodeEdit} onPen={onPen} links={view.links} statuses={statuses}
+                    onSelect={(ids) => { setSelectedIds(ids); if (nodeEdit && !ids.includes(nodeEdit.id)) setNodeEdit(null); }} onLayers={(changed, final) => (final ? history.settle() : updateLayers(changed, false, !editingId))}
                     onDrawn={onDrawn} onClick={onClick} onHover={setHover} onEditText={finishText} />
                 </div>
               </div>
@@ -657,7 +661,7 @@ export function ImageEditor({ docId }: { docId: number }) {
           </div>
           <div className="min-h-0 flex-[3] overflow-y-auto">
             {tab === "design" ? (
-              <DesignPanel layers={spec.layers} selectedIds={selectedIds} calibration={spec.calibration} measured={measured}
+              <DesignPanel layers={spec.layers} selectedIds={selectedIds} calibration={spec.calibration}
                 onPreview={(layers) => setPreview(layers ? { ...history.get(), layers } : null)}
                 onApply={(layers) => setLayers(layers, true)} />
             ) : null}

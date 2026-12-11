@@ -12,7 +12,7 @@ import type { Calibration, Layer, Link, LinkEnd } from "./types";
 export type { Link, LinkEnd };
 type Pt = { x: number; y: number };
 export type LinkStatus = "ok" | "broken" | "missing";
-type Ctx = { cal: Calibration | null; measured?: Record<string, Box> };
+type Ctx = { cal: Calibration | null };
 
 const TOL = 1.5;
 const center = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -20,12 +20,12 @@ const center = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 /** 딸린 요소에서 붙어 있어야 할 점. */
 export function dependentPoint(layer: Layer, end: LinkEnd, ctx: Ctx): Pt {
   if ((layer.kind === "line" || layer.kind === "arrow") && end !== "all") return end === "start" ? { x: layer.x1, y: layer.y1 } : { x: layer.x2, y: layer.y2 };
-  return center(layerBox(layer, ctx.cal, ctx.measured));
+  return center(layerBox(layer, ctx.cal));
 }
 
 /** 대상 상자에서 붙을 자리. */
 export function anchorPoint(target: Layer, link: Link, ctx: Ctx): Pt {
-  const b = layerBox(target, ctx.cal, ctx.measured);
+  const b = layerBox(target, ctx.cal);
   return { x: b.x + b.w * link.fx, y: b.y + b.h * link.fy };
 }
 
@@ -39,7 +39,7 @@ export function linkStatus(link: Link, layers: Layer[], ctx: Ctx): LinkStatus {
 
 /** 지금 자리 그대로 연결 만들기(점이 대상 상자 밖이어도 비율로 기억). */
 export function makeLink(id: string, from: Layer, to: Layer, end: LinkEnd, ctx: Ctx, mode: Link["mode"] = "follow"): Link {
-  const b = layerBox(to, ctx.cal, ctx.measured);
+  const b = layerBox(to, ctx.cal);
   const p = dependentPoint(from, end, ctx);
   return { id, from: from.id, to: to.id, end, fx: b.w ? (p.x - b.x) / b.w : 0.5, fy: b.h ? (p.y - b.y) / b.h : 0.5, mode };
 }
@@ -80,6 +80,24 @@ export function followLinks(layers: Layer[], links: Link[], changed: string[], c
   return out;
 }
 
+/**
+ * 글자의 내용 · 크기 · 글꼴만 바뀌면(자리는 그대로) 가운데가 저절로 어긋난다.
+ * 잘 붙어 있던 글자는 붙은 자리에 가운데를 다시 맞춘다(이미 끊어져 있던 것은 그대로).
+ */
+export function keepCentered(before: Layer[], after: Layer[], links: Link[], ctx: Ctx): Layer[] {
+  let out = after;
+  for (const link of links) {
+    if (link.end !== "all") continue;
+    const old = before.find((l) => l.id === link.from), now = out.find((l) => l.id === link.from), to = out.find((l) => l.id === link.to);
+    if (!old || !now || !to || old === now || old.kind !== "text" || now.kind !== "text" || now.locked) continue;
+    if (old.x !== now.x || old.y !== now.y || (old.rotation ?? 0) !== (now.rotation ?? 0)) continue;
+    if (linkStatus(link, before, ctx) !== "ok") continue;
+    const next = snapDependent(now, link, to, ctx);
+    out = out.map((l) => (l.id === next.id ? next : l));
+  }
+  return out;
+}
+
 /** 묶음까지 넓힌 고르기(묶인 요소 하나를 누르면 묶음 전체). */
 export function withGroups(ids: string[], layers: Layer[]): string[] {
   const groups = new Set(layers.filter((l) => ids.includes(l.id) && l.group).map((l) => l.group));
@@ -96,7 +114,7 @@ export function targetAt(p: Pt, layers: Layer[], exclude: string, ctx: Ctx, pad:
   let best: { l: Layer; a: number } | null = null;
   for (const l of layers) {
     if (l.id === exclude || isLine(l) || !l.visible || l.locked) continue;
-    const b = layerBox(l, ctx.cal, ctx.measured);
+    const b = layerBox(l, ctx.cal);
     if (area(b) > canvasArea * 0.5 || !inside(p, b, pad)) continue;
     if (!best || area(b) < best.a) best = { l, a: area(b) };
   }
@@ -120,7 +138,7 @@ export function findLinks(layers: Layer[], existing: Link[], ctx: Ctx, canvasAre
       }
     } else if (l.kind === "text" && !has(l.id, "all")) {
       const c = dependentPoint(l, "all", ctx);
-      const own = layerBox(l, ctx.cal, ctx.measured);
+      const own = layerBox(l, ctx.cal);
       const t = targetAt(c, layers.filter((x) => x.kind !== "text"), l.id, ctx, Math.max(own.h, 6), canvasArea);
       if (t) out.push(makeLink(newId(), l, t, "all", ctx));
     }
@@ -131,9 +149,9 @@ export function findLinks(layers: Layer[], existing: Link[], ctx: Ctx, canvasAre
 /** 고른 두 요소 연결: 선 · 화살표가 있으면 그 가까운 끝을, 아니면 작은 요소를 큰 요소에. */
 export function linkPair(a: Layer, b: Layer, ctx: Ctx, id: string): Link {
   const [from, to] = isLine(a) && !isLine(b) ? [a, b] : isLine(b) && !isLine(a) ? [b, a]
-    : area(layerBox(a, ctx.cal, ctx.measured)) <= area(layerBox(b, ctx.cal, ctx.measured)) ? [a, b] : [b, a];
+    : area(layerBox(a, ctx.cal)) <= area(layerBox(b, ctx.cal)) ? [a, b] : [b, a];
   if (!isLine(from)) return makeLink(id, from, to, "all", ctx);
-  const c = center(layerBox(to, ctx.cal, ctx.measured));
+  const c = center(layerBox(to, ctx.cal));
   const s = dependentPoint(from, "start", ctx), e = dependentPoint(from, "end", ctx);
   const end = Math.hypot(s.x - c.x, s.y - c.y) <= Math.hypot(e.x - c.x, e.y - c.y) ? "start" : "end";
   return makeLink(id, from, to, end, ctx);

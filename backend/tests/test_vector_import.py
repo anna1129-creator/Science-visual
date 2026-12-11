@@ -9,6 +9,7 @@ from app.imageedit import pathdata
 from app.imageedit.schemas import ImageEditSpec
 from app.vectorimport import svg
 from app.vectorimport.shapes import Matrix
+from app.vectorimport.simplify import recognize
 
 
 def _chart_pdf() -> bytes:
@@ -62,6 +63,32 @@ def test_svg_with_entities_is_refused():
         svg.extract(b'<?xml version="1.0"?><!DOCTYPE s [<!ENTITY a "x">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>')
 
 
+def _path(i: str, d: str, color="#000000", width=4.0, fill=None, **extra) -> dict:
+    return {"id": i, "name": "", "visible": True, "locked": False, "kind": "path", "d": d, "color": color, "width": width, "fill": fill,
+            "opacity": 1, "dash": False, **extra}
+
+
+def test_lines_and_arrows_are_recognized():
+    head = "M100 90 L120 100 L100 110 Z"
+    (arrow,) = recognize([_path("a", "M10 100 L102 100"), _path("b", head, fill="#000000", width=0.0)])
+    assert arrow["kind"] == "arrow" and (arrow["x1"], arrow["y1"], arrow["x2"], arrow["y2"]) == (10, 100, 120, 100)
+    assert arrow["head"] == 20 and arrow["both"] is False and "d" not in arrow
+    # 끝점이 뒤집힌 선도 촉이 있는 쪽이 (x2, y2), 일직선 곡선도 곧은 선
+    (back,) = recognize([_path("a", "M102 100 C80 100 40 100 10 100"), _path("b", head, fill="#000000", width=0.0)])
+    assert (back["x1"], back["x2"]) == (10, 120)
+    (both,) = recognize([_path("a", "M10 100 L102 100"), _path("b", head, fill="#000000", width=0.0), _path("c", "M12 90 L-8 100 L12 110 Z", fill="#000000", width=0.0)])
+    assert both["both"] is True and (both["x1"], both["x2"]) == (-8, 120)
+    # 굽은 화살표는 모양을 지키고 묶는다
+    curved = recognize([_path("a", "M10 10 C10 60 40 100 100 100"), _path("b", head, fill="#000000", width=0.0)])
+    assert [layer["kind"] for layer in curved] == ["path", "path"] and curved[0]["group"] == curved[1]["group"] == "g-a"
+    # 화살촉이 아닌 것: 다른 색, 멀리 있는 세모, 선 위의 동그란 점 · 네모 / 꺾은선은 그대로
+    for other in (_path("b", head, fill="#ff0000", width=0.0, color="#ff0000"), _path("b", "M300 90 L320 100 L300 110 Z", fill="#000000", width=0.0),
+                  _path("b", "M92 90 L112 90 L112 110 L92 110 Z", fill="#000000", width=0.0)):
+        assert [layer["kind"] for layer in recognize([_path("a", "M10 100 L102 100"), other])] == ["line", "path"]
+    assert recognize([_path("a", "M0 0 L10 0 L20 10")])[0]["kind"] == "path"
+    ImageEditSpec.model_validate({"layers": [arrow, *(layer | {"id": f"z{n}"} for n, layer in enumerate(curved))]})
+
+
 def test_path_data_rules():
     assert pathdata.parse("M0 0 L1 1 2 2 C1 1 2 2 3 3 Z") == [("M", [0, 0]), ("L", [1, 1]), ("L", [2, 2]), ("C", [1, 1, 2, 2, 3, 3]), ("Z", [])]
     assert pathdata.parse("M0 0 1 1")[1] == ("L", [1, 1])  # M 뒤 숫자는 선
@@ -92,7 +119,8 @@ async def test_pdf_figure_imports_as_editable_layers(client):
     paths = [layer for layer in layers if layer["kind"] == "path"]
     assert any(layer["fill"] == "#ff7f0e" for layer in paths)  # 막대
     assert any(layer["color"] == "#1f77b4" and layer["fill"] is None for layer in paths)  # 꺾은선
-    assert out["doc"]["spec"]["content"] == "illustration" and out["shapes"] == len(paths)
+    assert out["doc"]["spec"]["content"] == "illustration" and out["shapes"] == len([layer for layer in layers if layer["kind"] != "text"])
+    assert any(layer["kind"] == "line" for layer in layers)  # 축 테두리는 끝을 잡아 옮길 수 있는 선
 
     # 영역만: 위쪽 20% 에는 제목만
     res = await client.post(f"/projects/{project['id']}/vector-sources/{source['sha256']}/import",

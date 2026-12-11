@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { constrain, hitLayer, insetBox, layerBox, shiftLayer, snapDelta, snapLines, unionBox, type Box } from "./geometry";
-import { FONTS, LayerShape } from "./LayerShape";
+import { LayerShape } from "./LayerShape";
 import { anchors, formatPath, moveNode, nearestSegment, parsePath, splitSegment, toggleSmooth, type NodePart, type Seg } from "./pathData";
 import type { Pixels } from "./pixels";
+import { FONTS, LINE_HEIGHT, textSize } from "./textSize";
 import { HANDLES, scaleFromHandle, transformLayer, type HandleName } from "./transform";
 import { anchorPoint, dependentPoint, withGroups, type LinkStatus } from "./links";
 import type { Calibration, Layer, Link, PathLayer, TextLayer } from "./types";
@@ -39,14 +40,12 @@ interface Props {
   /** 스페이스를 누르고 있거나 손 도구, 또는 AI 제안 미리 보기: 캔버스는 누르기를 받지 않는다. */
   panning: boolean;
   cloneSource: Box | null;
-  measured: Record<string, Box>;
   /** 캔버스에서 바로 고치는 글자 레이어. */
   editingId: string | null;
   nodeEdit: NodeEdit | null;
   /** 요소 사이 연결과 상태(끊어진 것은 빨갛게). */
   links: Link[];
   statuses: Record<string, LinkStatus>;
-  onMeasure: (id: string, box: Box) => void;
   onSelect: (ids: string[]) => void;
   /** 끄는 동안(final=false)은 기록 없이, 놓을 때(final=true) 실행 취소 기록 하나. */
   onLayers: (changed: Layer[], final: boolean) => void;
@@ -67,7 +66,7 @@ const CURSORS: Record<HandleName, string> = { nw: "nwse-resize", se: "nwse-resiz
 const angle = (c: Pt, p: Pt) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
 
 /** 캔버스 위에서 바로 글자 고치기(포토샵처럼). Esc · Ctrl+Enter · 바깥 누르기로 끝. */
-function TextEditor({ layer, zoom, measured, onChange, onDone }: { layer: TextLayer; zoom: number; measured?: Box; onChange: (text: string) => void; onDone: () => void }) {
+function TextEditor({ layer, zoom, onChange, onDone }: { layer: TextLayer; zoom: number; onChange: (text: string) => void; onDone: () => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     // 누른 직후 브라우저가 포커스를 캔버스 밖으로 옮기므로 한 박자 뒤에 잡는다
@@ -78,8 +77,7 @@ function TextEditor({ layer, zoom, measured, onChange, onDone }: { layer: TextLa
     return () => cancelAnimationFrame(frame);
   }, [layer.id]);
   const lines = layer.text.split("\n");
-  const longest = Math.max(...lines.map((l) => l.length), 2);
-  const width = Math.max((measured?.w ?? 0) * zoom, longest * layer.size * zoom * 0.62) + layer.size * zoom;
+  const width = (textSize(layer).w + layer.size) * zoom;
   return (
     <textarea ref={ref} value={layer.text} spellCheck={false} maxLength={500} aria-label="text"
       onChange={(e) => onChange(e.target.value)} onBlur={onDone}
@@ -89,8 +87,8 @@ function TextEditor({ layer, zoom, measured, onChange, onDone }: { layer: TextLa
       }}
       className="absolute z-10 resize-none overflow-hidden border border-dashed border-accent bg-transparent p-0 outline-none"
       style={{
-        left: layer.x * zoom, top: layer.y * zoom, width, height: lines.length * layer.size * 1.15 * zoom + 4,
-        fontSize: layer.size * zoom, lineHeight: 1.15, fontFamily: FONTS[layer.font ?? "sans"], fontWeight: layer.bold ? 700 : 400,
+        left: layer.x * zoom, top: layer.y * zoom, width, height: lines.length * layer.size * LINE_HEIGHT * zoom + 4,
+        fontSize: layer.size * zoom, lineHeight: LINE_HEIGHT, fontFamily: FONTS[layer.font ?? "sans"], fontWeight: layer.bold ? 700 : 400,
         fontStyle: layer.italic ? "italic" : "normal", color: layer.color, background: layer.background ?? "transparent", whiteSpace: "pre",
         caretColor: layer.color, transform: layer.rotation ? `rotate(${layer.rotation}deg)` : undefined, transformOrigin: "0 0",
       }} />
@@ -102,8 +100,8 @@ function TextEditor({ layer, zoom, measured, onChange, onDone }: { layer: TextLa
  * 고르기 · 옮기기 · 크기 바꾸기(손잡이 8개) · 돌리기(위 동그라미) · 점 고치기(두 번 누르기) · 펜 · 그리기 · 맞춤선 · 글자 바로 고치기.
  */
 export function Stage(props: Props) {
-  const { image, zoom, layers, calibration, selectedIds, tool, panning, cloneSource, measured, editingId, nodeEdit, links, statuses,
-    onMeasure, onSelect, onLayers, onDrawn, onClick, onHover, onEditText, onNodeEdit, onPen } = props;
+  const { image, zoom, layers, calibration, selectedIds, tool, panning, cloneSource, editingId, nodeEdit, links, statuses,
+    onSelect, onLayers, onDrawn, onClick, onHover, onEditText, onNodeEdit, onPen } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -154,15 +152,21 @@ export function Stage(props: Props) {
   const single = selected.length === 1 ? selected[0] : null;
   const editing = layers.find((l): l is TextLayer => l.id === editingId && l.kind === "text") ?? null;
   const nodeLayer = nodeEdit ? (layers.find((l): l is PathLayer => l.id === nodeEdit.id && l.kind === "path") ?? null) : null;
-  const frame = selected.length ? unionBox(selected.map((l) => layerBox(l, calibration, measured))) : null;
+  const frame = selected.length ? unionBox(selected.map((l) => layerBox(l, calibration))) : null;
+  /** 누른 요소. 속이 빈 모양은 선 위만 잡히지만, 이미 골라 둔 하나는 상자 안쪽을 눌러도 그것으로 본다. */
+  const pick = (p: Pt): Layer | null => {
+    const hit = hitLayer(layers, p, calibration, tolerance);
+    if (hit || single?.kind !== "path" || single.locked || !frame) return hit;
+    return p.x >= frame.x && p.x <= frame.x + frame.w && p.y >= frame.y && p.y <= frame.y + frame.h ? single : null;
+  };
   const ends = single && (single.kind === "line" || single.kind === "arrow" || single.kind === "inset");
   const showFrame = tool === "select" && !editing && !nodeLayer && frame && !ends && !drag?.mode.startsWith("draw");
 
   const startMove = (p: Pt, ids: string[]) => {
     const originals = layers.filter((l) => ids.includes(l.id));
-    const others = layers.filter((l) => l.visible && !ids.includes(l.id)).map((l) => layerBox(l, calibration, measured));
+    const others = layers.filter((l) => l.visible && !ids.includes(l.id)).map((l) => layerBox(l, calibration));
     const { xs, ys } = snapLines(others, W, H);
-    setDrag({ mode: "move", start: p, originals, box: unionBox(originals.map((l) => layerBox(l, calibration, measured))), xs, ys });
+    setDrag({ mode: "move", start: p, originals, box: unionBox(originals.map((l) => layerBox(l, calibration))), xs, ys });
   };
 
   const down = (e: PointerEvent<SVGSVGElement>) => {
@@ -186,7 +190,7 @@ export function Stage(props: Props) {
       }
       const handle = data.handle as "start" | "end" | "corner" | undefined;
       if (handle && single) return setDrag({ mode: "handle", layer: single, which: handle });
-      const hit = hitLayer(layers, p, calibration, tolerance, measured);
+      const hit = pick(p);
       if (nodeLayer && hit?.id !== nodeLayer.id) onNodeEdit(null);
       if (nodeLayer && hit?.id === nodeLayer.id) return;
       // 묶인 요소는 묶음 전체를(Alt 를 누르면 그 하나만)
@@ -208,7 +212,7 @@ export function Stage(props: Props) {
     }
     if (tool === "text") {
       // 글자 도구로 있는 글자를 누르면 새로 만들지 않고 그 글자를 고친다
-      const hit = hitLayer(layers, p, calibration, tolerance, measured);
+      const hit = hitLayer(layers, p, calibration, tolerance);
       if (hit?.kind === "text") {
         onSelect([hit.id]);
         return onEditText(hit.id);
@@ -303,7 +307,7 @@ export function Stage(props: Props) {
       }
       return onNodeEdit(null);
     }
-    const hit = hitLayer(layers, p, calibration, tolerance, measured);
+    const hit = pick(p);
     if (hit?.kind === "text") {
       onSelect([hit.id]);
       onEditText(hit.id);
@@ -355,7 +359,7 @@ export function Stage(props: Props) {
 
   /** 연결 표시: 끊어진 것은 빨간 점선(딸린 점 → 붙어야 할 자리)과 빨간 테두리, 고른 요소의 연결은 작은 점. */
   const linkMarks = () => {
-    const ctx = { cal: calibration, measured };
+    const ctx = { cal: calibration };
     const RED = "#ff4d4f";
     return links.map((k) => {
       const status = statuses[k.id] ?? "ok";
@@ -367,7 +371,7 @@ export function Stage(props: Props) {
         if (!a || !(selectedIds.includes(k.from) || selectedIds.includes(k.to))) return null;
         return <circle key={k.id} cx={a.x} cy={a.y} r={3.5 / zoom} fill="#3ecf8e" stroke="#ffffff" strokeWidth={1 / zoom} pointerEvents="none" />;
       }
-      const b = layerBox(from, calibration, measured);
+      const b = layerBox(from, calibration);
       return (
         <g key={k.id} pointerEvents="none">
           <rect x={b.x - 3 / zoom} y={b.y - 3 / zoom} width={b.w + 6 / zoom} height={b.h + 6 / zoom} fill="none" stroke={RED} strokeWidth={2 / zoom} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />
@@ -403,10 +407,10 @@ export function Stage(props: Props) {
       <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full touch-none select-none"
         style={{ cursor: tool === "select" ? "default" : tool === "eyedropper" ? "copy" : tool === "text" ? "text" : "crosshair", pointerEvents: panning ? "none" : "auto" }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { onHover(null); setCursor(null); }} onDoubleClick={doubleClick}>
-        {layers.map((l) => (l.id === editing?.id ? null : <LayerShape key={l.id} layer={l} calibration={calibration} image={imageInfo} onMeasure={onMeasure} />))}
+        {layers.map((l) => (l.id === editing?.id ? null : <LayerShape key={l.id} layer={l} calibration={calibration} image={imageInfo} />))}
         {selected.length > 1 || showFrame ? null : selected.map((l) => {
           if (l.id === editing?.id || l.id === nodeLayer?.id) return null;
-          const b = layerBox(l, calibration, measured);
+          const b = layerBox(l, calibration);
           return <rect key={l.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={BLUE} strokeWidth={1 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`} pointerEvents="none" />;
         })}
         {linkMarks()}
@@ -435,7 +439,7 @@ export function Stage(props: Props) {
         ) : null}
       </svg>
       {editing ? (
-        <TextEditor layer={editing} zoom={zoom} measured={measured[editing.id]}
+        <TextEditor layer={editing} zoom={zoom}
           onChange={(text) => onLayers([{ ...editing, text }], false)} onDone={() => onEditText(null)} />
       ) : null}
     </div>

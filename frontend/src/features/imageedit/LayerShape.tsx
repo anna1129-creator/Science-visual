@@ -1,40 +1,22 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { insetBox, type Box } from "./geometry";
-import type { Calibration, FontKey, Layer, TextLayer } from "./types";
+import { insetBox } from "./geometry";
+import { FONTS, LINE_HEIGHT, textSize } from "./textSize";
+import type { Calibration, Layer, TextLayer } from "./types";
 
-/** 글꼴(서버 render.py FAMILIES 와 같은 순서, 뒤는 한중일 대체 글꼴). */
-export const FONTS: Record<FontKey, string> = {
-  sans: "'DejaVu Sans', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif",
-  arial: "Arial, 'Liberation Sans', 'DejaVu Sans', 'Malgun Gothic', sans-serif",
-  serif: "'Times New Roman', 'DejaVu Serif', 'Batang', serif",
-};
-export const FONT = FONTS.sans;
-
-/** 글자: 실제 크기를 재서 배경 상자(서버 bbox pad 0.15)와 고르기 상자에 쓴다. */
-function TextShape({ layer, onMeasure }: { layer: TextLayer; onMeasure?: (id: string, box: Box) => void }) {
-  const ref = useRef<SVGTextElement>(null);
-  const [box, setBox] = useState<Box | null>(null);
-  const key = `${layer.text}|${layer.size}|${layer.font}|${layer.bold}|${layer.italic}|${layer.x}|${layer.y}`;
+/** 글자: 배경 상자는 서버 bbox pad 0.15 와 같게. */
+function TextShape({ layer }: { layer: TextLayer }) {
   const turn = layer.rotation ? `rotate(${layer.rotation} ${layer.x} ${layer.y})` : undefined;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const b = el.getBBox();
-    const next = { x: b.x, y: b.y, w: b.width, h: b.height };
-    setBox(next);
-    onMeasure?.(layer.id, next);
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const pad = layer.size * 0.15;
+  const size = layer.background ? textSize(layer) : null;
   const lines = layer.text.split("\n");
   return (
     <g opacity={layer.opacity} transform={turn}>
-      {layer.background && box ? <rect x={box.x - pad} y={box.y - pad} width={box.w + pad * 2} height={box.h + pad * 2} fill={layer.background} /> : null}
-      <text ref={ref} x={layer.x} y={layer.y} fill={layer.color} fontSize={layer.size} fontFamily={FONTS[layer.font ?? "sans"]}
+      {layer.background && size ? <rect x={layer.x - pad} y={layer.y - pad} width={size.w + pad * 2} height={size.h + pad * 2} fill={layer.background} /> : null}
+      <text x={layer.x} y={layer.y} fill={layer.color} fontSize={layer.size} fontFamily={FONTS[layer.font ?? "sans"]}
         fontWeight={layer.bold ? 700 : 400} fontStyle={layer.italic ? "italic" : "normal"} dominantBaseline="text-before-edge" style={{ whiteSpace: "pre" }}>
         {lines.map((line, i) => (
-          <tspan key={i} x={layer.x} dy={i === 0 ? 0 : layer.size * 1.15}>{line || " "}</tspan>
+          <tspan key={i} x={layer.x} dy={i === 0 ? 0 : layer.size * LINE_HEIGHT}>{line || " "}</tspan>
         ))}
       </text>
     </g>
@@ -51,14 +33,13 @@ interface Props {
   calibration: Calibration | null;
   /** 확대 삽입용: 지금 그림(보정까지 끝난 것)의 주소와 크기. */
   image?: { url: string; width: number; height: number } | null;
-  onMeasure?: (id: string, box: Box) => void;
 }
 
 /** 레이어 하나를 SVG 로(서버 내보내기 render.py 와 같은 기준: 글자 (x, y) 는 왼쪽 위, 축척 막대 (x, y) 는 왼쪽 아래). */
-export function LayerShape({ layer, calibration, image, onMeasure }: Props) {
+export function LayerShape({ layer, calibration, image }: Props) {
   if (!layer.visible) return null;
   const o = layer.opacity;
-  if (layer.kind === "text") return <TextShape layer={layer} onMeasure={onMeasure} />;
+  if (layer.kind === "text") return <TextShape layer={layer} />;
   if (layer.kind === "line" || layer.kind === "arrow") {
     const dash = layer.dash ? `${layer.width * 4} ${layer.width * 3}` : undefined;
     if (layer.kind === "line") return <line x1={layer.x1} y1={layer.y1} x2={layer.x2} y2={layer.y2} stroke={layer.color} strokeWidth={layer.width} strokeDasharray={dash} opacity={o} />;
@@ -110,7 +91,7 @@ export function LayerShape({ layer, calibration, image, onMeasure }: Props) {
     <g opacity={o}>
       <rect x={layer.x} y={layer.y - layer.thickness} width={len} height={layer.thickness} fill={layer.color} />
       {layer.show_label ? (
-        <text x={layer.x + len / 2} y={layer.y - layer.thickness - layer.label_size * 0.25} fill={layer.color} fontSize={layer.label_size} fontFamily={FONT}
+        <text x={layer.x + len / 2} y={layer.y - layer.thickness - layer.label_size * 0.25} fill={layer.color} fontSize={layer.label_size} fontFamily={FONTS.sans}
           textAnchor="middle" dominantBaseline="text-after-edge">
           {`${layer.length} ${calibration.unit}`}
         </text>

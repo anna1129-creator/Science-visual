@@ -326,3 +326,24 @@ async def test_text_options_and_dashes_export(client):
     assert Image.open(io.BytesIO((await client.get(f"/image-docs/{doc['id']}/export?format=png")).content)).size == (70, 50)
     bad = await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {"adjust": {"black": 200, "white": 100}}})
     assert bad.status_code == 422
+
+
+def _ink(text: str, **extra) -> tuple[int, int, int, int]:
+    """글자 레이어만 그렸을 때 칠해진 부분의 (왼쪽, 위, 오른쪽, 아래)."""
+    spec = {"dpi": 300, "layers": [{"id": "t", "kind": "text", "x": 200, "y": 200, "text": text, "size": 100, "color": "#000000", **extra}]}
+    out = np.asarray(render.overlay_rgba(spec, 600, 600))[..., 3]
+    ys, xs = np.nonzero(out > 128)
+    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+
+
+def test_text_sits_where_the_browser_puts_it():
+    """화면(text-before-edge)과 같은 자리: 밑줄은 y + 글꼴 ascent × 크기, 돌리면 왼쪽 위를 축으로."""
+    assert abs(_ink("H")[3] - (200 + 92.8)) <= 2
+    assert abs(_ink("H", font="serif", bold=True)[3] - (200 + render.font_extent("serif", True, False)[0] * 100)) <= 2
+    assert abs(_ink("H\nH")[3] - (200 + 92.8 + 115)) <= 2
+    # 배경 상자: 위 · 아래로 글꼴 높이 + 여백 0.15
+    left, top, right, bottom = _ink("H\nHH", background="#ffffff")
+    assert abs(left - 185) <= 1 and abs(top - 185) <= 1 and abs(bottom - (200 + (0.928 + 0.236 + 1.15 + 0.15) * 100)) <= 2
+    assert right - _ink("HH")[2] in range(8, 30)
+    # 시계 방향 90°: 밑줄이 왼쪽으로 간다
+    assert abs(_ink("H", rotation=90)[0] - (200 - 92.8)) <= 2

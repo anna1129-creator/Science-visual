@@ -7,6 +7,8 @@
 import hashlib
 import io
 from datetime import UTC, datetime
+from functools import lru_cache
+from math import cos, radians, sin
 from pathlib import Path
 
 import matplotlib
@@ -17,7 +19,9 @@ import numpy as np  # noqa: E402
 from matplotlib import rc_context  # noqa: E402
 from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.patches import Ellipse, FancyArrowPatch, PathPatch, Rectangle  # noqa: E402
+from matplotlib.font_manager import FontProperties, findfont, get_font  # noqa: E402
+from matplotlib.ft2font import FT2Font, LoadFlags  # noqa: E402
+from matplotlib.patches import Ellipse, FancyArrowPatch, PathPatch, Polygon, Rectangle  # noqa: E402
 from matplotlib.path import Path as MplPath  # noqa: E402
 from PIL import Image  # noqa: E402
 
@@ -26,6 +30,7 @@ from app.imageedit import pathdata, pixels  # noqa: E402
 from app.imageedit.schemas import PARTIAL_OPS  # noqa: E402
 
 MAX_IMAGE_PIXELS = 100_000_000
+LINE_HEIGHT = 1.15  # 글자 줄 간격(화면 textSize.ts 와 같게)
 CONVERT_MODES = {"P", "PA", "CMYK", "YCbCr", "LAB", "HSV", "RGBX", "La"}
 MEDIA = {"png": "image/png", "tiff": "image/tiff", "svg": "image/svg+xml", "pdf": "application/pdf", "json": "application/json"}
 
@@ -38,7 +43,7 @@ class InsetError(ValueError):
     """확대 삽입의 원래 네모가 그림 밖."""
 
 
-# 글꼴 이름(앞에서부터 이 컴퓨터에 있는 것). 화면 LayerShape.tsx FONTS 와 같은 순서.
+# 글꼴 이름(앞에서부터 이 컴퓨터에 있는 것). 화면 textSize.ts FONTS 와 같은 순서.
 FAMILIES = {"sans": ["DejaVu Sans"], "arial": ["Arial", "Liberation Sans", "DejaVu Sans"], "serif": ["Times New Roman", "DejaVu Serif"]}
 
 
@@ -81,6 +86,26 @@ def scale_bar_label(layer: dict, calibration: dict) -> str:
     return f"{layer['length']:g} {calibration['unit']}"
 
 
+@lru_cache(maxsize=32)
+def _face_path(font: str, bold: bool, italic: bool) -> str:
+    return findfont(FontProperties(family=FAMILIES[font], weight="bold" if bold else "normal", style="italic" if italic else "normal"))
+
+
+def font_extent(font: str, bold: bool, italic: bool) -> tuple[float, float]:
+    """(위쪽 끝 → 밑줄, 밑줄 → 아래쪽 끝), 글자 크기에 대한 비율. 브라우저와 같은 글꼴 값."""
+    face = get_font(_face_path(font, bold, italic))
+    return face.ascender / face.units_per_EM, -face.descender / face.units_per_EM
+
+
+@lru_cache(maxsize=1024)
+def left_gap(line: str, font: str, bold: bool, italic: bool) -> float:
+    """첫 글자의 왼쪽 빈틈, 글자 크기에 대한 비율(글꼴에 없는 글자는 0). get_font 는 가로 값을 8로 나눠 주므로 직접 연다."""
+    face = FT2Font(_face_path(font, bold, italic), hinting_factor=1)
+    if not line or not face.get_char_index(ord(line[0])):
+        return 0.0
+    return face.load_char(ord(line[0]), flags=LoadFlags.NO_SCALE).horiBearingX / face.units_per_EM
+
+
 def _layer_texts(spec: dict) -> list[str]:
     out = [layer["text"] for layer in spec.get("layers", []) if layer["kind"] == "text"]
     if spec.get("calibration"):
@@ -118,7 +143,38 @@ def mpl_path(d: str) -> MplPath:
     return MplPath(verts, codes)
 
 
-def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = None) -> None:
+def _draw_text(ax, layer: dict, family: list[str], dpi: int, z: int, raster: bool) -> None:
+    """글자. matplotlib 의 va="top" 은 글자 'l' 높이 기준이라 화면보다 올라가므로 줄마다 밑줄 자리를 직접 정한다(화면 textSize.ts 와 같은 계산)."""
+    size, alpha = layer["size"], layer.get("opacity", 1)
+    face = (layer.get("font", "sans"), bool(layer.get("bold")), bool(layer.get("italic")))
+    up, down = font_extent(*face)
+    turn = radians(layer.get("rotation", 0))
+
+    def at(dx: float, dy: float) -> tuple[float, float]:
+        """글자 왼쪽 위에서 (dx, dy) 만큼 간 점을, 왼쪽 위를 축으로 시계 방향으로 돌린 자리."""
+        return layer["x"] + dx * cos(turn) - dy * sin(turn), layer["y"] + dx * sin(turn) + dy * cos(turn)
+
+    lines = layer["text"].split("\n")
+    drawn = [ax.text(*at(0, (up + i * LINE_HEIGHT) * size), line, fontsize=_pt(size, dpi), color=layer["color"], alpha=alpha,
+                     fontweight="bold" if layer.get("bold") else "normal", fontstyle="italic" if layer.get("italic") else "normal",
+                     va="baseline", ha="left", fontfamily=family, zorder=z) for i, line in enumerate(lines)]
+    if layer.get("background"):
+        renderer = FigureCanvasAgg(ax.figure).get_renderer()
+        width = max(t.get_window_extent(renderer).width for t in drawn) * dpi / ax.figure.dpi
+        pad = size * 0.15
+        right, bottom = width + pad, ((len(lines) - 1) * LINE_HEIGHT + up + down) * size + pad
+        ax.add_patch(Polygon([at(-pad, -pad), at(right, -pad), at(right, bottom), at(-pad, bottom)], closed=True,
+                             facecolor=layer["background"], edgecolor="none", linewidth=0, alpha=alpha, zorder=z - 0.5))
+    for t, line in zip(drawn, lines, strict=True):
+        t.set(rotation=-layer.get("rotation", 0), rotation_mode="anchor")
+        if raster and turn:
+            # matplotlib 의 픽셀 그리기는 첫 글자의 왼쪽 빈틈을 돌리지 않고 더한다(SVG · PDF 는 맞음) → 그만큼 되돌림
+            gap = left_gap(line, *face) * size
+            x, y = t.get_position()
+            t.set_position((x - gap * (1 - cos(turn)), y + gap * sin(turn)))
+
+
+def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = None, raster: bool = False) -> None:
     """레이어를 목록 순서대로(zorder = 순서, 뒤에 있는 것이 위). 화면 LayerShape.tsx 와 같은 기준."""
     dpi = spec.get("dpi", 300)
     cal = spec.get("calibration")
@@ -129,14 +185,7 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
         alpha = layer.get("opacity", 1)
         kind = layer["kind"]
         if kind == "text":
-            family = FAMILIES[layer.get("font", "sans")] + extra
-            box = None
-            if layer.get("background"):
-                box = {"boxstyle": "square,pad=0.15", "facecolor": layer["background"], "edgecolor": "none", "alpha": alpha}
-            ax.text(layer["x"], layer["y"], layer["text"], fontsize=_pt(layer["size"], dpi), color=layer["color"], alpha=alpha,
-                    fontweight="bold" if layer.get("bold") else "normal", fontstyle="italic" if layer.get("italic") else "normal",
-                    va="top", ha="left", fontfamily=family, linespacing=1.15, bbox=box, zorder=z,
-                    rotation=-layer.get("rotation", 0), rotation_mode="anchor")
+            _draw_text(ax, layer, FAMILIES[layer.get("font", "sans")] + extra, dpi, z, raster)
         elif kind == "line":
             ax.plot([layer["x1"], layer["x2"]], [layer["y1"], layer["y2"]], color=layer["color"], alpha=alpha,
                     linewidth=_pt(layer["width"], dpi), solid_capstyle="butt", linestyle=(0, (4, 3)) if layer.get("dash") else "-", zorder=z)
@@ -202,7 +251,7 @@ def overlay_rgba(spec: dict, width: int, height: int, base: np.ndarray | None = 
     dpi = spec.get("dpi", 300)
     with rc_context(RC):
         fig, ax = _figure(width, height, dpi, transparent=True)
-        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base)
+        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base, raster=True)
         canvas = FigureCanvasAgg(fig)
         canvas.draw()
         buf = np.asarray(canvas.buffer_rgba())

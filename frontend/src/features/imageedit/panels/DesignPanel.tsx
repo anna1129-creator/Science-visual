@@ -45,11 +45,10 @@ function Tile({ layers, box, calibration, label, on, onEnter, onLeave, onPick }:
  * 디자인 고르기: 캔버스에서 고른 요소(여러 개도)의 예시를 여러 개 보여 주고, 고르면 그 요소만 바뀐다.
  * 예시에 마우스를 올리면 그림 안에서 미리 보고, 마음에 드는 게 없으면 위 옵션 막대에서 직접 고친다.
  */
-export function DesignPanel({ layers, selectedIds, calibration, measured, onPreview, onApply }: {
+export function DesignPanel({ layers, selectedIds, calibration, onPreview, onApply }: {
   layers: Layer[];
   selectedIds: string[];
   calibration: Calibration | null;
-  measured: Record<string, Box>;
   onPreview: (layers: Layer[] | null) => void;
   onApply: (layers: Layer[]) => void;
 }) {
@@ -61,8 +60,7 @@ export function DesignPanel({ layers, selectedIds, calibration, measured, onPrev
   if (!selected.length) {
     return <p className="p-3 text-[12px] text-muted">{t("ds.empty")}</p>;
   }
-  // 바뀐 글자는 잰 크기가 아직 없어 어림 상자로
-  const boxOf = (ls: Layer[], useMeasured = true) => unionBox(ls.map((l) => layerBox(l, calibration, useMeasured ? measured : undefined))) ?? { x: 0, y: 0, w: 10, h: 10 };
+  const boxOf = (ls: Layer[]) => unionBox(ls.map((l) => layerBox(l, calibration))) ?? { x: 0, y: 0, w: 10, h: 10 };
   const label = (v: Variant) => t(v.label as MessageKey, v.params);
   const ids = selected.map((l) => l.id);
   return (
@@ -76,7 +74,7 @@ export function DesignPanel({ layers, selectedIds, calibration, measured, onPrev
         {variants.map((v) => {
           const changed = selected.map((l) => v.apply(l));
           return (
-            <Tile key={v.key} layers={changed} box={boxOf(changed, false)} calibration={calibration} label={label(v)}
+            <Tile key={v.key} layers={changed} box={boxOf(changed)} calibration={calibration} label={label(v)}
               onEnter={() => onPreview(applyVariant(layers, ids, v))} onLeave={() => onPreview(null)}
               onPick={() => {
                 onPreview(null);

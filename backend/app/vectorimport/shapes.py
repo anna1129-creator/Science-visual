@@ -4,9 +4,10 @@
 """
 
 from dataclasses import dataclass, field
-from math import hypot
 
 from PIL import Image
+
+from .simplify import recognize
 
 MAX_LAYERS = 3000
 MAX_D = 100_000
@@ -189,6 +190,9 @@ class Collector:
         for layer in self.out.layers:
             layer.pop("_style", None)
             layer.pop("_end", None)
+            if layer["kind"] == "text":
+                layer["text"] = layer["text"].rstrip()  # 끝 빈칸이 있으면 가운데가 어긋난다
+        self.out.layers = recognize(self.out.layers)
         return self.out
 
 
@@ -214,7 +218,3 @@ def base_png(c: Collected) -> bytes:
     buf = io.BytesIO()
     canvas.save(buf, format="PNG", dpi=(c.dpi, c.dpi))
     return buf.getvalue()
-
-
-def dist(p, q) -> float:
-    return hypot(p[0] - q[0], p[1] - q[1])
