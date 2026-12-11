@@ -215,7 +215,7 @@ def _duration(ffmpeg: str, path: Path) -> float:
     return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
 
 
-def assemble(work: Path, clips: list[Path], titles: list[tuple[str, str]], out: Path, *, label: bool = True, show_titles: bool = True,
+def assemble(work: Path, clips: list[Path], titles: list[tuple[str, str]], out: Path, *, label: bool = False, show_titles: bool = True,
              transition: str = "fade", music: str | None = None, sfx: bool = False) -> None:
     """토막마다 1920×1080 · 24fps 로 맞추고 제목 · AI 표시를 얹은 뒤, 겹쳐 바뀌기(또는 바로 자르기)로 이어 붙인다.
     AI 토막의 소리는 빼고, music · sfx 가 있으면 SVS 가 합성한 소리(app/audio)를 넣는다."""

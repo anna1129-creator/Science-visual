@@ -9,7 +9,7 @@ import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 
 const RESOLUTION = "1080p" as const;
-const DEFAULT_OPTIONS: CinematicOptions = { label: true, titles: true, transition: "fade", music: null, sfx: false };
+const DEFAULT_OPTIONS: CinematicOptions = { label: false, titles: true, transition: "fade", music: null, sfx: false };
 const MOODS: MusicMood[] = ["ambient", "space_drone", "nebula", "warm_pad", "tension", "quiet"];
 
 /** 참고 그림: 줄거리의 배경 틀(다큐 틀, 서버가 정함) · 자막 없음 · 잡음 제거(AI 참고용이라 PREVIEW 표시 없음), 640×360 · 표본 24(CPU 로 한 장 1분 안팎). */

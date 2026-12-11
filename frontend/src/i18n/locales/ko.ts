@@ -233,7 +233,7 @@ export const ko: Messages = {
   "cine.resetPrompt": "자동 연출로 되돌리기",
   "cine.make": "이대로 만들기 (요금 확인)",
   "cine.editNote": "장면을 펼치면 AI 에 보낼 연출 글(영어)을 보고 고칠 수 있어요. 고치면 요금 확인을 다시 받아요.",
-  "cine.optLabel": "AI 영상 표시",
+  "cine.optLabel": "영상에 'AI-generated' 글자 보이기 (기본 꺼짐, 보이지 않는 SynthID 는 남아요)",
   "cine.optTitles": "장면 제목",
   "cine.optFade": "장면 사이 부드럽게 바꾸기",
   "cine.music": "배경음악",

@@ -46,7 +46,7 @@ RUN_ID = re.compile(r"^[0-9]{14}_[0-9a-f]{6}$")
 
 
 class AssembleOptions(BaseModel):
-    label: bool = True  # 'AI 로 만든 연출 영상' 표시
+    label: bool = False  # 화면에 보이는 'AI 로 만든 연출 영상' 글자(12/11 사용자 결정: 기본 끔). SynthID · 기록은 그대로
     titles: bool = True  # 장면 제목(처음 몇 초)
     transition: Literal["fade", "cut"] = "fade"
     music: Mood | None = None  # 합성 배경음(없으면 소리 없음)

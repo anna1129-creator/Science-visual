@@ -232,7 +232,7 @@ export const en = {
   "cine.resetPrompt": "Back to automatic direction",
   "cine.make": "Make it (check cost)",
   "cine.editNote": "Open a scene to see and edit the direction text sent to the AI (English). Editing asks for cost approval again.",
-  "cine.optLabel": "AI video label",
+  "cine.optLabel": "Show \"AI-generated\" text on the video (off by default; the invisible SynthID mark stays)",
   "cine.optTitles": "Scene titles",
   "cine.optFade": "Smooth transitions",
   "cine.music": "Music",
