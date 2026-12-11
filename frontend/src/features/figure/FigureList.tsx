@@ -9,6 +9,7 @@ import { figures as figureApi, imageDocs, projects as projectApi } from "@/lib/a
 import type { ImageDoc } from "@/features/imageedit/types";
 import type { FigureInfo, ProjectSummary } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
+import { rasterizeSvg } from "./rasterizeSvg";
 
 /** 논문 그림 목록 · 새 그림. */
 export function FigureList() {
@@ -48,7 +49,9 @@ export function FigureList() {
     if (!file || !projectId) return;
     setOpening(true);
     try {
-      const asset = await figureApi.upload(projectId, file);
+      // SVG 는 브라우저가 고해상도 PNG 로 그려서 올린다(레이어는 내보낼 때 다시 벡터)
+      const image = /\.svg$/i.test(file.name) || file.type === "image/svg+xml" ? await rasterizeSvg(file) : file;
+      const asset = await figureApi.upload(projectId, image);
       const doc = await imageDocs.create(projectId, file.name.replace(/\.[^.]+$/, "") || "Image", asset.id);
       router.push(`/figure/image/${doc.id}`);
     } catch (e) {
@@ -99,7 +102,7 @@ export function FigureList() {
           <Button variant="primary" disabled={!projectId || opening} onClick={() => fileInput.current?.click()}>
             {opening ? t("common.loading") : t("ie.open")}
           </Button>
-          <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff" className="hidden" onChange={(e) => {
+          <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.svg" className="hidden" onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             void openImage(file);

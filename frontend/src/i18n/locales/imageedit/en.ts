@@ -1,7 +1,7 @@
 /** 그림 파일 편집기 화면 · 오류. */
 export const imageeditEn = {
   "ie.listTitle": "Edit an image file",
-  "ie.listIntro": "Open a PNG, JPG or TIFF figure and edit it like a photo editor: crop, rotate, brightness, text, arrows, scale bars. The original file is never changed.",
+  "ie.listIntro": "Open a PNG, JPG, TIFF or SVG figure and edit it like a photo editor: crop, rotate, brightness, text, arrows, scale bars. The original file is never changed.",
   "ie.open": "Open image file",
   "ie.empty": "No edited images yet.",
   "ie.undo": "Undo",
