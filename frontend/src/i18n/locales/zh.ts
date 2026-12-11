@@ -3,9 +3,9 @@ import { renderingZh } from "./rendering/zh";
 import { chiralZh } from "./chiral/zh";
 import { ragZh } from "./rag/zh";
 import { chatZh } from "./chat/zh";
-import type { Messages } from "../messages";
 
-export const zh: Messages = {
+/** 보관용(2026-12-11부터 화면 목록에서 뺌, 더 고치지 않음). 다시 켜려면 messages.ts LOCALES · catalog.ts 에 넣고 빠진 글을 채운다. */
+export const zh: Record<string, string> = {
   "app.name": "Science Visual Studio",
   "app.tagline": "基于真实科学数据的精确三维可视化",
 

@@ -1,6 +1,5 @@
-import type { chatEn } from "./en";
-
-export const chatJa: Record<keyof typeof chatEn, string> = {
+/** 보관용(2026-12-11부터 화면 목록에서 뺌, 더 고치지 않음). 다시 켜려면 messages.ts LOCALES · catalog.ts 에 넣고 빠진 글을 채운다. */
+export const chatJa: Record<string, string> = {
   "chat.tab": "言葉で編集",
   "chat.about": "変えたいことを書いてください。ルールだけで理解し、外部には送りません。足りない情報は選択欄で尋ね、[適用]を押すまで変わりません(Ctrl+Z で元に戻せます)。",
   "chat.placeholder": "例: 色を変更 · 左手の粒子をもっと速く回転 · 2番目のシーンをズーム · 3番目のシーンを6秒に",

@@ -4,11 +4,10 @@ export type MessageKey = keyof typeof en;
 export type Messages = Record<MessageKey, string>;
 export type Params = Record<string, unknown>;
 
+/** 화면에서 고를 수 있는 언어. 일본어 · 중국어(locales/ja.ts · zh.ts)는 2026-12-11부터 목록에서 빼고 보관만 한다(고치지 않음). */
 export const LOCALES = [
   { code: "en", label: "English" },
   { code: "ko", label: "한국어" },
-  { code: "zh-CN", label: "简体中文" },
-  { code: "ja", label: "日本語" },
 ] as const;
 
 export type Locale = (typeof LOCALES)[number]["code"];
@@ -19,14 +18,12 @@ export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((l) => l.code === value);
 }
 
-/** 처음 열 때 언어: 고른 적이 있으면 그 언어, 없으면 브라우저 언어 순서대로(ko · ja · zh · en), 그것도 없으면 영어. */
+/** 처음 열 때 언어: 고른 적이 있으면 그 언어, 없으면 브라우저 언어 순서대로(ko · en), 그것도 없으면 영어. 예전에 고른 일본어 · 중국어는 영어로. */
 export function pickLocale(saved: unknown, languages: readonly string[]): Locale {
   if (isLocale(saved)) return saved;
   for (const language of languages) {
     const tag = language.toLowerCase();
     if (tag.startsWith("ko")) return "ko";
-    if (tag.startsWith("ja")) return "ja";
-    if (tag.startsWith("zh")) return "zh-CN";
     if (tag.startsWith("en")) return "en";
   }
   return DEFAULT_LOCALE;

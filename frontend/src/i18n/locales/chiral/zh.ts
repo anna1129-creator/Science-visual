@@ -1,6 +1,5 @@
-import type { chiralEn } from "./en";
-
-export const chiralZh: Record<keyof typeof chiralEn, string> = {
+/** 보관용(2026-12-11부터 화면 목록에서 뺌, 더 고치지 않음). 다시 켜려면 messages.ts LOCALES · catalog.ts 에 넣고 빠진 글을 채운다. */
+export const chiralZh: Record<string, string> = {
   "hierarchy.addChiral": "手性结构 (nm)",
   "hierarchy.chiralPreset": "示例 · {name}",
 

@@ -50,7 +50,7 @@ describe("locales", () => {
   });
 
   it("names every language in its own script", () => {
-    expect(LOCALES.map((l) => l.label)).toEqual(["English", "한국어", "简体中文", "日本語"]);
+    expect(LOCALES.map((l) => l.label)).toEqual(["English", "한국어"]);
   });
 
   it("product name is never translated", () => {
@@ -105,9 +105,11 @@ describe("fill", () => {
 
 describe("helpers", () => {
   it("pickLocale follows the saved choice, then the browser language", () => {
-    expect(pickLocale("ja", ["ko-KR"])).toBe("ja");
+    expect(pickLocale("en", ["ko-KR"])).toBe("en");
     expect(pickLocale(null, ["ko-KR", "en-US"])).toBe("ko");
-    expect(pickLocale(null, ["fr-FR", "zh-TW"])).toBe("zh-CN");
+    // 목록에서 뺀 일본어 · 중국어: 예전에 고른 값이 남아 있어도 다음 브라우저 언어로
+    expect(pickLocale("ja", ["ko-KR"])).toBe("ko");
+    expect(pickLocale(null, ["zh-TW", "en-US"])).toBe("en");
     expect(pickLocale("xx", ["en-GB"])).toBe("en");
     expect(pickLocale(null, ["fr-FR"])).toBe("en");
     expect(pickLocale(null, [])).toBe("en");
@@ -115,7 +117,8 @@ describe("helpers", () => {
 
   it("isLocale", () => {
     expect(isLocale("ko")).toBe(true);
-    expect(isLocale("zh-CN")).toBe(true);
+    expect(isLocale("zh-CN")).toBe(false);
+    expect(isLocale("ja")).toBe(false);
     expect(isLocale("fr")).toBe(false);
     expect(isLocale(null)).toBe(false);
   });

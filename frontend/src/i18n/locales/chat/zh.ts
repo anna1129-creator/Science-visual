@@ -1,6 +1,5 @@
-import type { chatEn } from "./en";
-
-export const chatZh: Record<keyof typeof chatEn, string> = {
+/** 보관용(2026-12-11부터 화면 목록에서 뺌, 더 고치지 않음). 다시 켜려면 messages.ts LOCALES · catalog.ts 에 넣고 빠진 글을 채운다. */
+export const chatZh: Record<string, string> = {
   "chat.tab": "用文字编辑",
   "chat.about": "写下要修改的内容。只按规则理解,不会发送到外部。缺少的信息会用选择栏询问,按[应用]之前不会改变(Ctrl+Z 可撤销)。",
   "chat.placeholder": "例: 更改颜色 · 让左手粒子转得更快 · 放大第2个镜头 · 第3个镜头改为6秒",

@@ -1,6 +1,5 @@
-import type { ragEn } from "./en";
-
-export const ragZh: Record<keyof typeof ragEn, string> = {
+/** 보관용(2026-12-11부터 화면 목록에서 뺌, 더 고치지 않음). 다시 켜려면 messages.ts LOCALES · catalog.ts 에 넣고 빠진 글을 채운다. */
+export const ragZh: Record<string, string> = {
   "rag.title": "向论文提问",
   "rag.about": "在本机为 PDF 建立索引（免费），只把与问题相关的段落发送给 AI。回答中的引文都会与 PDF 原文核对。",
   "rag.index": "为此 PDF 建立索引",

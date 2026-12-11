@@ -1,6 +1,5 @@
-import type { publicationEn } from "./en";
-
-export const publicationJa: Record<keyof typeof publicationEn, string> = {
+/** 보관용(2026-12-11부터 화면 목록에서 뺌, 더 고치지 않음). 다시 켜려면 messages.ts LOCALES · catalog.ts 에 넣고 빠진 글을 채운다. */
+export const publicationJa: Record<string, string> = {
   "editor.publication": "投稿先の規定",
   "render.denoisePolicy": "投稿先の規定：{level} · {state}",
   "error.publication_not_confirmed": "この AI 機能は、先に投稿先の規定の確認が必要です。「投稿先の規定」タブで確認してください。",
