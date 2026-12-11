@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.lazy import lazy
 from app.config import Settings
 from app.costs import service as cs
 from app.deps import get_session, get_settings
@@ -26,7 +27,10 @@ from app.papers import library
 from app.papers.router import FEATURE, _ai_error, _charge, _pdf, _project
 from app.projects.scene import Scene
 from app.publication import rules as publication_rules
-from app.rag import embed, index, qa
+
+embed = lazy("app.rag.embed")
+index = lazy("app.rag.index")
+qa = lazy("app.rag.qa")
 
 router = APIRouter(tags=["rag"])
 PAGES_FILE = "rag_pages.json"

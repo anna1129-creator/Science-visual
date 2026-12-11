@@ -1,5 +1,7 @@
 """분자 파일(MOL · SDF · PDB) 읽기. 계산은 하지 않고 파일에 적힌 원자 · 결합 · 좌표만 RDKit 으로 읽는다."""
 
+from __future__ import annotations
+
 import logging
 import re
 import threading
@@ -7,17 +9,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
-from rdkit import Chem, rdBase
-from rdkit.Chem.rdMolDescriptors import CalcMolFormula
 
+from app.lazy import lazy
 from app.datasets.issues import DataError
+
+Chem = lazy("rdkit.Chem")
+rdBase = lazy("rdkit.rdBase")
+rdMolDescriptors = lazy("rdkit.Chem.rdMolDescriptors")
 
 MOLECULE_FORMATS = ("mol", "sdf", "pdb")
 MAX_ATOMS = 100_000
 MAX_RECORDS = 10_000
 FLAT = 1e-4
 
-rdBase.LogToPythonLogger()
 _logger = logging.getLogger("rdkit")
 _logger.propagate = False
 
@@ -120,4 +124,4 @@ def elements(mol: Chem.Mol) -> np.ndarray:
 
 def formula(mol: Chem.Mol) -> str:
     """분자식(수소 포함, 파일에 있는 원자 기준)."""
-    return CalcMolFormula(mol)
+    return rdMolDescriptors.CalcMolFormula(mol)

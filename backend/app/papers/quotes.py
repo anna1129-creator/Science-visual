@@ -10,7 +10,9 @@ import io
 import re
 import unicodedata
 
-from pypdf import PdfReader
+from app.lazy import lazy
+pypdf = lazy("pypdf")
+
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—−­"), "-")
 _QUOTES = dict.fromkeys(map(ord, "‘’‛′"), "'") | dict.fromkeys(map(ord, "“”″"), '"')
@@ -25,7 +27,7 @@ def normalize(text: str) -> str:
 
 def page_texts(pdf: bytes) -> list[str]:
     """쪽마다 글자(1쪽이 [0])."""
-    reader = PdfReader(io.BytesIO(pdf))
+    reader = pypdf.PdfReader(io.BytesIO(pdf))
     return [page.extract_text() or "" for page in reader.pages]
 
 

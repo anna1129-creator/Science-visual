@@ -8,17 +8,19 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.lazy import lazy
 from app.config import Settings
 from app.datasets.router import clean_filename
 from app.db import utcnow
 from app.deps import get_session, get_settings, get_storage
 from app.errors import api_error
-from app.figures import compose
 from app.figures.models import Figure, FigureAsset
 from app.figures.schemas import AssetOut, FigureIn, FigureOut, FigureSpec, PreviewOut
 from app.projects.models import Project
 from app.render.models import Render
 from app.storage.local import LocalStorage, TooLarge
+
+compose = lazy("app.figures.compose")
 
 router = APIRouter(tags=["figures"])
 IMAGE_FORMATS = {"PNG", "JPEG", "TIFF"}

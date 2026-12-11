@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.lazy import lazy
 from app.cinematic import service as cine
 from app.config import Settings
 from app.costs import service as cs

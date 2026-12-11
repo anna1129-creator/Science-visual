@@ -18,10 +18,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
+from app.lazy import lazy
 from app.charts.schema import ChartSpec
 from app.datasets.units import split_header
+
+pd = lazy("pandas")
 
 TABLE_EXTS = ("csv", "xlsx")
 PREVIEW_ROWS = 50

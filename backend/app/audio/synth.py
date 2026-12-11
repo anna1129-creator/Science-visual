@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from scipy import signal
+
+from app.lazy import lazy
+signal = lazy("scipy.signal")
 
 Mood = Literal["ambient", "space_drone", "nebula", "warm_pad", "tension", "quiet"]
 MOODS: tuple[str, ...] = ("ambient", "space_drone", "nebula", "warm_pad", "tension", "quiet")

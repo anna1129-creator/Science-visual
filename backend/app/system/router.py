@@ -1,7 +1,5 @@
-import numpy
-import rdkit
-import pyvista
-import vtk
+from importlib.metadata import version
+
 from fastapi import APIRouter, Depends, Request
 
 from app import APP_VERSION
@@ -61,7 +59,7 @@ async def health(request: Request):
         "storage": state.storage.kind,
         "job_runner": state.runner.kind,
         "running_jobs": state.runner.running(),
-        "libraries": {"vtk": vtk.vtkVersion.GetVTKVersion(), "pyvista": pyvista.__version__, "numpy": numpy.__version__, "rdkit": rdkit.__version__},
+        "libraries": {name: version(name) for name in ("vtk", "pyvista", "numpy", "rdkit")},  # 설치 정보로(불러오지 않아 켜기가 빠름)
     }
 
 

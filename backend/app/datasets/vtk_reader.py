@@ -1,15 +1,18 @@
+from __future__ import annotations
+
 import re
 import threading
 import warnings
 from pathlib import Path
 
 import numpy as np
-import pyvista as pv
-import vtk
 
+from app.lazy import lazy
 from app.datasets.issues import DataError
 
-vtk.vtkLogger.SetStderrVerbosity(vtk.vtkLogger.VERBOSITY_OFF)
+pv = lazy("pyvista")
+vtk = lazy("vtk")  # 처음 불러올 때 VTK 경고를 끔(app/lazy.py)
+
 
 _LOCK = threading.Lock()
 HEAD_BYTES = 2048

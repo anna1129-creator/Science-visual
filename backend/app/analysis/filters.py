@@ -1,10 +1,14 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
-import pyvista as pv
-import vtk
 
+from app.lazy import lazy
 from app.datasets.issues import DataError
+
+pv = lazy("pyvista")
+vtk = lazy("vtk")
 
 SCALAR = "svs_scalar"
 SEED_RNG = 0

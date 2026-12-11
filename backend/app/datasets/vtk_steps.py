@@ -1,11 +1,15 @@
-import numpy as np
-import pyvista as pv
+from __future__ import annotations
 
+import numpy as np
+
+from app.lazy import lazy
 from app.datasets import display
 from app.datasets import vtk_reader as reader
 from app.datasets.issues import DataError
 from app.datasets.stats import array_stats, bounds_of, is_degenerate
 from app.datasets.units import unit_issues
+
+pv = lazy("pyvista")
 
 
 def step_file(state: dict) -> None:

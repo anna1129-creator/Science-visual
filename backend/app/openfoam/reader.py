@@ -5,14 +5,18 @@
 - 단위는 필드 파일의 dimensions [kg m s K mol A cd] 지수에서 읽는다. 좌표는 OpenFOAM 규약상 m.
 """
 
+from __future__ import annotations
+
 import re
 import shutil
 import zipfile
 from pathlib import Path, PurePosixPath
 
-import pyvista as pv
 
+from app.lazy import lazy
 from app.datasets.issues import DataError
+
+pv = lazy("pyvista")
 
 MAX_FILES = 200_000
 MAX_UNPACKED = 8 * 1024**3

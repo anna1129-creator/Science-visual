@@ -3,8 +3,10 @@
 R/S 는 3D 파일이면 원자 좌표에서, 2D 파일이면 쐐기 결합 표시에서 정한다(파일에 없는 것은 짐작하지 않는다).
 """
 
+from __future__ import annotations
+
 from rdkit import Chem
-from rdkit.Chem import rdCIPLabeler
+from rdkit.Chem import rdCIPLabeler  # INVERT 표가 불러올 때 Chem 을 써서 여기는 바로 불러옴(약 0.6초)
 
 CIP_LIMIT = 1000
 INVERT = {

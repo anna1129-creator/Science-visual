@@ -1,8 +1,12 @@
+from __future__ import annotations
+
 import io
 from pathlib import Path
 
 import numpy as np
-import pyvista as pv
+
+from app.lazy import lazy
+pv = lazy("pyvista")
 
 SAMPLES = {
     "sphere_surface": {
