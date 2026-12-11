@@ -1,4 +1,15 @@
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+/**
+ * 서버 주소. 정해 두지 않았으면 화면 포트 + 5000(3000 → 8000, 3010 → 8010): start.bat 이 다른 앱과 겹치지 않는 짝을 골라 켜도
+ * 다시 빌드하지 않고 서버를 찾는다.
+ */
+export function apiUrlFor(env: string | undefined, port: string | null): string {
+  if (env) return env.replace(/\/$/, "");
+  const p = Number(port);
+  if (Number.isInteger(p) && p >= 3000 && p < 3100) return `http://127.0.0.1:${p + 5000}`;
+  return "http://127.0.0.1:8000";
+}
+
+export const API_URL = apiUrlFor(process.env.NEXT_PUBLIC_API_URL, typeof window === "undefined" ? null : window.location.port);
 
 /** 서버 오류(code + params). 화면이 번역한다. */
 export class ApiError extends Error {
