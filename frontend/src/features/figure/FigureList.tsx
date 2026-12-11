@@ -21,6 +21,7 @@ export function FigureList() {
   const [error, setError] = useState<unknown>(null);
   const [images, setImages] = useState<ImageDoc[]>([]);
   const [opening, setOpening] = useState(false);
+  const [canvasSize, setCanvasSize] = useState("1600x1000");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -56,6 +57,29 @@ export function FigureList() {
     }
   };
 
+  /** 빈 캔버스(모식도): 흰 PNG 를 원본으로 올리고 '설명 그림' 문서로 만든 뒤 '글 → 모식도' 탭으로. */
+  const openBlank = async () => {
+    if (!projectId) return;
+    setOpening(true);
+    try {
+      const [w, h] = canvasSize.split("x").map(Number);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("canvas"))), "image/png"));
+      const asset = await figureApi.upload(projectId, new File([blob], "schematic.png", { type: "image/png" }));
+      const doc = await imageDocs.create(projectId, t("ie.blankName"), asset.id);
+      await imageDocs.save(doc.id, doc.name, { ...doc.spec, content: "illustration" });
+      router.push(`/figure/image/${doc.id}?schematic=1`);
+    } catch (e) {
+      setError(e);
+      setOpening(false);
+    }
+  };
+
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-3 p-4 text-[13px]">
       <h1 className="text-[16px] font-semibold">{t("nav.figure")}</h1>
@@ -80,6 +104,12 @@ export function FigureList() {
             e.target.value = "";
             void openImage(file);
           }} />
+          <Field label={t("ie.blankSize")}>
+            <Select value={canvasSize} onChange={(e) => setCanvasSize(e.target.value)}>
+              {["1600x1000", "1200x1200", "1000x1600", "2400x1000"].map((v) => <option key={v} value={v}>{v.replace("x", " × ")}</option>)}
+            </Select>
+          </Field>
+          <Button disabled={!projectId || opening} onClick={() => void openBlank()}>{t("ie.blank")}</Button>
         </div>
         {images.length === 0 ? <p className="text-[12px] text-muted">{t("ie.empty")}</p> : (
           <ul className="divide-y divide-line rounded border border-line">

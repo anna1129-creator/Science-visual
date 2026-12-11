@@ -11,6 +11,7 @@ import { useShownScene } from "./animation/useShownScene";
 import { AssistantPanel } from "./assistant/AssistantPanel";
 import { ChatEditPanel } from "@/features/studios/chat/ChatEditPanel";
 import { SceneWords } from "./assistant/SceneWords";
+import { SceneFromText } from "./assistant/SceneFromText";
 import { DataPanel } from "./data/DataPanel";
 import { GraphEditor } from "./graph/GraphEditor";
 import { HistoryPanel } from "./history/HistoryPanel";
@@ -187,7 +188,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   }
   const leftLabel: Record<LeftTab, string> = { shapes: t("shapes.tab"), tables: t("dv.tables"), scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
   const rightLabel: Record<RightTab, string> = {
-    build: t("anim.tab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), chat: t("chat.tab"), presets: t("editor.presets"),
+    build: t("anim.tab"), words: t("ft.sceneTab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), chat: t("chat.tab"), presets: t("editor.presets"),
     versions: t("editor.versions"), publication: t("editor.publication"),
   };
   const bottomLabel: Record<BottomTab, string> = { shots: t("shots.tab"), jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
@@ -278,7 +279,8 @@ export function EditorPage({ projectId }: { projectId: number }) {
           {(mode === "animation" || mode === "molecular") && !started && scene.objects.length === 0 && data.datasets.length === 0 ? (
             <StartChooser projectId={projectId}
               onPhoto={() => { setPhotoOpen(true); setLeft("shapes"); setStarted(true); }}
-              onBlank={() => { setPhotoOpen(false); setLeft("shapes"); setStarted(true); }} />
+              onBlank={() => { setPhotoOpen(false); setLeft("shapes"); setStarted(true); }}
+              onText={() => { setRight("words"); setStarted(true); }} />
           ) : null}
           <ColorBar scene={shown.scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={shown.scene} datasets={data.datasets} />
@@ -314,6 +316,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <AnimationPanel projectId={projectId} datasets={data.datasets} series={data.series} flush={save}
             onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} />
         ) : null}
+        {right === "words" ? <SceneFromText projectId={projectId} /> : null}
         {right === "chart" ? <ChartEditor projectId={projectId} /> : null}
         {right === "style" ? <StylePanel /> : null}
         {right === "paper" ? <PaperLibrary compact /> : null}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Select, TextInput } from "@/components/ui";
 import { EditByWords } from "@/features/costs/EditByWords";
+import { TextToDoc } from "@/features/costs/TextToDoc";
 import { useVenueCatalog } from "@/features/editor/publication/publication";
 import { emptyPublication } from "@/features/editor/state/defaults";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -28,7 +29,7 @@ const UNITS = ["nm", "µm", "mm", "Å", "m"];
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 16;
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
-type Tab = "adjust" | "history" | "export";
+type Tab = "adjust" | "history" | "export" | "draw";
 
 async function decode(buffer: ArrayBuffer): Promise<Pixels> {
   const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
@@ -71,6 +72,10 @@ export function ImageEditor({ docId }: { docId: number }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [style, setStyle] = useState<Style>(defaultStyle(1000));
   const [tab, setTab] = useState<Tab>("adjust");
+  useEffect(() => {
+    // 빈 캔버스(모식도)로 만들었으면 '글 → 모식도' 탭부터
+    if (new URLSearchParams(window.location.search).get("schematic")) setTab("draw");
+  }, []);
   const [zoom, setZoom] = useState(1);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
@@ -439,7 +444,8 @@ export function ImageEditor({ docId }: { docId: number }) {
     return `x ${x}, y ${y} px${real} · RGB ${shown.data[i]}, ${shown.data[i + 1]}, ${shown.data[i + 2]}`;
   })();
   const tabs: { key: Tab; label: string }[] = [
-    { key: "adjust", label: t("ie.tab.adjust") }, { key: "history", label: t("ie.tab.history") }, { key: "export", label: t("ie.tab.export") },
+    { key: "adjust", label: t("ie.tab.adjust") }, { key: "history", label: t("ie.tab.history") }, { key: "draw", label: t("ft.schematicTab") },
+    { key: "export", label: t("ie.tab.export") },
   ];
 
   return (
@@ -564,6 +570,16 @@ export function ImageEditor({ docId }: { docId: number }) {
             {tab === "history" ? (
               <HistoryPanel ops={spec.ops} locked={locked} calibration={spec.calibration} onOps={(ops) => commit({ ops })} onLiveOps={(ops) => live({ ops })}
                 onSettle={history.settle} onCalibration={(calibration) => commit({ calibration })} onMeasure={() => pickTool("measure")} />
+            ) : null}
+            {tab === "draw" ? (
+              <TextToDoc<ImageEditSpec> projectId={async () => doc.project_id} task="text_to_schematic" doc={spec}
+                context={{ width: size.width, height: size.height }} locked={Boolean(venue)} lockedReason={t("ie.aiLocked", { venue: venueName ?? "" })}
+                about={t("ft.schematicAbout")} placeholder={t("ft.schematicPlaceholder")}
+                onPreview={(p) => setPreview(p ? normalize(p) : null)}
+                onApply={(p) => {
+                  commit({ layers: normalize(p).layers });
+                  setSelectedIds([]);
+                }} />
             ) : null}
             {tab === "export" ? (
               <ExportPanel venue={venue} venues={(catalog?.venues ?? []).flatMap((v) => (v.id ? [{ id: v.id, name: v.name }] : []))} content={spec.content} locked={locked} partialCount={partialCount} size={size} dpi={spec.dpi}
