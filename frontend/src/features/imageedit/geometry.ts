@@ -1,11 +1,13 @@
-/** 레이어 위치 계산: 자르기 · 회전 · 뒤집기 때 레이어를 같이 옮기기, 고르기(누른 곳의 레이어), 축척 막대 길이. */
-import type { Calibration, EditOp, Layer } from "./types";
+/** 레이어 위치 계산: 자르기 · 회전 · 뒤집기 · 여백 때 레이어를 같이 옮기기, 고르기, 정렬, 축척 막대 길이. */
+import type { Calibration, EditOp, InsetLayer, Layer } from "./types";
 
 type Pt = { x: number; y: number };
+export type Box = { x: number; y: number; w: number; h: number };
 
 /** 그림이 W × H 일 때 op 를 적용하면 점이 어디로 가는지. */
 export function movePoint(p: Pt, op: EditOp, W: number, H: number): Pt {
   if (op.kind === "crop") return { x: p.x - Math.max(0, Math.floor(op.x + 0.5)), y: p.y - Math.max(0, Math.floor(op.y + 0.5)) };
+  if (op.kind === "pad") return { x: p.x + op.left, y: p.y + op.top };
   if (op.kind === "flip") return op.axis === "h" ? { x: W - p.x, y: p.y } : { x: p.x, y: H - p.y };
   if (op.kind === "rotate") {
     if (op.turns === 1) return { x: H - p.y, y: p.x };
@@ -15,27 +17,40 @@ export function movePoint(p: Pt, op: EditOp, W: number, H: number): Pt {
   return p;
 }
 
+function moveBox(b: Box, op: EditOp, W: number, H: number): Box {
+  const a = movePoint({ x: b.x, y: b.y }, op, W, H);
+  const c = movePoint({ x: b.x + b.w, y: b.y + b.h }, op, W, H);
+  return { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), w: Math.abs(c.x - a.x), h: Math.abs(c.y - a.y) };
+}
+
+/** 확대 삽입이 차지하는 자리(원래 네모의 가로세로 비율). */
+export function insetBox(l: InsetLayer): Box {
+  return { x: l.x, y: l.y, w: l.w, h: (l.w * l.sh) / l.sw };
+}
+
 /** 그림을 자르거나 돌릴 때 레이어도 같이. 글자 · 축척 막대는 기준점만 옮기고(글자는 눕히지 않음), 상자는 네 귀퉁이로 다시 잡는다. */
 export function moveLayer(layer: Layer, op: EditOp, W: number, H: number): Layer {
-  if (op.kind !== "crop" && op.kind !== "flip" && op.kind !== "rotate") return layer;
+  if (op.kind !== "crop" && op.kind !== "flip" && op.kind !== "rotate" && op.kind !== "pad") return layer;
   const m = (x: number, y: number) => movePoint({ x, y }, op, W, H);
   if (layer.kind === "line" || layer.kind === "arrow") {
     const a = m(layer.x1, layer.y1);
     const b = m(layer.x2, layer.y2);
     return { ...layer, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
   }
-  if (layer.kind === "rect" || layer.kind === "ellipse") {
-    const a = m(layer.x, layer.y);
-    const b = m(layer.x + layer.w, layer.y + layer.h);
-    return { ...layer, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  if (layer.kind === "rect" || layer.kind === "ellipse") return { ...layer, ...moveBox(layer, op, W, H) };
+  if (layer.kind === "inset") {
+    const src = moveBox({ x: layer.sx, y: layer.sy, w: layer.sw, h: layer.sh }, op, W, H);
+    const dst = moveBox(insetBox(layer), op, W, H);
+    return { ...layer, sx: src.x, sy: src.y, sw: src.w, sh: src.h, x: dst.x, y: dst.y, w: dst.w };
   }
   const p = m(layer.x, layer.y);
   return { ...layer, x: p.x, y: p.y };
 }
 
-/** 대략의 상자(고르기 · 선택 표시용). 글자 폭은 글자 수 × 0.6 × 크기로 어림. */
-export function layerBox(layer: Layer, cal: Calibration | null): { x: number; y: number; w: number; h: number } {
+/** 대략의 상자(고르기 · 선택 표시 · 정렬용). 글자 폭은 글자 수 × 0.6 × 크기로 어림(화면은 실제 글자 크기를 재서 덮어씀). */
+export function layerBox(layer: Layer, cal: Calibration | null, measured?: Record<string, Box>): Box {
   if (layer.kind === "text") {
+    if (measured?.[layer.id]) return measured[layer.id];
     const lines = layer.text.split("\n");
     const longest = Math.max(...lines.map((l) => l.length), 1);
     return { x: layer.x, y: layer.y, w: longest * layer.size * 0.6, h: lines.length * layer.size * 1.15 };
@@ -49,6 +64,7 @@ export function layerBox(layer: Layer, cal: Calibration | null): { x: number; y:
     const top = layer.y - layer.thickness - (layer.show_label ? layer.label_size * 1.3 : 0);
     return { x: layer.x, y: top, w: Math.max(len, 10), h: layer.y - top };
   }
+  if (layer.kind === "inset") return insetBox(layer);
   return { x: layer.x, y: layer.y, w: layer.w, h: layer.h };
 }
 
@@ -59,16 +75,16 @@ function nearLine(p: Pt, a: Pt, b: Pt, tolerance: number): boolean {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) <= tolerance;
 }
 
-/** 누른 곳의 맨 위 레이어(숨긴 것은 건너뜀). tolerance 는 화면 몇 픽셀을 그림 픽셀로 바꾼 값. */
-export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolerance: number): Layer | null {
+/** 누른 곳의 맨 위 레이어(숨긴 것 · 잠근 것은 건너뜀). tolerance 는 화면 몇 픽셀을 그림 픽셀로 바꾼 값. */
+export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolerance: number, measured?: Record<string, Box>): Layer | null {
   for (let i = layers.length - 1; i >= 0; i--) {
     const layer = layers[i];
-    if (!layer.visible) continue;
+    if (!layer.visible || layer.locked) continue;
     if (layer.kind === "line" || layer.kind === "arrow") {
       if (nearLine(p, { x: layer.x1, y: layer.y1 }, { x: layer.x2, y: layer.y2 }, tolerance + layer.width / 2)) return layer;
       continue;
     }
-    const b = layerBox(layer, cal);
+    const b = layerBox(layer, cal, measured);
     if (p.x >= b.x - tolerance && p.x <= b.x + b.w + tolerance && p.y >= b.y - tolerance && p.y <= b.y + b.h + tolerance) return layer;
   }
   return null;
@@ -77,6 +93,29 @@ export function hitLayer(layers: Layer[], p: Pt, cal: Calibration | null, tolera
 export function shiftLayer(layer: Layer, dx: number, dy: number): Layer {
   if (layer.kind === "line" || layer.kind === "arrow") return { ...layer, x1: layer.x1 + dx, y1: layer.y1 + dy, x2: layer.x2 + dx, y2: layer.y2 + dy };
   return { ...layer, x: layer.x + dx, y: layer.y + dy };
+}
+
+export type Align = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+
+/**
+ * 정렬: 여러 개면 고른 것들을 감싸는 상자에, 하나면 그림 전체(W × H)에 맞춘다(포토샵 · Figma 와 같은 규칙).
+ * 축척 막대 · 글자는 상자 기준으로 옮긴다.
+ */
+export function alignLayers(layers: Layer[], ids: string[], how: Align, W: number, H: number, cal: Calibration | null, measured?: Record<string, Box>): Layer[] {
+  const chosen = layers.filter((l) => ids.includes(l.id));
+  if (!chosen.length) return layers;
+  const boxes = Object.fromEntries(chosen.map((l) => [l.id, layerBox(l, cal, measured)]));
+  const all = Object.values(boxes);
+  const frame = chosen.length > 1
+    ? { x: Math.min(...all.map((b) => b.x)), y: Math.min(...all.map((b) => b.y)), r: Math.max(...all.map((b) => b.x + b.w)), b: Math.max(...all.map((b) => b.y + b.h)) }
+    : { x: 0, y: 0, r: W, b: H };
+  return layers.map((l) => {
+    const b = boxes[l.id];
+    if (!b) return l;
+    const dx = how === "left" ? frame.x - b.x : how === "right" ? frame.r - (b.x + b.w) : how === "hcenter" ? (frame.x + frame.r) / 2 - (b.x + b.w / 2) : 0;
+    const dy = how === "top" ? frame.y - b.y : how === "bottom" ? frame.b - (b.y + b.h) : how === "vcenter" ? (frame.y + frame.b) / 2 - (b.y + b.h / 2) : 0;
+    return shiftLayer(l, dx, dy);
+  });
 }
 
 /** 그림 폭의 약 1/5 에 가까운 보기 좋은 길이(1 · 2 · 5 × 10ⁿ). */

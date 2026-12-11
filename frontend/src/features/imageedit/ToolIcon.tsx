@@ -3,6 +3,9 @@ import type { Tool } from "./Stage";
 /** 도구 아이콘(24×24, 선 아이콘). 바깥 파일 · 글꼴 없이. */
 const PATHS: Record<Tool, React.ReactNode> = {
   select: <path d="M5 3l12 8-5 1.5L9.5 18z" />,
+  hand: <path d="M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2.5 7-6 7s-5-2-7-5l-1.5-2.5a1.5 1.5 0 012.5-1.5L8 13" />,
+  inset: <><rect x="3" y="3" width="7" height="7" /><rect x="11" y="11" width="10" height="10" /><path d="M10 3l11 8M10 10l1 11" strokeDasharray="2 2" /></>,
+  eyedropper: <><path d="M14 4l6 6-2 2-6-6z" /><path d="M13 7L5 15v4h4l8-8" /></>,
   text: <path d="M5 5h14M12 5v14M9 19h6" />,
   label: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 16l3-8 3 8M10 13.5h4" /></>,
   arrow: <path d="M5 19L19 5M11 5h8v8" />,

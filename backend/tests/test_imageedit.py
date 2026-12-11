@@ -239,3 +239,90 @@ def test_scale_bar_pixels():
     assert render.scale_bar_pixels({"length": 2}, {"pixel_size": 0.1, "unit": "µm"}) == pytest.approx(20)
     with pytest.raises(render.ScaleBarError):
         render.scale_bar_pixels({"length": 2}, None)
+
+
+# ---- 12/11 포토샵 비교 보강: 레벨 · 채도 · 반전 · 단색 · 여백 · 확대 삽입 · 레이어 순서 ----
+
+# 화면 pixels.test.ts 와 같은 값
+LEVEL_CASES = {
+    (0, 0, 1.0, 30, 200): {0: 0, 30: 0, 64: 51, 128: 147, 200: 255, 255: 255},
+    (10, 20, 1.2, 16, 235): {0: 0, 64: 70, 128: 158, 200: 246, 255: 255},
+}
+
+
+@pytest.mark.parametrize("params", list(LEVEL_CASES))
+def test_levels_in_lut(params):
+    lut = pixels.tone_lut(*params)
+    assert {i: int(lut[i]) for i in LEVEL_CASES[params]} == LEVEL_CASES[params]
+
+
+def test_saturation_invert_tint_fixed_values():
+    a = np.array([[[200, 100, 50, 255], [10, 220, 90, 7]]], np.uint8)
+    assert pixels.saturate(a, 50)[0, :, :3].tolist() == [[238, 88, 13], [0, 255, 64]]
+    assert pixels.saturate(a, -100)[0, :, :3].tolist() == [[124, 124, 124], [142, 142, 142]]
+    assert pixels.tint(a, "#ff00ff")[0, :, :3].tolist() == [[124, 0, 124], [142, 0, 142]]
+    out = pixels.apply_all(a, [], {"invert": True})
+    assert out[0, 0, :3].tolist() == [55, 155, 205] and out[0, 1, 3] == 7
+
+
+def test_adjust_order_levels_then_tint():
+    a = np.array([[[100, 100, 100, 255]]], np.uint8)
+    out = pixels.apply_all(a, [], {"black": 50, "white": 150, "tint": "green"})
+    assert out[0, 0, :3].tolist() == [0, 128, 0]  # 레벨로 128 → 초록 단색
+
+
+def test_pad_keeps_pixels_and_fills():
+    img = ramp(2, 3)
+    out = pixels.apply_op(img, {"kind": "pad", "top": 1, "right": 2, "bottom": 0, "left": 1, "color": "#ff0000"})
+    assert out.shape == (3, 6, 4)
+    assert out[0, 0, :3].tolist() == [255, 0, 0]
+    assert np.array_equal(out[1:, 1:4], img)
+
+
+@pytest.mark.asyncio
+async def test_inset_magnifies_exact_pixels(client):
+    project = await make_project(client)
+    arr = np.zeros((40, 60, 3), np.uint8)
+    arr[0:2, 0:2] = [[[255, 0, 0], [0, 255, 0]], [[0, 0, 255], [255, 255, 255]]]
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    doc = await new_doc(client, project["id"], buf.getvalue())
+    spec = {"layers": [{"id": "i", "kind": "inset", "sx": 0, "sy": 0, "sw": 2, "sh": 2, "x": 30, "y": 10, "w": 20, "width": 0, "show_source": False}]}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": spec})
+    out = np.asarray(Image.open(io.BytesIO((await client.get(f"/image-docs/{doc['id']}/export?format=png")).content)).convert("RGB"))
+    # 2×2 → 20×20: 칸마다 10×10 같은 색(다시 계산 없음)
+    assert out[15, 35].tolist() == [255, 0, 0] and out[15, 45].tolist() == [0, 255, 0]
+    assert out[25, 35].tolist() == [0, 0, 255] and out[25, 45].tolist() == [255, 255, 255]
+    bad = {"layers": [{"id": "i", "kind": "inset", "sx": 500, "sy": 0, "sw": 2, "sh": 2, "x": 0, "y": 0, "w": 20}]}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": bad})
+    assert (await client.get(f"/image-docs/{doc['id']}/export?format=png")).json()["detail"]["code"] == "image_inset_outside"
+
+
+@pytest.mark.asyncio
+async def test_layer_order_is_list_order(client):
+    """뒤에 있는 레이어가 위(종류와 상관없이). 예전에는 글자가 늘 도형 위에 그려졌음."""
+    project = await make_project(client)
+    doc = await new_doc(client, project["id"], png_bytes(200, 120, (255, 255, 255)))
+    text = {"id": "t", "kind": "text", "x": 20, "y": 20, "text": "██████", "size": 60, "color": "#000000"}
+    box = {"id": "b", "kind": "rect", "x": 10, "y": 10, "w": 180, "h": 100, "color": "#000000", "width": 0, "fill": "#ff0000"}
+    await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {"layers": [text, box]}})
+    out = np.asarray(Image.open(io.BytesIO((await client.get(f"/image-docs/{doc['id']}/export?format=png")).content)).convert("RGB"))
+    assert out[45, 60].tolist() == [255, 0, 0]  # 네모가 글자를 덮음
+
+
+@pytest.mark.asyncio
+async def test_text_options_and_dashes_export(client):
+    project = await make_project(client)
+    doc = await new_doc(client, project["id"])
+    spec = {"layers": [
+        {"id": "t", "kind": "text", "x": 2, "y": 2, "text": "µm² α", "size": 12, "italic": True, "font": "serif", "background": "#ffffff"},
+        {"id": "a", "kind": "arrow", "x1": 5, "y1": 30, "x2": 50, "y2": 30, "dash": True, "both": True, "width": 2, "head": 6},
+    ], "adjust": {"black": 10, "white": 240, "saturation": -30, "invert": True, "tint": "magenta"},
+        "ops": [{"kind": "pad", "top": 5, "right": 5, "bottom": 5, "left": 5, "color": "#000000"}]}
+    res = await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": spec})
+    assert res.status_code == 200, res.text
+    for fmt in ("png", "svg", "pdf"):
+        assert (await client.get(f"/image-docs/{doc['id']}/export?format={fmt}")).status_code == 200
+    assert Image.open(io.BytesIO((await client.get(f"/image-docs/{doc['id']}/export?format=png")).content)).size == (70, 50)
+    bad = await client.put(f"/image-docs/{doc['id']}", json={"name": "x", "spec": {"adjust": {"black": 200, "white": 100}}})
+    assert bad.status_code == 422

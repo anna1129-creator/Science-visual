@@ -10,7 +10,7 @@
 from datetime import datetime
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.types import Strict
 
@@ -88,22 +88,48 @@ class Clone(Strict):
     dy: Px
 
 
-Op = Annotated[Union[Crop, Rotate, Flip, RegionAdjust, Erase, Clone], Field(discriminator="kind")]
+class Pad(Strict):
+    """여백 더하기(캔버스 크기 늘리기): 네 쪽에 픽셀을 붙이고 한 색으로 칠함. 원래 픽셀은 그대로."""
+
+    kind: Literal["pad"]
+    top: Annotated[int, Field(ge=0, le=20000)] = 0
+    right: Annotated[int, Field(ge=0, le=20000)] = 0
+    bottom: Annotated[int, Field(ge=0, le=20000)] = 0
+    left: Annotated[int, Field(ge=0, le=20000)] = 0
+    color: Color = "#ffffff"
+
+
+Op = Annotated[Union[Crop, Rotate, Flip, Pad, RegionAdjust, Erase, Clone], Field(discriminator="kind")]
+
+# 형광 사진 단색(밝기 × 색). 값은 화면 pixels.ts 와 같게.
+TINTS = {"green": "#00ff00", "magenta": "#ff00ff", "red": "#ff0000", "blue": "#0000ff", "cyan": "#00ffff", "yellow": "#ffff00"}
 
 
 class Adjust(Strict):
     """그림 전체에 같게 적용하는 보정(학술지에서 허용되는 선형 · 전체 보정)."""
 
+    black: Annotated[int, Field(ge=0, le=254)] = 0  # 레벨: 이 값 이하는 검정
+    white: Annotated[int, Field(ge=1, le=255)] = 255  # 레벨: 이 값 이상은 흰색
     brightness: Tone = 0
     contrast: Tone = 0
     gamma: float = Field(1.0, ge=0.2, le=5)
+    saturation: Tone = 0
     grayscale: bool = False
+    invert: bool = False
+    tint: Literal["none", "green", "magenta", "red", "blue", "cyan", "yellow"] = "none"
+
+    @model_validator(mode="after")
+    def _levels(self):
+        if self.black >= self.white:
+            raise ValueError("black must be below white")
+        return self
 
 
 class LayerBase(Strict):
     id: Annotated[str, Field(pattern=ID)]
     name: Annotated[str, Field(max_length=60)] = ""
     visible: bool = True
+    locked: bool = False  # 캔버스에서 고르거나 옮기지 못하게
     opacity: Opacity = 1
 
 
@@ -117,6 +143,9 @@ class TextLayer(LayerBase):
     size: Annotated[float, Field(ge=4, le=2000)] = 48
     color: Color = "#000000"
     bold: bool = False
+    italic: bool = False
+    font: Literal["sans", "arial", "serif"] = "sans"
+    background: Color | None = None  # 글자 뒤 상자 색
 
 
 class LineLayer(LayerBase):
@@ -130,6 +159,8 @@ class LineLayer(LayerBase):
     color: Color = "#000000"
     width: Annotated[float, Field(gt=0, le=500)] = 4
     head: Annotated[float, Field(ge=0, le=1000)] = 20
+    dash: bool = False
+    both: bool = False  # 화살표: 양쪽 끝에 화살촉
 
 
 class BoxLayer(LayerBase):
@@ -158,7 +189,23 @@ class ScaleBarLayer(LayerBase):
     show_label: bool = True
 
 
-Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, ScaleBarLayer], Field(discriminator="kind")]
+class InsetLayer(LayerBase):
+    """확대 삽입: 그림의 네모(sx, sy, sw, sh)를 (x, y) 자리에 폭 w 로 크게(가장 가까운 픽셀, 다시 계산 없음). 원래 자리에 네모 표시."""
+
+    kind: Literal["inset"]
+    sx: Px
+    sy: Px
+    sw: Size
+    sh: Size
+    x: Px
+    y: Px
+    w: Size
+    color: Color = "#ffffff"
+    width: Annotated[float, Field(ge=0, le=500)] = 3
+    show_source: bool = True
+
+
+Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, ScaleBarLayer, InsetLayer], Field(discriminator="kind")]
 
 
 class Calibration(Strict):

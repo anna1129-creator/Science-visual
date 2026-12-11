@@ -33,6 +33,14 @@ class ScaleBarError(ValueError):
     """축척 막대가 있는데 보정(픽셀 크기)이 없음."""
 
 
+class InsetError(ValueError):
+    """확대 삽입의 원래 네모가 그림 밖."""
+
+
+# 글꼴 이름(앞에서부터 이 컴퓨터에 있는 것). 화면 LayerShape.tsx FONTS 와 같은 순서.
+FAMILIES = {"sans": ["DejaVu Sans"], "arial": ["Arial", "Liberation Sans", "DejaVu Sans"], "serif": ["Times New Roman", "DejaVu Serif"]}
+
+
 def load(path: Path) -> tuple[np.ndarray, dict]:
     """원본 → 8비트 RGBA 배열 + 원본 정보(형식 · 모드 · 크기 · 경고)."""
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
@@ -79,28 +87,58 @@ def _layer_texts(spec: dict) -> list[str]:
     return out
 
 
-def _draw_layers(ax, spec: dict, fonts: list[str]) -> None:
+def inset_source(layer: dict, width: int, height: int) -> tuple[int, int, int, int]:
+    """확대 삽입의 원래 네모(정수, 편집 목록과 같은 반올림)."""
+    box = pixels._box({"x": layer["sx"], "y": layer["sy"], "w": layer["sw"], "h": layer["sh"]}, width, height)
+    if box is None:
+        raise InsetError("inset source outside the image")
+    return box
+
+
+def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = None) -> None:
+    """레이어를 목록 순서대로(zorder = 순서, 뒤에 있는 것이 위). 화면 LayerShape.tsx 와 같은 기준."""
     dpi = spec.get("dpi", 300)
     cal = spec.get("calibration")
-    for layer in spec.get("layers", []):
+    extra = [f for f in fonts if f != "DejaVu Sans"]  # 한중일 글꼴
+    for z, layer in enumerate(spec.get("layers", []), start=2):
         if not layer.get("visible", True):
             continue
         alpha = layer.get("opacity", 1)
         kind = layer["kind"]
         if kind == "text":
+            family = FAMILIES[layer.get("font", "sans")] + extra
+            box = None
+            if layer.get("background"):
+                box = {"boxstyle": "square,pad=0.15", "facecolor": layer["background"], "edgecolor": "none", "alpha": alpha}
             ax.text(layer["x"], layer["y"], layer["text"], fontsize=_pt(layer["size"], dpi), color=layer["color"], alpha=alpha,
-                    fontweight="bold" if layer.get("bold") else "normal", va="top", ha="left", fontfamily=fonts, linespacing=1.15)
+                    fontweight="bold" if layer.get("bold") else "normal", fontstyle="italic" if layer.get("italic") else "normal",
+                    va="top", ha="left", fontfamily=family, linespacing=1.15, bbox=box, zorder=z)
         elif kind == "line":
             ax.plot([layer["x1"], layer["x2"]], [layer["y1"], layer["y2"]], color=layer["color"], alpha=alpha,
-                    linewidth=_pt(layer["width"], dpi), solid_capstyle="butt")
+                    linewidth=_pt(layer["width"], dpi), solid_capstyle="butt", linestyle=(0, (4, 3)) if layer.get("dash") else "-", zorder=z)
         elif kind == "arrow":
             head = _pt(layer.get("head", 20), dpi)
+            tips = "<|-|>" if layer.get("both") else "-|>"
             ax.add_patch(FancyArrowPatch((layer["x1"], layer["y1"]), (layer["x2"], layer["y2"]), color=layer["color"], alpha=alpha,
-                                         linewidth=_pt(layer["width"], dpi), shrinkA=0, shrinkB=0,
-                                         arrowstyle=f"-|>,head_length={head / 10:.4f},head_width={head / 20:.4f}", mutation_scale=10))
+                                         linewidth=_pt(layer["width"], dpi), shrinkA=0, shrinkB=0, zorder=z,
+                                         linestyle=(0, (4, 3)) if layer.get("dash") else "-",
+                                         arrowstyle=f"{tips},head_length={head / 10:.4f},head_width={head / 20:.4f}", mutation_scale=10))
+        elif kind == "inset":
+            if base is None:
+                continue
+            x0, y0, x1, y1 = inset_source(layer, base.shape[1], base.shape[0])
+            w = layer["w"]
+            h = w * (y1 - y0) / (x1 - x0)
+            ax.imshow(base[y0:y1, x0:x1], extent=(layer["x"], layer["x"] + w, layer["y"] + h, layer["y"]), interpolation="nearest",
+                      resample=False, alpha=alpha, zorder=z)
+            lw = _pt(layer.get("width", 3), dpi)
+            if lw > 0:
+                ax.add_patch(Rectangle((layer["x"], layer["y"]), w, h, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
+                if layer.get("show_source", True):
+                    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
         elif kind in ("rect", "ellipse"):
             common = {"edgecolor": layer["color"] if layer.get("width", 0) > 0 else "none", "linewidth": _pt(layer.get("width", 0), dpi),
-                      "facecolor": layer.get("fill") or "none", "alpha": alpha}
+                      "facecolor": layer.get("fill") or "none", "alpha": alpha, "zorder": z}
             if kind == "rect":
                 ax.add_patch(Rectangle((layer["x"], layer["y"]), layer["w"], layer["h"], **common))
             else:
@@ -108,10 +146,10 @@ def _draw_layers(ax, spec: dict, fonts: list[str]) -> None:
         elif kind == "scale_bar":
             length = scale_bar_pixels(layer, cal)
             ax.add_patch(Rectangle((layer["x"], layer["y"] - layer["thickness"]), length, layer["thickness"],
-                                   facecolor=layer["color"], edgecolor="none", alpha=alpha))
+                                   facecolor=layer["color"], edgecolor="none", alpha=alpha, zorder=z))
             if layer.get("show_label", True):
                 ax.text(layer["x"] + length / 2, layer["y"] - layer["thickness"] - layer["label_size"] * 0.25, scale_bar_label(layer, cal),
-                        fontsize=_pt(layer["label_size"], dpi), color=layer["color"], alpha=alpha, va="bottom", ha="center", fontfamily=fonts)
+                        fontsize=_pt(layer["label_size"], dpi), color=layer["color"], alpha=alpha, va="bottom", ha="center", fontfamily=fonts, zorder=z)
 
 
 def _figure(width: int, height: int, dpi: int, transparent: bool) -> tuple[Figure, object]:
@@ -127,14 +165,14 @@ def _figure(width: int, height: int, dpi: int, transparent: bool) -> tuple[Figur
 RC = {"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none", "svg.image_inline": True}
 
 
-def overlay_rgba(spec: dict, width: int, height: int) -> np.ndarray | None:
+def overlay_rgba(spec: dict, width: int, height: int, base: np.ndarray | None = None) -> np.ndarray | None:
     """레이어만 투명 배경에 그린 RGBA(정확히 width × height). 레이어가 없으면 None."""
     if not any(layer.get("visible", True) for layer in spec.get("layers", [])):
         return None
     dpi = spec.get("dpi", 300)
     with rc_context(RC):
         fig, ax = _figure(width, height, dpi, transparent=True)
-        _draw_layers(ax, spec, _fonts(_layer_texts(spec)))
+        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base)
         canvas = FigureCanvasAgg(fig)
         canvas.draw()
         buf = np.asarray(canvas.buffer_rgba())
@@ -145,7 +183,7 @@ def overlay_rgba(spec: dict, width: int, height: int) -> np.ndarray | None:
 
 def flatten(base: np.ndarray, spec: dict) -> np.ndarray:
     """편집한 픽셀 + 레이어 → RGBA."""
-    over = overlay_rgba(spec, base.shape[1], base.shape[0])
+    over = overlay_rgba(spec, base.shape[1], base.shape[0], base)
     if over is None:
         return base
     return np.asarray(Image.alpha_composite(Image.fromarray(base, "RGBA"), Image.fromarray(np.ascontiguousarray(over), "RGBA")))
@@ -168,8 +206,8 @@ def export(path: Path, spec: dict, fmt: str) -> bytes:
     height, width = base.shape[:2]
     with rc_context(RC):
         fig, ax = _figure(width, height, dpi, transparent=False)
-        ax.imshow(base, interpolation="none", extent=(0, width, height, 0), resample=False)
-        _draw_layers(ax, spec, _fonts(_layer_texts(spec)))
+        ax.imshow(base, interpolation="none", extent=(0, width, height, 0), resample=False, zorder=1)
+        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base)
         canvas = FigureCanvasAgg(fig)
         buf = io.BytesIO()
         fig.savefig(buf, format=fmt, dpi=dpi, metadata={"Creator": "Science Visual Studio"} if fmt == "pdf" else None)

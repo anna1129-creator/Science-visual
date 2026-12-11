@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applyAll, applyOp, OpOutside, sizeAfter, toneLut, type Pixels } from "./pixels";
-import { hitLayer, moveLayer, movePoint, nextPanelLetter, niceLength } from "./geometry";
-import type { Layer } from "./types";
+import { applyAll, applyOp, autoLevels, OpOutside, sizeAfter, toneLut, type Pixels } from "./pixels";
+import { alignLayers, hitLayer, moveLayer, movePoint, nextPanelLetter, niceLength } from "./geometry";
+import { NEUTRAL, type Adjust, type Layer } from "./types";
 
 // 서버 테스트(backend/tests/test_imageedit.py LUT_CASES)와 같은 값이어야 한다.
 const LUT_CASES: [[number, number, number], Record<number, number>][] = [
@@ -9,6 +9,13 @@ const LUT_CASES: [[number, number, number], Record<number, number>][] = [
   [[20, 30, 1.5], { 0: 0, 64: 108, 128: 182, 200: 250, 255: 255 }],
   [[-40, -50, 0.7], { 0: 4, 64: 21, 128: 46, 200: 79, 255: 109 }],
 ];
+// 서버 LEVEL_CASES 와 같은 값(밝기, 대비, 감마, 검은 점, 흰 점).
+const LEVEL_CASES: [[number, number, number, number, number], Record<number, number>][] = [
+  [[0, 0, 1, 30, 200], { 0: 0, 30: 0, 64: 51, 128: 147, 200: 255, 255: 255 }],
+  [[10, 20, 1.2, 16, 235], { 0: 0, 64: 70, 128: 158, 200: 246, 255: 255 }],
+];
+const adj = (patch: Partial<Adjust>): Adjust => ({ ...NEUTRAL, ...patch });
+const LAYER = { name: "", visible: true, locked: false, opacity: 1 };
 
 /** 픽셀마다 R = x, G = y (어디로 옮겨졌는지 보이게). */
 function ramp(w = 6, h = 4): Pixels {
@@ -26,9 +33,42 @@ describe("tone (same as server)", () => {
 
   it("grayscale formula, alpha kept", () => {
     const img: Pixels = { width: 4, height: 1, data: new Uint8ClampedArray([255, 0, 0, 10, 0, 255, 0, 20, 0, 0, 255, 30, 10, 20, 30, 40]) };
-    const out = applyAll(img, [], { brightness: 0, contrast: 0, gamma: 1, grayscale: true });
+    const out = applyAll(img, [], adj({ grayscale: true }));
     expect([0, 1, 2, 3].map((x) => px(out, x, 0)[0])).toEqual([76, 150, 29, 18]);
     expect([0, 1, 2, 3].map((x) => px(out, x, 0)[3])).toEqual([10, 20, 30, 40]);
+  });
+
+  it.each(LEVEL_CASES)("levels %j", (params, expected) => {
+    const lut = toneLut(...params);
+    for (const [i, v] of Object.entries(expected)) expect(lut[Number(i)]).toBe(v);
+  });
+
+  it("saturation, invert, tint (same as server)", () => {
+    const img: Pixels = { width: 2, height: 1, data: new Uint8ClampedArray([200, 100, 50, 255, 10, 220, 90, 7]) };
+    const rgb = (p: Pixels) => [px(p, 0, 0).slice(0, 3), px(p, 1, 0).slice(0, 3)];
+    expect(rgb(applyAll(img, [], adj({ saturation: 50 })))).toEqual([[238, 88, 13], [0, 255, 64]]);
+    expect(rgb(applyAll(img, [], adj({ saturation: -100 })))).toEqual([[124, 124, 124], [142, 142, 142]]);
+    expect(rgb(applyAll(img, [], adj({ tint: "magenta" })))).toEqual([[124, 0, 124], [142, 0, 142]]);
+    const inv = applyAll(img, [], adj({ invert: true }));
+    expect(px(inv, 0, 0).slice(0, 3)).toEqual([55, 155, 205]);
+    expect(px(inv, 1, 0)[3]).toBe(7);
+  });
+
+  it("levels come before tint (same as server)", () => {
+    const img: Pixels = { width: 1, height: 1, data: new Uint8ClampedArray([100, 100, 100, 255]) };
+    expect(px(applyAll(img, [], adj({ black: 50, white: 150, tint: "green" })), 0, 0).slice(0, 3)).toEqual([0, 128, 0]);
+  });
+
+  it("auto levels skips the extreme 0.5 %", () => {
+    // 1000 픽셀: 0 이 3개(0.3 %), 나머지는 40 ~ 219 고르게, 255 가 3개
+    const data = new Uint8ClampedArray(1000 * 4);
+    for (let i = 0; i < 1000; i++) {
+      const v = i < 3 ? 0 : i >= 997 ? 255 : 40 + ((i - 3) % 180);
+      data.set([v, v, v, 255], i * 4);
+    }
+    expect(autoLevels({ width: 1000, height: 1, data })).toEqual({ black: 40, white: 219 });
+    const flat = new Uint8ClampedArray(400).fill(128);
+    expect(autoLevels({ width: 100, height: 1, data: flat })).toEqual({ black: 0, white: 255 });
   });
 });
 
@@ -52,6 +92,17 @@ describe("ops (same as server)", () => {
     expect(sizeAfter(6, 4, [{ kind: "crop", x: 1.4, y: -3, w: 100, h: 4.6 }, { kind: "rotate", turns: 3 }])).toEqual({ width: 2, height: 5 });
   });
 
+  it("pad keeps pixels and fills the margin (same as server)", () => {
+    const op = { kind: "pad", top: 1, right: 2, bottom: 0, left: 1, color: "#ff0000" } as const;
+    const out = applyOp(ramp(3, 2), op);
+    expect([out.width, out.height]).toEqual([6, 3]);
+    expect(px(out, 0, 0).slice(0, 3)).toEqual([255, 0, 0]);
+    expect(px(out, 1, 1)).toEqual(px(ramp(3, 2), 0, 0));
+    expect(px(out, 3, 2)).toEqual(px(ramp(3, 2), 2, 1));
+    expect(sizeAfter(3, 2, [op])).toEqual({ width: 6, height: 3 });
+    expect(movePoint({ x: 0, y: 0 }, op, 3, 2)).toEqual({ x: 1, y: 1 });
+  });
+
   it("partial ops touch only their box; clone is clipped", () => {
     const flat: Pixels = { width: 10, height: 10, data: new Uint8ClampedArray(400).map((_, i) => (i % 4 === 3 ? 255 : 100)) };
     const adj = applyOp(flat, { kind: "region_adjust", x: 2, y: 2, w: 3, h: 3, brightness: 50, contrast: 0 });
@@ -73,26 +124,38 @@ describe("layers follow the image", () => {
   });
 
   it("a box stays a box after rotation", () => {
-    const rect: Layer = { id: "r", name: "", visible: true, opacity: 1, kind: "rect", x: 1, y: 1, w: 2, h: 1, color: "#000000", width: 1, fill: null };
+    const rect: Layer = { ...LAYER, id: "r", kind: "rect", x: 1, y: 1, w: 2, h: 1, color: "#000000", width: 1, fill: null };
     expect(moveLayer(rect, { kind: "rotate", turns: 1 }, 6, 4)).toMatchObject({ x: 2, y: 1, w: 1, h: 2 });
   });
 
   it("hit test picks the top visible layer and lines by distance", () => {
-    const base = { name: "", visible: true, opacity: 1 };
     const layers: Layer[] = [
-      { ...base, id: "box", kind: "rect", x: 0, y: 0, w: 100, h: 100, color: "#000000", width: 1, fill: null },
-      { ...base, id: "line", kind: "line", x1: 0, y1: 50, x2: 100, y2: 50, color: "#000000", width: 2, head: 0 },
-      { ...base, id: "hidden", kind: "rect", x: 0, y: 0, w: 100, h: 100, color: "#000000", width: 1, fill: null, visible: false },
+      { ...LAYER, id: "box", kind: "rect", x: 0, y: 0, w: 100, h: 100, color: "#000000", width: 1, fill: null },
+      { ...LAYER, id: "line", kind: "line", x1: 0, y1: 50, x2: 100, y2: 50, color: "#000000", width: 2, head: 0, dash: false, both: false },
+      { ...LAYER, id: "hidden", kind: "rect", x: 0, y: 0, w: 100, h: 100, color: "#000000", width: 1, fill: null, visible: false },
     ];
     expect(hitLayer(layers, { x: 50, y: 52 }, null, 3)?.id).toBe("line");
     expect(hitLayer(layers, { x: 50, y: 80 }, null, 3)?.id).toBe("box");
     expect(hitLayer(layers, { x: 300, y: 300 }, null, 3)).toBeNull();
+    const lockedTop = [...layers, { ...LAYER, id: "lock", kind: "rect", x: 0, y: 0, w: 100, h: 100, color: "#000000", width: 1, fill: null, locked: true } as Layer];
+    expect(hitLayer(lockedTop, { x: 50, y: 80 }, null, 3)?.id).toBe("box");
+  });
+
+  it("align: several to their bounds, one to the image", () => {
+    const box = (id: string, x: number, y: number, w: number, h: number): Layer => ({ ...LAYER, id, kind: "rect", x, y, w, h, color: "#000000", width: 1, fill: null });
+    const layers = [box("a", 10, 10, 20, 20), box("b", 50, 40, 10, 10), box("c", 0, 0, 5, 5)];
+    const left = alignLayers(layers, ["a", "b"], "left", 200, 100, null);
+    expect(left.map((l) => ("x" in l ? l.x : null))).toEqual([10, 10, 0]);
+    const bottom = alignLayers(layers, ["a", "b"], "bottom", 200, 100, null);
+    expect(bottom.map((l) => ("y" in l ? l.y : null))).toEqual([30, 40, 0]);
+    const center = alignLayers(layers, ["b"], "hcenter", 200, 100, null);
+    expect(center[1]).toMatchObject({ x: 95, y: 40 });
   });
 
   it("scale bar length and panel letters", () => {
     expect(niceLength(1000, { pixel_size: 0.01, unit: "µm" })).toBe(2);
     expect(niceLength(1000, { pixel_size: 1, unit: "nm" })).toBe(200);
-    const a: Layer = { id: "a", name: "", visible: true, opacity: 1, kind: "text", x: 0, y: 0, text: "a", size: 40, color: "#000000", bold: true };
+    const a: Layer = { ...LAYER, id: "a", kind: "text", x: 0, y: 0, text: "a", size: 40, color: "#000000", bold: true, italic: false, font: "sans", background: null };
     expect(nextPanelLetter([])).toBe("a");
     expect(nextPanelLetter([a])).toBe("b");
   });

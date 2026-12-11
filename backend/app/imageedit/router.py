@@ -129,6 +129,8 @@ async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg
         raise api_error(422, "image_op_outside", index=exc.index + 1, kind=exc.kind) from None
     except render.ScaleBarError:
         raise api_error(422, "image_scale_bar_needs_calibration") from None
+    except render.InsetError:
+        raise api_error(422, "image_inset_outside") from None
     stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in doc.name)[:60] or "image"
     suffix = "_edit_record.json" if format == "json" else f".{format}"
     return Response(body, media_type=render.MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{stem}{suffix}"'})

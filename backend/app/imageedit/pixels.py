@@ -1,11 +1,17 @@
 """픽셀 계산(8비트 RGBA). 화면(frontend/src/features/imageedit/pixels.ts)과 같은 식을 쓴다 — 바꾸면 두 곳을 함께.
 
-밝기 · 대비 · 감마(값 v 는 0~1):
+적용 순서: 편집 목록(ops) → 레벨 · 밝기 · 대비 · 감마(표 하나) → 채도 → 흑백 → 반전 → 단색.
+
+레벨 · 밝기 · 대비 · 감마(입력 i 는 0~255):
+    v  = clip((i - black) / (white - black), 0, 1)
     k  = (100 + contrast) / 100
     v1 = clip((v - 0.5) * k + 0.5 + brightness / 200, 0, 1)
     v2 = v1 ** (1 / gamma)
     출력 = floor(v2 * 255 + 0.5)
+채도: l = 0.299 R + 0.587 G + 0.114 B(소수), c' = floor(clip(l + (c - l) × (1 + saturation / 100), 0, 255) + 0.5)
 흑백: floor(0.299 R + 0.587 G + 0.114 B + 0.5)
+반전: 255 - c
+단색: l = floor(0.299 R + 0.587 G + 0.114 B + 0.5), c' = floor(l × 색 / 255 + 0.5)
 알파는 바꾸지 않는다.
 """
 
@@ -21,9 +27,9 @@ class OpError(ValueError):
         self.kind = kind
 
 
-def tone_lut(brightness: float = 0, contrast: float = 0, gamma: float = 1.0) -> np.ndarray:
-    """0~255 → 0~255 표(밝기 · 대비 · 감마)."""
-    v = np.arange(256, dtype=np.float64) / 255
+def tone_lut(brightness: float = 0, contrast: float = 0, gamma: float = 1.0, black: int = 0, white: int = 255) -> np.ndarray:
+    """0~255 → 0~255 표(레벨 · 밝기 · 대비 · 감마)."""
+    v = np.clip((np.arange(256, dtype=np.float64) - black) / (white - black), 0, 1)
     k = (100 + contrast) / 100
     v = np.clip((v - 0.5) * k + 0.5 + brightness / 200, 0, 1)
     v = v ** (1 / gamma)
@@ -35,6 +41,25 @@ def grayscale(rgba: np.ndarray) -> np.ndarray:
     y = np.floor(0.299 * r + 0.587 * g + 0.114 * b + 0.5).astype(np.uint8)
     out = rgba.copy()
     out[..., 0] = out[..., 1] = out[..., 2] = y
+    return out
+
+
+def _luma(rgba: np.ndarray) -> np.ndarray:
+    return 0.299 * rgba[..., 0].astype(np.float64) + 0.587 * rgba[..., 1].astype(np.float64) + 0.114 * rgba[..., 2].astype(np.float64)
+
+
+def saturate(rgba: np.ndarray, saturation: float) -> np.ndarray:
+    lum = _luma(rgba)[..., None]
+    out = rgba.copy()
+    out[..., :3] = np.floor(np.clip(lum + (rgba[..., :3].astype(np.float64) - lum) * (1 + saturation / 100), 0, 255) + 0.5).astype(np.uint8)
+    return out
+
+
+def tint(rgba: np.ndarray, color: str) -> np.ndarray:
+    lum = np.floor(_luma(rgba) + 0.5)
+    out = rgba.copy()
+    for i, c in enumerate(_hex(color)):
+        out[..., i] = np.floor(lum * c / 255 + 0.5).astype(np.uint8)
     return out
 
 
@@ -61,6 +86,13 @@ def apply_op(rgba: np.ndarray, op: dict, index: int = 0) -> np.ndarray:
         return np.ascontiguousarray(np.rot90(rgba, k=-op["turns"]))
     if kind == "flip":
         return np.ascontiguousarray(rgba[:, ::-1] if op["axis"] == "h" else rgba[::-1])
+    if kind == "pad":
+        t, r, b, l = (int(op.get(k, 0)) for k in ("top", "right", "bottom", "left"))
+        out = np.empty((height + t + b, width + l + r, 4), np.uint8)
+        out[..., :3] = _hex(op.get("color", "#ffffff"))
+        out[..., 3] = 255
+        out[t:t + height, l:l + width] = rgba
+        return out
     box = _box(op, width, height)
     if box is None:
         raise OpError(index, kind)
@@ -97,11 +129,21 @@ def apply_all(rgba: np.ndarray, ops: list[dict], adjust: dict) -> np.ndarray:
     for i, op in enumerate(ops):
         out = apply_op(out, op, i)
     b, c, g = adjust.get("brightness", 0), adjust.get("contrast", 0), adjust.get("gamma", 1.0)
-    if b or c or g != 1.0:
+    lo, hi = adjust.get("black", 0), adjust.get("white", 255)
+    if b or c or g != 1.0 or lo != 0 or hi != 255:
         out = out.copy()
-        out[..., :3] = tone_lut(b, c, g)[out[..., :3]]
+        out[..., :3] = tone_lut(b, c, g, lo, hi)[out[..., :3]]
+    if adjust.get("saturation"):
+        out = saturate(out, adjust["saturation"])
     if adjust.get("grayscale"):
         out = grayscale(out)
+    if adjust.get("invert"):
+        out = out.copy()
+        out[..., :3] = 255 - out[..., :3]
+    if adjust.get("tint", "none") != "none":
+        from app.imageedit.schemas import TINTS
+
+        out = tint(out, TINTS[adjust["tint"]])
     return out
 
 

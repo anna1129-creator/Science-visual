@@ -1,11 +1,13 @@
 /**
  * 픽셀 계산(8비트 RGBA). 서버 backend/app/imageedit/pixels.py 와 같은 식 — 바꾸면 두 곳을 함께.
+ * 순서: 편집 목록 → 레벨 · 밝기 · 대비 · 감마(표 하나) → 채도 → 흑백 → 반전 → 단색.
+ *   v  = clip((i - black) / (white - black), 0, 1)
  *   k  = (100 + contrast) / 100
  *   v1 = clip((v - 0.5) * k + 0.5 + brightness / 200, 0, 1)
  *   출력 = floor(v1 ** (1 / gamma) * 255 + 0.5)
  * 흑백: floor(0.299 R + 0.587 G + 0.114 B + 0.5). 알파는 그대로.
  */
-import type { Adjust, EditOp } from "./types";
+import { TINTS, type Adjust, type EditOp } from "./types";
 
 export interface Pixels {
   width: number;
@@ -19,11 +21,12 @@ export class OpOutside extends Error {
   }
 }
 
-export function toneLut(brightness = 0, contrast = 0, gamma = 1): Uint8Array {
+export function toneLut(brightness = 0, contrast = 0, gamma = 1, black = 0, white = 255): Uint8Array {
   const lut = new Uint8Array(256);
   const k = (100 + contrast) / 100;
   for (let i = 0; i < 256; i++) {
-    let v = (i / 255 - 0.5) * k + 0.5 + brightness / 200;
+    const lv = Math.min(1, Math.max(0, (i - black) / (white - black)));
+    let v = (lv - 0.5) * k + 0.5 + brightness / 200;
     v = Math.min(1, Math.max(0, v));
     lut[i] = Math.floor(Math.pow(v, 1 / gamma) * 255 + 0.5);
   }
@@ -63,6 +66,13 @@ export function applyOp(src: Pixels, op: EditOp, index = 0): Pixels {
         out.data[d] = data[s]; out.data[d + 1] = data[s + 1]; out.data[d + 2] = data[s + 2]; out.data[d + 3] = data[s + 3];
       }
     }
+    return out;
+  }
+  if (op.kind === "pad") {
+    const out = blank(W + op.left + op.right, H + op.top + op.bottom);
+    const [r, g, b] = hex(op.color);
+    for (let i = 0; i < out.data.length; i += 4) { out.data[i] = r; out.data[i + 1] = g; out.data[i + 2] = b; out.data[i + 3] = 255; }
+    for (let y = 0; y < H; y++) out.data.set(data.subarray(y * W * 4, (y + 1) * W * 4), ((y + op.top) * out.width + op.left) * 4);
     return out;
   }
   if (op.kind === "flip") {
@@ -121,21 +131,60 @@ export function applyOps(src: Pixels, ops: EditOp[]): Pixels {
 }
 
 export function applyAdjust(src: Pixels, adjust: Adjust): Pixels {
-  const neutral = !adjust.brightness && !adjust.contrast && adjust.gamma === 1;
-  if (neutral && !adjust.grayscale) return src;
+  const a = { ...NEUTRAL_ADJUST, ...adjust };
+  const tone = a.brightness !== 0 || a.contrast !== 0 || a.gamma !== 1 || a.black !== 0 || a.white !== 255;
+  if (!tone && !a.saturation && !a.grayscale && !a.invert && a.tint === "none") return src;
   const out: Pixels = { width: src.width, height: src.height, data: new Uint8ClampedArray(src.data) };
   const d = out.data;
-  if (!neutral) {
-    const lut = toneLut(adjust.brightness, adjust.contrast, adjust.gamma);
-    for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  const n = d.length;
+  if (tone) {
+    const lut = toneLut(a.brightness, a.contrast, a.gamma, a.black, a.white);
+    for (let i = 0; i < n; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
   }
-  if (adjust.grayscale) {
-    for (let i = 0; i < d.length; i += 4) {
+  if (a.saturation) {
+    const f = 1 + a.saturation / 100;
+    for (let i = 0; i < n; i += 4) {
+      const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      for (let c = 0; c < 3; c++) d[i + c] = Math.floor(Math.min(255, Math.max(0, l + (d[i + c] - l) * f)) + 0.5);
+    }
+  }
+  if (a.grayscale) {
+    for (let i = 0; i < n; i += 4) {
       const y = Math.floor(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] + 0.5);
       d[i] = d[i + 1] = d[i + 2] = y;
     }
   }
+  if (a.invert) for (let i = 0; i < n; i += 4) { d[i] = 255 - d[i]; d[i + 1] = 255 - d[i + 1]; d[i + 2] = 255 - d[i + 2]; }
+  if (a.tint !== "none") {
+    const [r, g, b] = hex(TINTS[a.tint]);
+    for (let i = 0; i < n; i += 4) {
+      const l = Math.floor(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] + 0.5);
+      d[i] = Math.floor((l * r) / 255 + 0.5); d[i + 1] = Math.floor((l * g) / 255 + 0.5); d[i + 2] = Math.floor((l * b) / 255 + 0.5);
+    }
+  }
   return out;
+}
+
+const NEUTRAL_ADJUST: Adjust = { black: 0, white: 255, brightness: 0, contrast: 0, gamma: 1, saturation: 0, grayscale: false, invert: false, tint: "none" };
+
+/** 밝기(0.299R + 0.587G + 0.114B) 히스토그램 256칸. */
+export function histogram(img: Pixels): Uint32Array {
+  const h = new Uint32Array(256);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) h[Math.floor(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] + 0.5)]++;
+  return h;
+}
+
+/** 자동 레벨: 어두운 쪽 · 밝은 쪽 0.5 % 씩 잘라 검은 점 · 흰 점(값만 정하고, 계산은 레벨 그대로). */
+export function autoLevels(img: Pixels, clip = 0.005): { black: number; white: number } {
+  const h = histogram(img);
+  const total = img.width * img.height;
+  let acc = 0, black = 0, white = 255;
+  for (let i = 0; i < 256; i++) { acc += h[i]; if (acc > total * clip) { black = i; break; } }
+  acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += h[i]; if (acc > total * clip) { white = i; break; } }
+  if (white <= black) return { black: 0, white: 255 };
+  return { black: Math.min(black, 254), white };
 }
 
 export const applyAll = (src: Pixels, ops: EditOp[], adjust: Adjust) => applyAdjust(applyOps(src, ops), adjust);
@@ -145,6 +194,7 @@ export function sizeAfter(width: number, height: number, ops: EditOp[]): { width
   let w = width, h = height;
   for (const op of ops) {
     if (op.kind === "rotate" && op.turns !== 2) [w, h] = [h, w];
+    if (op.kind === "pad") { w += op.left + op.right; h += op.top + op.bottom; }
     if (op.kind === "crop") {
       const b = clipBox(op, w, h);
       if (b) { w = b.x1 - b.x0; h = b.y1 - b.y0; }
