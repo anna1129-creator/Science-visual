@@ -8,6 +8,7 @@ from typing import Annotated, Literal, Union
 
 from pydantic import Field
 
+from app.composed.schema import Composed
 from app.types import Strict
 
 Hand = Literal["right", "left"]
@@ -168,10 +169,10 @@ class CplBeam(Strict):
 
 
 ChiralStructure = Annotated[
-    Union[ParticleHelix, Helicoid, Nanocrystal, RodStack, Gammadion, HelixArray, CissDevice, CplBeam],
+    Union[ParticleHelix, Helicoid, Nanocrystal, RodStack, Gammadion, HelixArray, CissDevice, CplBeam, Composed],
     Field(discriminator="model"),
 ]
-MODELS = {m.model_fields["model"].default: m for m in (ParticleHelix, Helicoid, Nanocrystal, RodStack, Gammadion, HelixArray, CissDevice, CplBeam)}
+MODELS = {m.model_fields["model"].default: m for m in (ParticleHelix, Helicoid, Nanocrystal, RodStack, Gammadion, HelixArray, CissDevice, CplBeam, Composed)}
 HAND_FIELD = {name: ("helicity" if name == "cpl_beam" else "handedness") for name in MODELS}
 HAND_VALUES = {"handedness": ("right", "left"), "helicity": ("positive", "negative")}
 CONCEPTUAL = {"ciss_device", "cpl_beam"}

@@ -22,7 +22,7 @@ export function PhotoMeasure({ object, patch }: { object: SceneObject; patch: (p
   const [image, setImage] = useState<File | null>(null);
   const [result, setResult] = useState<Measurement[] | null>(null);
   const shape = object.shape;
-  if (!projectId || shape?.kind !== "chiral" || !shape.chiral) return null;
+  if (!projectId || shape?.kind !== "chiral" || !shape.chiral || shape.chiral.model === "composed") return null;
   const structure = shape.chiral;
   const info = modelInfo(catalog, structure.model);
   const fields = (info?.fields ?? []).filter((f) => f.type === "number" && f.unit);

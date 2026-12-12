@@ -15,7 +15,7 @@ from pathlib import Path
 
 READ_ID = re.compile(r"^[0-9]{14}_[0-9a-f]{6}$")
 SHA = re.compile(r"^[0-9a-f]{64}$")
-SUMMARY_KEYS = ("id", "kind", "created_at", "project_id", "model", "provider", "cost_usd", "focus", "prompt_version", "values_count", "verified_count")
+SUMMARY_KEYS = ("id", "kind", "created_at", "project_id", "model", "provider", "cost_usd", "focus", "prompt_version", "values_count", "verified_count", "structure_notes")
 
 
 def folder(storage_dir: Path, sha256: str) -> Path:
@@ -47,7 +47,8 @@ def save_read(storage_dir: Path, *, sha256: str, file: str, pages: int, kind: st
         "prompt_version": result.get("prompt_version"),
         "values_count": len(values),
         "verified_count": sum(1 for v in values if v.get("verified")),
-        "result": {k: result.get(k) for k in ("values", "steps", "storyboard", "storyboard_error", "storyboard_quotes", "usage", "model", "prompt_version")},
+        "structure_notes": result.get("structure_notes") or [],
+        "result": {k: result.get(k) for k in ("values", "structure", "structure_notes", "steps", "storyboard", "storyboard_error", "storyboard_quotes", "usage", "model", "prompt_version")},
     }
     (base / "reads" / f"{read['id']}.json").write_text(json.dumps(read, ensure_ascii=False), encoding="utf-8")
     return {k: read[k] for k in SUMMARY_KEYS}

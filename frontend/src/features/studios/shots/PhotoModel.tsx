@@ -52,7 +52,7 @@ export function PhotoModel({ projectId, onCreate }: { projectId: number; onCreat
       <label className="flex items-center gap-1">
         <span className="w-16 shrink-0 text-muted">{t("photoModel.model")}</span>
         <Select value={model} onChange={(e) => setModel(e.target.value as ChiralModel)}>
-          {(catalog?.models ?? []).map((m) => <option key={m.model} value={m.model}>{tCode("chiral.model", m.model)}</option>)}
+          {(catalog?.models ?? []).filter((m) => m.model !== "composed").map((m) => <option key={m.model} value={m.model}>{tCode("chiral.model", m.model)}</option>)}
         </Select>
       </label>
       <AiTaskButton projectId={async () => projectId} task="figure_analysis" label={t("photoModel.make")} image={image} disabled={!image || !info}

@@ -51,6 +51,10 @@ ACTION = {
     "grow_stages": "The particle grows through these stages, one smoothly becoming the next: {stages}.",
     "size_series": "The same particle ({subject}) at different sizes side by side, true to scale: {sizes}.",
     "compare_variants": "Versions of the same particle ({subject}) side by side: {variants}.",
+    "add_parts": "The structure is put together piece by piece: {parts} appear one after another.",
+    "remove_parts": "{parts} disappear smoothly and leave the rest of {subject} unchanged.",
+    "show_parts": "The structure smoothly changes into this state, made of: {parts}.",
+    "vary": "Versions of {subject} side by side, differing in one dimension: {varied}.",
     "note": "Show this step of the work as it would look at the nanoscale, as one continuous transformation:",
 }
 # 왜 AI 영상인가(2026-12-08 사용자: 실제 렌더 영상을 두고 AI 를 쓰는 이유를 담을 것). 3D 렌더는 모형 목록의 모양 하나를 정확한 값으로
@@ -82,6 +86,10 @@ PREFER = {
     "grow_stages": ["locked_off", "slow_push_in"],
     "size_series": ["slow_glide", "slow_pull_back"],
     "compare_variants": ["slow_glide", "slow_orbit_right"],
+    "add_parts": ["locked_off", "slow_orbit_right"],
+    "remove_parts": ["locked_off", "slow_pull_back"],
+    "show_parts": ["locked_off", "slow_push_in"],
+    "vary": ["slow_glide", "slow_orbit_right"],
     "note": ["slow_push_in", "slow_orbit_left", "gentle_rise", "slow_pull_back", "slow_orbit_right"],
 }
 # 화면 분위기: 줄거리의 배경 틀(AI 추천 · 없으면 제목으로 정함)마다 다른 배경 · 빛.
@@ -122,9 +130,28 @@ def pick_moves(shots: list[Shot]) -> list[str]:
     return out
 
 
+def composed_subject(sb: Storyboard) -> str:
+    """조립 구조를 글로: 이름과 부품(물질)들."""
+    made = sb.subject.composed
+    shown = [p for p in made.parts if made.show is None or p.id in made.show][:8]
+    parts = ", ".join(f"{p.label or p.id}{f' ({p.material})' if p.material else ''}" for p in shown)
+    return f"{made.name or 'the structure'} made of {parts}"
+
+
+def _part_names(sb: Storyboard, shot: Shot) -> str:
+    labels = {p.id: p.label or p.id for p in sb.subject.composed.parts} if sb.subject.composed else {}
+    return ", ".join(labels.get(i, i) for i in shot.parts)
+
+
+def _varied(sb: Storyboard, shot: Shot) -> str:
+    value = next((v for v in sb.subject.composed.values if v.name == shot.vary_name), None) if sb.subject.composed else None
+    unit = {"nm": " nm", "deg": " degrees"}.get(value.unit, "") if value else ""
+    return f"{(value.label or value.name) if value else shot.vary_name} of " + ", ".join(f"{v:g}{unit}" for v in shot.vary_values)
+
+
 def shot_prompt(sb: Storyboard, shot: Shot, move: str) -> str:
     metal = METAL[sb.subject.material]
-    subject = MODEL[sb.subject.model].format(metal=metal)
+    subject = composed_subject(sb) if sb.subject.model == "composed" else MODEL[sb.subject.model].format(metal=metal)
     stages = " → ".join(("the finished particle" if st.shape == "final" else ("an " if st.shape[0] in "aeiou" else "a ") + st.shape.replace("_", " "))
                          + (f" about {st.size:g} nm across" if st.size else "") for st in shot.stages)
     variants = "; ".join(v.label + "".join(f", {x}" for x in (f"{v.handedness}-handed" if v.handedness else "",
@@ -132,7 +159,8 @@ def shot_prompt(sb: Storyboard, shot: Shot, move: str) -> str:
                          for v in shot.variants)
     action = ACTION[shot.kind].format(subject=subject, grow=METAL[shot.metal or sb.subject.material],
                                       metals=", ".join(METAL[m] for m in (shot.metals or [sb.subject.material])), stages=stages,
-                                      sizes=", ".join(f"{v:g} nm" for v in shot.sizes), variants=variants)
+                                      sizes=", ".join(f"{v:g} nm" for v in shot.sizes), variants=variants,
+                                      parts=_part_names(sb, shot), varied=_varied(sb, shot))
     context = FIGURE_REF.sub("", f"{shot.title}." + (f" {shot.subtitle}" if shot.subtitle else "")).strip()
     scale = scale_line(sb) if shot.kind == "intro" or move == "scale_journey" else ""
     parts = [MOVES[move], f"{action} {context}", scale, AI_ROLE, LOOK.format(palette=PALETTE[palette_of(sb)]), KEEP]

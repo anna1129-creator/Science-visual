@@ -9,6 +9,8 @@ import { NumberField } from "../../inspector/NumberField";
 import { Section } from "../../inspector/sections";
 import { useChiralBuild } from "./build";
 import { applyPreset, checkValue, lookFor, materialAfterChange, modelInfo, sliderRange, sourceState, useChiralCatalog } from "./catalog";
+import { ComposedSection } from "./composed/ComposedSection";
+import { asComposed } from "./composed/edit";
 import { PaperReader } from "./PaperReader";
 import { SourceEditor } from "./SourceEditor";
 
@@ -33,8 +35,13 @@ function valueText(value: ChiralValue | null | undefined, unit: string): string 
   return String(value);
 }
 
+/** 구조 설정: 조립 구조면 값 · 부품 칸, 아니면 모형마다의 칸. */
+export function ChiralStructureSection(props: { object: SceneObject; patch: Patch }) {
+  return asComposed(props.object.shape?.chiral) ? <ComposedSection object={props.object} /> : <ModelSection {...props} />;
+}
+
 /** 카이랄 구조 설정: 견본 · 값(서버 범위 그대로 검사) · 값마다 출처 · 파생값 · 알림 · 만든 방법. */
-export function ChiralStructureSection({ object, patch }: { object: SceneObject; patch: Patch }) {
+function ModelSection({ object, patch }: { object: SceneObject; patch: Patch }) {
   const { t, tCode } = useI18n();
   const unitText = useUnit();
   const { catalog, error } = useChiralCatalog();

@@ -2,6 +2,11 @@
 export const imageeditEn = {
   "pf.title": "Draw a figure from a paper",
   "pf.intro": "Each figure is drawn from the steps, values and comparisons read from the paper. Open one to edit every shape, label and arrow. This is free.",
+  "pf.oldRead": "This paper was read the old way, which picked one of the fixed models. Read it again and the AI will build the structure in the paper from its parts. You will see the cost first.",
+  "pf.readAgain": "Read again the new way (see cost)",
+  "pf.useOld": "Draw from the old result (free)",
+  "pf.oldNote": "Drawn from a fixed model because this paper was read the old way. Choose its PDF again below to build the structure anew.",
+  "pf.leftOut": "{n} left out of the drawing",
   "pf.open": "Open the figure for {title}",
   "pf.edit": "Edit this figure",
   "pf.continue": "Continue editing",

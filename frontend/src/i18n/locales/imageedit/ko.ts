@@ -4,6 +4,11 @@ import type { imageeditEn } from "./en";
 export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "pf.title": "논문으로 그림 그리기",
   "pf.intro": "읽은 논문의 단계 · 값 · 비교로 그린 그림이에요. 누르면 열리고, 모양 · 글자 · 화살표를 하나씩 고칠 수 있어요. 돈이 들지 않아요.",
+  "pf.oldRead": "이 논문은 예전 방식으로 읽었어요. 그때는 정해진 모형 중 하나를 골랐어요. 다시 읽으면 AI 가 논문에 적힌 구조를 부품부터 직접 만들어요. 요금을 먼저 보여 드려요.",
+  "pf.readAgain": "새 방식으로 다시 읽기 (요금 보기)",
+  "pf.useOld": "예전 결과로 그리기 (무료)",
+  "pf.oldNote": "예전 방식으로 읽어서 정해진 모형으로 그린 그림이에요. 아래에서 이 논문의 PDF 를 다시 고르면 구조를 새로 만들 수 있어요.",
+  "pf.leftOut": "만들 수 없어서 그림에서 뺀 것 {n}개",
   "pf.open": "{title} 그림 열기",
   "pf.edit": "이 그림 고치기",
   "pf.continue": "이어서 고치기",

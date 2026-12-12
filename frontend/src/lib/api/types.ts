@@ -19,11 +19,52 @@ export interface Material {
 export type ShapeKind = "box" | "sphere" | "plane" | "helix" | "chiral" | "tube";
 export type Handedness = "right" | "left";
 
-export type ChiralModel = "particle_helix" | "helicoid" | "nanocrystal" | "rod_stack" | "gammadion" | "helix_array" | "ciss_device" | "cpl_beam";
+export type ChiralModel = "particle_helix" | "helicoid" | "nanocrystal" | "rod_stack" | "gammadion" | "helix_array" | "ciss_device" | "cpl_beam" | "composed";
 export type ChiralValue = number | string | boolean;
 
 /** 카이랄 구조 설정(서버 app/chiral/schemas.py). 길이 nm, 각도 도. 칸은 모양마다 달라 catalog 로 읽는다. */
 export type ChiralStructure = { model: ChiralModel } & Record<string, ChiralValue>;
+
+export type StructureBasis = "stated_in_text" | "measured_from_figure" | "assumed" | "user";
+export type PartFinish = "metal" | "glass" | "glossy" | "matte";
+
+/** 조립 구조의 값 하나. 부품의 길이 칸은 이 이름을 쓴 식이라 값을 바꾸면 모양이 따라 바뀐다. */
+export interface ComposedValue {
+  name: string;
+  label: string;
+  value: number;
+  unit: "nm" | "deg" | "count" | "ratio";
+  basis: StructureBasis;
+  page: number | null;
+  quote: string;
+  note: string;
+  verified: boolean | null;
+}
+
+/** 조립 구조의 부품. 모양 칸(solid · cuts …)은 서버 app/composed/schema.py 와 같고, 화면은 그대로 옮기기만 한다. */
+export interface ComposedPart {
+  id: string;
+  label: string;
+  material: string;
+  color: string | null;
+  finish: PartFinish | null;
+  opacity: number;
+  quote: string;
+  page: number | null;
+  verified: boolean | null;
+  [shape: string]: unknown;
+}
+
+/** 부품 조립 구조: 정해진 모형이 아니라 논문에서 읽은 값 · 부품으로 만든 구조. */
+export interface ComposedStructure {
+  model: "composed";
+  handedness: Handedness;
+  name: string;
+  values: ComposedValue[];
+  parts: ComposedPart[];
+  show: string[] | null;
+  resolution: number;
+}
 
 /** 값 하나의 출처. value 는 그 출처가 말하는 값. */
 export interface ChiralSource {
@@ -72,6 +113,7 @@ export interface ChiralCatalog {
   models: ChiralModelInfo[];
   presets: ChiralPreset[];
   roles: Record<string, { color: string | null; opacity: number }>;
+  composed_examples?: { id: string; structure: ComposedStructure }[];
 }
 
 export interface ChiralIssue {
@@ -84,6 +126,9 @@ export interface ChiralBuildPart {
   role: string;
   color: string | null;
   opacity: number;
+  /** 조립 구조의 부품일 때만. */
+  label?: string;
+  finish?: PartFinish;
   vertices: number;
   triangles: number;
   positions: string;
@@ -95,7 +140,7 @@ export interface ChiralBuild {
   parts: ChiralBuildPart[];
   bounds: number[] | null;
   issues: ChiralIssue[];
-  derived: { name: string; value: number; unit: string | null }[];
+  derived: { name: string; label?: string; value: number; unit: string | null }[];
   measured_handedness: Handedness | null;
   method: string;
 }
@@ -389,6 +434,8 @@ export interface PaperReadSummary {
   prompt_version: string | null;
   values_count: number;
   verified_count: number;
+  /** 논문에서 읽었지만 만들 수 없어서 뺀 값 · 부품(예전 읽기에는 없다). */
+  structure_notes?: { code: string; name: string; problem: string }[] | null;
 }
 
 export interface LibraryPaper {
@@ -616,7 +663,7 @@ export interface GpuRun {
 }
 
 export type ShotKind = "intro" | "coat" | "etch_to_seed" | "grow_fill" | "remove_shell" | "compare_materials" | "compare_handedness"
-  | "grow_stages" | "size_series" | "compare_variants" | "note";
+  | "grow_stages" | "size_series" | "compare_variants" | "add_parts" | "remove_parts" | "show_parts" | "vary" | "note";
 export type StageShape = "sphere" | "cube" | "octahedron" | "rhombic_dodecahedron" | "cuboctahedron" | "rod" | "final";
 export interface Stage { shape: StageShape; size: number | null }
 export interface Variant { label: string; handedness: "right" | "left" | null; material: StoryMetal | null; size: number | null }
@@ -634,6 +681,9 @@ export interface Shot {
   stages?: Stage[];
   sizes?: number[];
   variants?: Variant[];
+  parts?: string[];
+  vary_name?: string;
+  vary_values?: number[];
   page: number | null;
   quote: string;
 }
@@ -645,10 +695,11 @@ export interface Storyboard {
   title: string;
   reference: string;
   subject: {
-    model: "helicoid" | "particle_helix" | "rod_stack" | "gammadion" | "helix_array";
+    model: "helicoid" | "particle_helix" | "rod_stack" | "gammadion" | "helix_array" | "composed";
     material: StoryMetal;
     handedness: "right" | "left";
     params: { name: string; value: number; basis: "stated_in_text" | "measured_from_figure" | "assumed"; page: number | null; quote: string }[];
+    composed?: ComposedStructure | null;
   };
   shots: Shot[];
   note: string;

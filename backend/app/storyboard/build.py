@@ -11,6 +11,7 @@
 - size_series: 같은 모양을 크기만 바꿔 실제 비율로 나란히(바닥을 맞춤)
 - compare_variants: 조건이 다른 결과(손잡이 · 금속 · 크기)를 나란히
 - note: 자막만
+- add_parts · remove_parts · show_parts · vary: 조립 구조(composed)의 부품이 나타남 · 사라짐 · 값 하나를 바꾼 모양들
 세 일반 장면(grow_stages · size_series · compare_variants)은 어느 논문이든 쓸 수 있게 만든 것이다(2026-12-08 사용자: 논문마다 따로 추가하지 말 것).
 시간 · 카메라는 모식도다(줄거리 note 를 마지막 자막에 넣는다).
 """
@@ -24,6 +25,7 @@ import numpy as np
 from app.chiral import builders as chiral_builders
 from app.chiral import optics
 from app.chiral.router import BuildIn as ChiralBuild
+from app.composed import variants as composed_variants
 from app.storyboard.schema import SHELL_SHOTS, Storyboard, palette_of
 
 FPS = 24
@@ -53,6 +55,11 @@ def metal_look(metal: str) -> dict:
 
 def structure_for(sb: Storyboard, warnings: list[dict], **override) -> dict:
     """주인공 구조(모형 기본값 + 줄거리 값). 모형에 없는 이름은 무시하고 알린다."""
+    if sb.subject.model == "composed":
+        try:
+            return composed_variants.changed(sb.subject.composed, sb.subject.handedness, **{k: v for k, v in override.items() if not k.startswith("_")})
+        except ValueError as exc:
+            raise StoryboardError("storyboard_bad_structure", message=str(exc)[:300]) from exc
     base = {"model": sb.subject.model, "material": sb.subject.material, "handedness": sb.subject.handedness, **DETAIL.get(sb.subject.model, {})}
     probe = ChiralBuild.model_validate({"structure": {"model": sb.subject.model}}).structure
     fields = set(type(probe).model_fields)
@@ -83,10 +90,19 @@ def sources_for(sb: Storyboard, structure: dict) -> dict:
 
 def radius_of(structure: dict) -> float:
     """만든 모양을 덮는 구의 반지름(원점 기준)."""
-    coarse = {**structure, "resolution": 48} if structure.get("model") == "helicoid" else structure  # 크기만 재므로 거칠게
+    coarse = {**structure, "resolution": 48} if structure.get("model") in ("helicoid", "composed") else structure  # 크기만 재므로 거칠게
     built = chiral_builders.build(ChiralBuild.model_validate({"structure": coarse}).structure)
+    if not built.parts:
+        raise StoryboardError("storyboard_bad_structure", message="; ".join(str(i["params"]) for i in built.issues)[:300])
     pts = np.concatenate([p[1] for p in built.parts])
     return float(np.linalg.norm(pts, axis=1).max())
+
+
+def subject_name(sb: Storyboard, metal: str | None = None) -> str:
+    """물체 이름."""
+    if sb.subject.model == "composed":
+        return (sb.subject.composed.name or "Structure")[:80]
+    return f"{metal or sb.subject.material} {sb.subject.model}"
 
 
 def subject_size(structure: dict) -> float:
@@ -106,6 +122,12 @@ def check_order(sb: Storyboard) -> None:
     for i, shot in enumerate(sb.shots):
         if shot.kind in SHELL_SHOTS and sb.subject.model != "helicoid":
             raise StoryboardError("storyboard_shot_unsupported", index=i + 1, kind=shot.kind, model=sb.subject.model)
+        if shot.kind in (*composed_variants.PART_SHOTS, "vary") and sb.subject.model != "composed":
+            raise StoryboardError("storyboard_shot_unsupported", index=i + 1, kind=shot.kind, model=sb.subject.model)
+        if shot.kind in composed_variants.PART_SHOTS and not set(shot.parts) & {p.id for p in sb.subject.composed.parts}:
+            raise StoryboardError("storyboard_shot_needs_parts", index=i + 1)
+        if shot.kind == "vary" and (len(shot.vary_values) < 2 or shot.vary_name not in sb.subject.composed.scope()):
+            raise StoryboardError("storyboard_shot_needs_values", index=i + 1)
         need = {"etch_to_seed": "coat", "grow_fill": "etch_to_seed", "remove_shell": "coat"}.get(shot.kind)
         if need and need not in seen:
             raise StoryboardError("storyboard_shot_order", index=i + 1, kind=shot.kind, needs=need)
@@ -230,7 +252,8 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
     check_order(sb)
     warnings: list[dict] = []
     subject = structure_for(sb, warnings)
-    r0 = radius_of(subject)
+    # 카메라는 영상 동안 한 번이라도 보이는 부품까지 담는다
+    r0 = radius_of({**subject, "show": composed_variants.present_parts(sb)} if sb.subject.model == "composed" else subject)
     rotation = [15.0, 30.0, 0.0]
     objects: list[dict] = []
     tracks: dict[str, Track] = {}
@@ -248,8 +271,19 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
     full = r0 * 1.04
     seed = next((s.amount for s in sb.shots if s.kind == "etch_to_seed" and s.amount), None) or r0 * DEFAULT_SEED
 
-    core = add("subject", f"{sb.subject.material} {sb.subject.model}", structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled")
-               if sb.subject.model == "helicoid" else subject, metal_look(sb.subject.material), visible=True)
+    pieces: dict[str, Track] = {}  # 조립 구조에서 따로 나타나거나 사라지는 부품
+    moving: set[str] = set()
+    if sb.subject.model == "composed":
+        start, changes, _ = composed_variants.walk(sb)
+        moving = composed_variants.moving_parts(sb)
+        resting = [p.id for p in sb.subject.composed.parts if p.id in start and p.id not in moving]
+        for part in sb.subject.composed.parts:
+            if part.id in moving:
+                pieces[part.id] = add(f"part_{part.id}", part.label or part.id, {**subject, "show": [part.id]}, metal_look(sb.subject.material),
+                                      visible=part.id in start)
+        subject = {**subject, "show": composed_variants.final_parts(sb)}
+    core = add("subject", subject_name(sb), structure_for(sb, warnings, _quiet=True, shell_thickness=0, core="filled")
+               if sb.subject.model == "helicoid" else {**subject, "show": resting} if moving and resting else subject, metal_look(sb.subject.material), visible=not moving or bool(resting))
     core.state["scale"] = CORE if has_shell else 1.0
     core.keys[0.0] = dict(core.state)
     mould = None
@@ -311,6 +345,15 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
             current.at(s + 0.6 * d)
             current.at(e, scale=1.0)
             frame_r = r0
+        elif shot.kind in composed_variants.PART_SHOTS:
+            appear, vanish = changes[i]
+            for part_id in vanish:
+                pieces[part_id].hide(s + 0.05 * d, s + 0.4 * d)
+            order = [p for p in shot.parts if p in appear]  # 적힌 차례대로 하나씩
+            each = 0.75 * d / max(1, len(order))
+            for k, part_id in enumerate(order):
+                a = s + 0.1 * d + k * each
+                pieces[part_id].show(a, a + 0.8 * each)
         elif shot.kind in ("compare_materials", "compare_handedness"):
             variants = ([{"material": m} for m in shot.metals] if shot.kind == "compare_materials"
                         else [{"handedness": "right", "material": current_metal}, {"handedness": "left", "material": current_metal}])
@@ -333,7 +376,7 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
                 a, b = s + k * seg, s + (k + 1) * seg
                 if stage.shape == "final":
                     size = stage.size or base_size
-                    obj = add(f"stage{i + 1}_{k + 1}", f"{current_metal} {sb.subject.model} ({size:g} nm)", filled, metal_look(current_metal))
+                    obj = add(f"stage{i + 1}_{k + 1}", f"{subject_name(sb, current_metal)} ({size:g} nm)", filled, metal_look(current_metal))
                     scale, radius = size / base_size, r0 * size / base_size
                 else:
                     size = stage.size or (prev_size * 1.8 if prev_size else base_size * 0.3)
@@ -353,14 +396,18 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
             t = e
             captions.append({"start": round(s, 3), "end": round(e, 3), "title": shot.title, "subtitle": shot.subtitle, "place": "lower_left"})
             continue
-        elif shot.kind in ("size_series", "compare_variants"):
+        elif shot.kind in ("size_series", "compare_variants", "vary"):
             clear(s)
-            if shot.kind == "size_series":
+            if shot.kind == "vary":
+                value = next(v for v in sb.subject.composed.values if v.name == shot.vary_name)
+                unit = {"nm": " nm", "deg": "°"}.get(value.unit, "")
+                items = [{"size": base_size, "label": f"{value.label or value.name} {v:g}{unit}", "change": {"values": {value.name: v}}} for v in shot.vary_values]
+            elif shot.kind == "size_series":
                 items = [{"size": v, "label": f"{v:g} nm", "change": {}} for v in shot.sizes]
             else:
                 items = [{"size": v.size or base_size, "label": v.label,
                           "change": {k: val for k, val in (("handedness", v.handedness), ("material", v.material)) if val}} for v in shot.variants]
-            radii = [r0 * it["size"] / base_size for it in items]
+            radii = [radius_of(structure_with(**it["change"])) if shot.kind == "vary" else r0 * it["size"] / base_size for it in items]
             gap = 0.35 * max(radii)
             widths = [2 * r for r in radii]
             total = sum(widths) + gap * (len(items) - 1)
@@ -368,8 +415,9 @@ def build(sb: Storyboard) -> tuple[dict, list[dict]]:
             top = max(radii)
             for k, (it, r) in enumerate(zip(items, radii)):
                 metal = it["change"].get("material", current_metal)
-                obj = add(f"{'size' if shot.kind == 'size_series' else 'var'}{i + 1}_{k + 1}", it["label"], structure_with(**it["change"]),
+                obj = add(f"{'size' if shot.kind == 'size_series' else 'vary' if shot.kind == 'vary' else 'var'}{i + 1}_{k + 1}", it["label"], structure_with(**it["change"]),
                           metal_look(metal), position=(x + r, -(top - r) * 0.85, 0.0))  # 바닥을 맞춤
+                objects[-1]["visible"] = False  # 편집 화면에서 주인공과 겹치지 않게. 영상에서는 타임라인이 보이게 한다
                 obj.state["scale"] = it["size"] / base_size
                 obj.keys[0.0] = dict(obj.state)
                 obj.show(s + 0.3 + 0.25 * k, s + 1.0 + 0.25 * k)

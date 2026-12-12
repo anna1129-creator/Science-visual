@@ -276,6 +276,20 @@ def _molecule(b: Builder, obj: dict, display: dict, data) -> None:
     b.add(obj["id"], None, bond_mesh, origin, {"kind": "solid", "color": _rgb(colors.BOND_COLOR), "roughness": 0.5, "metalness": 0.0})
 
 
+PART_FINISH = {"metal": (0.28, 1.0), "glossy": (0.22, 0.0), "matte": (0.7, 0.0)}
+
+
+def _part_material(b: Builder, obj: dict, look: dict) -> tuple[dict, float]:
+    """조립 구조 부품의 재질과 불투명도: 잰 금속은 물리 도체, 투명한 것은 유리, 나머지는 색 + 마감."""
+    color = _rgb(look["color"])
+    if look["metal"]:
+        return {**_metal(b, obj, look["metal"]), "color": color, "roughness": 0.28, "metalness": 1.0}, look["opacity"]
+    if look["finish"] == "glass":
+        return {"kind": "glass", "color": color, "ior": chiral_builders.SILICA_IOR, "roughness": 0.03}, 1.0
+    roughness, metalness = PART_FINISH[look["finish"]]
+    return {"kind": "solid", "color": color, "roughness": roughness, "metalness": metalness}, look["opacity"]
+
+
 def _chiral(b: Builder, obj: dict) -> None:
     """카이랄 구조: 화면과 같은 함수(app.chiral.builders)로 만든 모양.
 
@@ -285,13 +299,17 @@ def _chiral(b: Builder, obj: dict) -> None:
     raw = obj["shape"]["chiral"]
     if b.detail and raw.get("model") == "helicoid":
         raw = {**raw, "resolution": max(int(raw.get("resolution", 80)), FINAL_HELICOID_RESOLUTION)}  # 4K 가까이서 면 계단이 안 보이게
+    if b.detail and raw.get("model") == "composed":
+        raw = {**raw, "resolution": max(int(raw.get("resolution", 96)), FINAL_COMPOSED_RESOLUTION)}
     structure = ChiralBuild.model_validate({"structure": raw}).structure
     built = chiral_builders.build(structure)
     metal = getattr(structure, "material", None)
     for role, verts, faces in built.parts:
-        spec = chiral_builders.ROLES[role]
+        spec = built.look(role)
         opacity = spec["opacity"]
-        if role == "main" and metal in optics.FILES:
+        if role.startswith("part:"):
+            material, opacity = _part_material(b, obj, spec)
+        elif role == "main" and metal in optics.FILES:
             material = _metal(b, obj, metal)
         elif role == "glass":
             material = {"kind": "glass", "color": _rgb(spec["color"]), "ior": chiral_builders.SILICA_IOR, "roughness": 0.03}
@@ -470,6 +488,7 @@ def build(plan: dict, out: Path, settings: dict, triangle_limit: int, progress=N
 
 
 FINAL_HELICOID_RESOLUTION = 160  # 격자 160 칸 ≈ 1.8 nm(한 변 190 nm + 껍질), 4K 가까이서도 계단이 안 보임
+FINAL_COMPOSED_RESOLUTION = 180
 
 def _overlay(frame: dict, anim: dict, effects: dict, height: int) -> dict:
     """렌더 뒤에 얹을 것: 장면 전환 어둡기(0~1), 축척 막대용 '1 nm 당 픽셀'(초점 거리 = 카메라→목표 거리에서 잼)."""

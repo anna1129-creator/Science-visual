@@ -13,6 +13,7 @@ import { CostApprovalDialog } from "@/features/costs/CostApprovalDialog";
 import { projectGate, type PolicyGate } from "@/features/costs/policyGate";
 import { isPdf, takePendingPdf } from "./pendingPdf";
 import { AiCinematic } from "./AiCinematic";
+import { ShotParts, StructureValues } from "./ComposedFields";
 import { PaperAsk } from "@/features/papers/PaperAsk";
 import { PaperLibrary } from "@/features/papers/PaperLibrary";
 import type { PaperRead, PaperReadSummary } from "@/lib/api/types";
@@ -20,6 +21,9 @@ import { formatNumber } from "@/lib/format";
 
 const KINDS: ShotKind[] = ["intro", "coat", "etch_to_seed", "grow_fill", "remove_shell", "compare_materials", "compare_handedness",
   "grow_stages", "size_series", "compare_variants", "note"];
+/** 조립 구조(논문에서 만든 구조)로 만들 수 있는 동작. 예전 정해진 모형은 KINDS. */
+const COMPOSED_KINDS: ShotKind[] = ["intro", "add_parts", "remove_parts", "show_parts", "vary", "compare_materials", "compare_handedness",
+  "size_series", "compare_variants", "note"];
 const STAGE_SHAPES: StageShape[] = ["sphere", "cube", "octahedron", "rhombic_dodecahedron", "cuboctahedron", "rod", "final"];
 
 /** "sphere 3, octahedron 38, final 85" ↔ 단계 목록. 모르는 모양은 뺀다. */
@@ -339,19 +343,22 @@ export function StoryboardPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               <Badge tone="info">{t(`chiral.model.${board.subject.model}`)}</Badge>
-              <Select value={board.subject.material} onChange={(e) => change({ subject: { ...board.subject, material: e.target.value as Storyboard["subject"]["material"] } })}>
+              {board.subject.composed?.name ? <span>{board.subject.composed.name}</span> : null}
+              {board.subject.composed ? null : <Select value={board.subject.material} onChange={(e) => change({ subject: { ...board.subject, material: e.target.value as Storyboard["subject"]["material"] } })}>
                 {METALS.map((m) => (
                   <option key={m} value={m}>
                     {t(`chiral.choice.material.${m}`)}
                   </option>
                 ))}
-              </Select>
+              </Select>}
               <Select value={board.subject.handedness} onChange={(e) => change({ subject: { ...board.subject, handedness: e.target.value as "right" | "left" } })}>
                 <option value="right">{t("chiral.choice.handedness.right")}</option>
                 <option value="left">{t("chiral.choice.handedness.left")}</option>
               </Select>
             </div>
-            <table className="w-full text-[11px]">
+            {board.subject.composed ? (
+              <StructureValues structure={board.subject.composed} onChange={(composed) => change({ subject: { ...board.subject, composed } })} />
+            ) : <table className="w-full text-[11px]">
               <thead>
                 <tr className="text-left text-muted">
                   <th>{t("paper.colField")}</th>
@@ -387,7 +394,7 @@ export function StoryboardPage() {
                   );
                 })}
               </tbody>
-            </table>
+            </table>}
             <p className="text-[11px] text-muted">{t("story.valueNote")}</p>
           </section>
 
@@ -402,7 +409,7 @@ export function StoryboardPage() {
               <div key={i} className="grid grid-cols-2 gap-2 rounded border border-line p-2 md:grid-cols-6">
                 <Field label={`${i + 1}. ${t("story.kind")}`}>
                   <Select value={s.kind} onChange={(e) => changeShot(i, { kind: e.target.value as ShotKind })}>
-                    {KINDS.map((k) => (
+                    {(board.subject.model === "composed" ? COMPOSED_KINDS : KINDS).map((k) => (
                       <option key={k} value={k}>
                         {t(`story.kind.${k}`)}
                       </option>
@@ -460,6 +467,9 @@ export function StoryboardPage() {
                     </Field>
                   </div>
                 ) : null}
+                {board.subject.composed ? (
+                  <ShotParts shot={s} structure={board.subject.composed} onChange={(patch) => changeShot(i, patch)} />
+                ) : null}
                 {s.kind === "coat" || s.kind === "etch_to_seed" ? (
                   <Field label={t(s.kind === "coat" ? "story.shellNm" : "story.seedNm")}>
                     <TextInput type="number" min={1} value={s.amount ?? ""} onChange={(e) => changeShot(i, { amount: Number(e.target.value) > 0 ? Number(e.target.value) : null })} />
@@ -472,7 +482,7 @@ export function StoryboardPage() {
                 </div>
               </div>
             ))}
-            <p className="text-[11px] text-muted">{t("story.kindHelp")}</p>
+            <p className="text-[11px] text-muted">{t(board.subject.composed ? "story.kindHelpComposed" : "story.kindHelp")}</p>
           </section>
 
           <section className="flex flex-wrap items-center gap-2">

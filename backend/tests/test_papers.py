@@ -118,7 +118,7 @@ async def test_estimate_counts_tokens_and_prices(client, app):
     files = {"file": ("paper.pdf", make_pdf([PAGE1, PAGE2]), "application/pdf")}
     body = (await client.post(f"/projects/{project['id']}/papers/estimate", files=files)).json()
     assert body["pages"] == 2 and body["input_tokens"] == 12000
-    assert body["max_cost_usd"] == pytest.approx(12000 / 1e6 * 4 + 16000 / 1e6 * 20)
+    assert body["max_cost_usd"] == pytest.approx(12000 / 1e6 * 4 + 24000 / 1e6 * 20)
     bad = await client.post(f"/projects/{project['id']}/papers/estimate", files={"file": ("x.pdf", b"hello", "application/pdf")})
     assert bad.status_code == 422 and bad.json()["detail"]["code"] == "paper_not_pdf"
 

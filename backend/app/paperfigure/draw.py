@@ -8,6 +8,7 @@ import numpy as np
 
 from app.chiral import builders, optics
 from app.chiral.router import BuildIn
+from app.paperfigure import apparatus
 from app.paperfigure import vectorize as vz
 from app.paperfigure.plan import Look
 
@@ -44,6 +45,24 @@ def subject(structure: dict, hand: str) -> list[vz.Piece]:
     return [vz.Piece([loop[::-1] * [-1, 1] for loop in p.loops], p.tone, p.outline) for p in pieces]
 
 
+@lru_cache(maxsize=64)
+def _built(key: str):
+    return builders.build(BuildIn.model_validate_json(key).structure)
+
+
+def built_of(structure: dict, show: tuple[str, ...] | None = None, hand: str | None = None, values: dict | None = None, material: str | None = None, fine: int = 56):
+    """조립 구조(부품 일부만 · 손잡이나 값을 바꿔서)를 만든 것. fine = 격자 칸 수(크게 그릴 때만 촘촘히)."""
+    import json
+
+    from app.composed.schema import Composed
+    from app.composed.variants import changed
+
+    raw = {**changed(Composed.model_validate(structure), hand, values=values, material=material), "resolution": fine}
+    if show is not None:
+        raw["show"] = list(show)
+    return _built(json.dumps({"structure": raw}, sort_keys=True))
+
+
 class Sheet:
     """레이어를 쌓는 종이. 번호를 붙이고, 묶음마다 바깥 윤곽(첫 조각)을 기억해 화살표를 이을 수 있게 한다."""
 
@@ -70,6 +89,23 @@ class Sheet:
             made = self.path(vz.path_d(p.loops, x, y, r), vz.ramp(color, p.tone), vz.ramp(color, 0.0), 1.6 if p.outline else 0, name if i == 0 or not name else f"{name} – shade {i + 1}")
             first = first or made
         return first
+
+
+def assembly(sheet: Sheet, built, x: float, y: float, r: float, frame=None, name: str = "") -> str:
+    """조립 구조를 부품마다 자기 색 조각으로. 돌려주는 값은 가장 넓은 부품의 윤곽(화살표가 붙는 곳)."""
+    best, widest = "", -1.0
+    for picture in vz.assembly(built, frame):
+        look = picture.look
+        label = look["label"] or name
+        first = ""
+        for i, p in enumerate(picture.pieces):
+            made = sheet.path(vz.path_d(p.loops, x, y, r), vz.ramp(look["color"], p.tone), vz.ramp(look["color"], 0.0), 1.4 if p.outline else 0,
+                              label if i == 0 else f"{label} – shade {i + 1}", **({} if look["opacity"] >= 0.85 else {"opacity": round(max(0.3, look["opacity"]), 2)}))
+            first = first or made
+        size = float(np.ptp(np.concatenate(picture.pieces[0].loops), axis=0).sum())
+        if size > widest:
+            best, widest = first, size
+    return best
 
 
 def _blob(x: float, y: float, r: float, power: float = 2.9) -> str:
@@ -129,6 +165,13 @@ def _tube(sheet: Sheet, look: Look, structure: dict, hand: str, x: float, y: flo
 
 def look(sheet: Sheet, state: Look, structure: dict, hand: str, x: float, y: float, r: float, name: str) -> str:
     """단계의 모습 전체. 돌려주는 값은 바깥 윤곽 레이어(화살표가 붙는 곳)."""
+    if state.parts:
+        built = built_of(structure, state.parts)
+        center, half = vz.frame_of(built)
+        whole = vz.frame_of(built_of(structure, tuple(p["id"] for p in structure["parts"])))[1]
+        return assembly(sheet, built, x, y, r, (center, max(half, min(whole, half / 0.45))), name)
+    if state.apparatus not in ("", "beaker", "tube"):
+        return apparatus.draw(sheet, state.apparatus, x, y, r)
     if state.tube:
         return _tube(sheet, state, structure, hand, x, y + r * 0.1, r * 0.9, name)
     if state.shape is None:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from app.papers import library
 
-VERSION = 1  # 그리는 방법이 바뀌면 올린다(예전 것은 다시 그림)
+VERSION = 2  # 그리는 방법이 바뀌면 올린다(예전 것은 다시 그림)
 PREVIEW_WIDTH = 1000
 _one = threading.Lock()
 

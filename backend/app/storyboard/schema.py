@@ -8,9 +8,11 @@
 import zlib
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Model = Literal["helicoid", "particle_helix", "rod_stack", "gammadion", "helix_array"]
+from app.composed.schema import Composed
+
+Model = Literal["helicoid", "particle_helix", "rod_stack", "gammadion", "helix_array", "composed"]
 Metal = Literal["Au", "Ag", "Pd", "Pt"]
 ShotKind = Literal[
     "intro",               # 주인공 구조를 보여 줌
@@ -23,6 +25,10 @@ ShotKind = Literal[
     "grow_stages",         # 단계마다 모양이 바뀜(씨앗 구 → 팔면체 → … → 주인공). stages 에 모양 · 크기
     "size_series",         # 같은 모양을 크기만 바꿔 나란히(sizes, nm). 실제 크기 비율 그대로
     "compare_variants",    # 조건이 다른 결과를 나란히(variants: 손잡이 · 금속 · 크기 중 바뀐 것과 이름)
+    "add_parts",           # 조립 구조: parts 에 적은 부품들이 차례로 나타남(층 쌓기 · 붙이기)
+    "remove_parts",        # 조립 구조: 부품이 사라짐(주형 제거 · 식각 · 박리)
+    "show_parts",          # 조립 구조: parts 에 적은 부품들만 있는 상태로 바뀜(씨앗 → 중간 모양 → 완성처럼 단계마다 모습이 다를 때)
+    "vary",                # 조립 구조: 값 하나(vary_name)를 바꾼 모양들을 나란히(vary_values)
     "note",                # 모양 변화 없이 자막만(예: 다공화, 측정 결과 설명)
 ]
 StageShape = Literal["sphere", "cube", "octahedron", "rhombic_dodecahedron", "cuboctahedron", "rod", "final"]
@@ -48,6 +54,13 @@ class Subject(Strict):
     material: Metal = "Au"
     handedness: Literal["right", "left"] = "right"
     params: list[Param] = Field(default_factory=list, max_length=30)
+    composed: Composed | None = None  # model = composed 일 때 부품으로 조립한 구조(값의 근거는 그 안의 values 에)
+
+    @model_validator(mode="after")
+    def _has_structure(self):
+        if self.model == "composed" and self.composed is None:
+            raise ValueError("composed subject needs its structure")
+        return self
 
 
 class Stage(Strict):
@@ -77,6 +90,9 @@ class Shot(Strict):
     stages: list[Stage] = Field(default_factory=list, max_length=6)  # grow_stages
     sizes: list[float] = Field(default_factory=list, max_length=5)  # size_series(nm)
     variants: list[Variant] = Field(default_factory=list, max_length=4)  # compare_variants
+    parts: list[str] = Field(default_factory=list, max_length=20)  # add_parts · remove_parts · show_parts
+    vary_name: str = Field("", max_length=40)  # vary: 바꿀 값 이름
+    vary_values: list[float] = Field(default_factory=list, max_length=5)
     page: int | None = Field(None, ge=1, le=10000)
     quote: str = Field("", max_length=600)
 

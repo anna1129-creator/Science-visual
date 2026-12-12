@@ -4,7 +4,7 @@ import type { DataBinding, Dataset, Derivation, Series, Variable } from "@/lib/a
 import { binding } from "../state/defaults";
 import { visibleBounds, sameBounds } from "./bounds";
 import { buildGeometry, expandCells } from "./buildGeometry";
-import { axisRange, fitDistance, gridCell, normalize, sectionPlane, sphereOfBounds, upVector, VIEW_PRESETS, viewDirection } from "./cameraViews";
+import { axisRange, depthNear, fitDistance, gridCell, normalize, sectionPlane, sphereOfBounds, upVector, VIEW_PRESETS, viewDirection } from "./cameraViews";
 import { colorRange, dataRange, effectiveComponent, resolveVariable } from "./colorRange";
 
 const length = (v: number[]) => Math.hypot(...v);
@@ -37,6 +37,12 @@ describe("camera views", () => {
 
   it("normalize zero vector stays finite", () => {
     expect(normalize([0, 0, 0])).toEqual([0, 0, 0]);
+  });
+
+  it("depthNear follows the viewing distance but ignores small changes", () => {
+    expect(depthNear(5000, 0.01)).toBe(5);
+    expect(depthNear(6000, 5)).toBe(5);
+    expect(depthNear(2, 5)).toBe(0.002);
   });
 
   it("fitDistance grows with radius and shrinks with fov", () => {

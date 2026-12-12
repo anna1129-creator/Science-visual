@@ -99,6 +99,7 @@ class Board(draw.Sheet):
 def _cell(b: Board, plan: Plan, node: Node, cx: float, top: float, width: float) -> tuple[str, float]:
     """단계 한 칸. (그림 윤곽 id, 그림 가운데 y)"""
     hand = plan.structure["handedness"]
+    made_of_parts = plan.structure["model"] == "composed"
     title = wrap(node.title, 23, width - 70, True)
     b.add("ellipse", f"Step {node.index + 1}", x=cx - width / 2 + 6, y=top, w=38, h=38, color=ACCENT, width=0, fill=ACCENT)
     b.text(str(node.index + 1), cx - width / 2 + 25, top + 7, 22, "#ffffff", True, "center")
@@ -106,7 +107,7 @@ def _cell(b: Board, plan: Plan, node: Node, cx: float, top: float, width: float)
         b.text(line, cx - width / 2 + 54, top + 5 + k * 28, 23, DARK, True)
     cy = top + 78 + RADIUS + 12
     b.group = f"step{node.index + 1}"
-    kind = NAMES.get(node.look.shape or "", "") if node.look.shape != "subject" else plan.structure["model"].replace("_", " ")
+    kind = "" if made_of_parts else NAMES.get(node.look.shape or "", "") if node.look.shape != "subject" else plan.structure["model"].replace("_", " ")
     first = draw.look(b, node.look, plan.structure, hand, cx, cy, RADIUS, f"{node.look.metal} {kind}".strip() if kind else "")
     b.group = None
     y = cy + RADIUS + 26
@@ -175,6 +176,8 @@ def _steps(b: Board, plan: Plan, top: float) -> float:
 def _structure(b: Board, plan: Plan, x: float, top: float, width: float) -> float:
     b.text("Structure", x, top, 30, ACCENT, True)
     r, cx, cy = 178, x + 205, top + 280
+    if plan.structure["model"] == "composed":
+        return _assembled(b, plan, x, top, width, r, cx, cy)
     b.group = "structure"
     b.pieces(draw.subject(plan.structure, plan.structure["handedness"]), cx, cy, r, draw.metal_color(plan.structure["material"]),
              f"{plan.structure['material']} {plan.structure['model'].replace('_', ' ')}")
@@ -195,6 +198,35 @@ def _structure(b: Board, plan: Plan, x: float, top: float, width: float) -> floa
     return max(y, cy + r + 90)
 
 
+def _assembled(b: Board, plan: Plan, x: float, top: float, width: float, r: float, cx: float, cy: float) -> float:
+    """부품으로 조립한 구조: 그림 · 부품 이름표(색과 물질) · 논문에 적힌 값."""
+    show = plan.structure.get("show") or [p["id"] for p in plan.structure["parts"]]
+    built = draw.built_of(plan.structure, tuple(show), fine=88)
+    b.group = "structure"
+    draw.assembly(b, built, cx, cy, r)
+    b.group = None
+    tx, y = x + 440, top + 92
+    for role, _, _ in built.parts:
+        look = built.look(role)
+        b.add("rect", look["label"], x=tx, y=y + 3, w=26, h=26, color=GRAY, width=1, fill=draw.vz.ramp(look["color"], 0.55))
+        lines = wrap(look["label"] + (f" ({look['material']})" if look["material"] and look["material"].lower() not in look["label"].lower() else ""), 22, width - 490, lines=2)
+        for line in lines:
+            b.text(line, tx + 40, y + 2, 22, DARK)
+            y += 28
+        y += 10
+    y = max(y + 12, cy + r + 34)
+    columns, slot = 3, width / 3
+    for k, c in enumerate(plan.callouts):
+        px, py = x + slot * (k % columns), y + 80 * (k // columns)
+        b.text(c.value, px, py, 25, DARK, True)
+        b.text(wrap(c.label + (f" · p. {c.page}" if c.page else ""), 18, slot - 16, lines=1)[0], px, py + 32, 18, GRAY)
+    y += 80 * -(-len(plan.callouts) // columns)
+    if any(c.estimated for c in plan.callouts):
+        b.text("≈ measured from a figure using its scale bar", x, y, 17, GRAY, italic=True)
+        y += 24
+    return y
+
+
 def _comparisons(b: Board, plan: Plan, x: float, top: float, width: float) -> float:
     y = top
     for title, note, samples in plan.comparisons:
@@ -207,11 +239,23 @@ def _comparisons(b: Board, plan: Plan, x: float, top: float, width: float) -> fl
         slot = min(width / len(samples), 300)
         biggest = min(slot * 0.44, 120)
         scaled = all(sizes)
+        made = None
+        if plan.structure["model"] == "composed":
+            show = plan.structure.get("show")
+            made = [draw.built_of(plan.structure, tuple(show) if show else None, s.handedness, s.values, s.material) for s in samples]
+            frames = [draw.vz.frame_of(one) for one in made]
+            scaled = any(s.values for s in samples)
         base = y + 24 + 2 * biggest
         for k, s in enumerate(samples):
-            r = biggest * (s.size / max(sizes) if scaled else 0.9)
+            r = biggest * (s.size / max(sizes) if scaled and s.size else 0.9)
             cx = x + slot * (k + 0.5)
             b.group = f"cmp{len(b.layers)}"
+            if made:
+                r = biggest * 0.9
+                draw.assembly(b, made[k], cx, base - biggest, r, (frames[k][0], max(f[1] for f in frames)), s.label)
+                b.group = None
+                b.text(s.label, cx, base + 14, 24, DARK, True, "center")
+                continue
             draw.particle(b, Look("subject", s.metal), plan.structure, s.handedness, cx, base - r, r, s.label)
             b.group = None
             b.text(s.label, cx, base + 14, 24, DARK, True, "center")

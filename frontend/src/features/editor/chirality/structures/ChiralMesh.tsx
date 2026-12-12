@@ -10,6 +10,9 @@ import { useViewport } from "../../viewport/viewportStore";
 import { decodeFloat32, decodeUint32, useChiralBuild } from "./build";
 import { metalEnvironment } from "./metalEnvironment";
 
+/** 부품 마감 → [거칠기, 금속성]. 렌더(app/render/package.py PART_FINISH)와 같은 값. */
+const FINISH = { metal: [0.28, 1], glass: [0.12, 0], glossy: [0.22, 0], matte: [0.7, 0] } as const;
+
 /** 카이랄 구조 모양(서버가 만든 메시 그대로). 주 부분은 물체 재질, 나머지(지지대 · 기판 등)는 역할 색 · 불투명도. */
 export function ChiralMesh({ object, planes, wireframe, onPick }: { object: SceneObject; planes: Plane[]; wireframe: boolean; onPick: () => void }) {
   const { build } = useChiralBuild(object.shape?.chiral);
@@ -44,16 +47,17 @@ export function ChiralMesh({ object, planes, wireframe, onPick }: { object: Scen
     <>
       {parts.map(({ part, geometry }, i) => {
         const main = part.color === null;
+        const [roughness, metalness] = main ? [m.roughness, m.metalness] : part.finish ? FINISH[part.finish] : [0.5, 0];
         const opacity = object.opacity * part.opacity;
         return (
-          <mesh key={`${part.role}-${i}`} geometry={geometry} onClick={click} renderOrder={main ? 0 : 1}>
+          <mesh key={`${part.role}-${i}`} geometry={geometry} onClick={click} renderOrder={main || opacity >= 1 ? 0 : 1}>
             <meshStandardMaterial
               key={clipKey}
               {...clip}
               color={main ? m.base_color : part.color!}
-              roughness={main ? m.roughness : 0.5}
-              metalness={main ? m.metalness : 0}
-              envMap={main && m.metalness > 0 ? environment : null}
+              roughness={roughness}
+              metalness={metalness}
+              envMap={metalness > 0 ? environment : null}
               transparent={opacity < 1}
               opacity={opacity}
               depthWrite={opacity >= 1}

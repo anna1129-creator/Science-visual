@@ -41,6 +41,11 @@ class Built:
     physics: dict = field(default_factory=dict)
     measured_handedness: str | None = None
     method: str = ""
+    looks: dict[str, dict] = field(default_factory=dict)  # 부품 조립 구조의 부품마다 색 · 마감(역할 이름이 열쇠)
+
+    def look(self, role: str) -> dict:
+        """역할의 색 · 불투명도 · (부품이면) 이름 · 마감 · 금속."""
+        return self.looks.get(role) or ROLES[role]
 
     def add(self, role: str, mesh) -> None:
         verts, faces = mesh[0], mesh[1]
@@ -690,6 +695,15 @@ BUILDERS = {
     "ciss_device": ciss_device,
     "cpl_beam": cpl_beam,
 }
+
+
+def _composed(structure) -> Built:
+    from app.composed.build import build as make
+
+    return make(structure)
+
+
+BUILDERS["composed"] = _composed
 
 
 def build(structure) -> Built:

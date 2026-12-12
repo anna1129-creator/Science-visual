@@ -9,7 +9,7 @@ import type { Dataset, Series, Vec3 } from "@/lib/api/types";
 import { findObject, inherited, updateObject } from "../state/sceneOps";
 import { useEditor } from "../state/store";
 import { sameBounds, visibleBounds } from "./bounds";
-import { fitDistance, gridCell, sectionPlane, sphereOfBounds, upVector, viewDirection, type ViewPreset } from "./cameraViews";
+import { depthNear, fitDistance, gridCell, sectionPlane, sphereOfBounds, upVector, viewDirection, type ViewPreset } from "./cameraViews";
 import { SceneContent } from "./SceneContent";
 import { DrawLayer } from "@/features/studios/shots/DrawLayer";
 import { SpinHelper } from "@/features/studios/animation/SpinHelper";
@@ -56,6 +56,16 @@ function CameraController() {
   const pendingFit = useRef(false);
   const fitUntil = useRef(0);
 
+  // 깊이 범위는 늘 보는 거리에 맞춘다(저장된 카메라 · 확대 · 타임라인 포함). 안 맞으면 얇은 층들이 얼룩덜룩하게 섞여 보인다.
+  useFrame(() => {
+    if (!controls) return;
+    const near = depthNear(camera.position.distanceTo(controls.target), camera.near);
+    if (near === camera.near) return;
+    camera.near = near;
+    camera.far = near * 1e6;
+    camera.updateProjectionMatrix();
+  });
+
   const saveCamera = () => {
     if (!controls) return;
     const position = camera.position.toArray() as Vec3;
@@ -66,9 +76,6 @@ function CameraController() {
   const place = (dir: Vec3, center: Vec3, distance: number) => {
     if (!controls) return;
     camera.position.set(center[0] + dir[0] * distance, center[1] + dir[1] * distance, center[2] + dir[2] * distance);
-    camera.near = Math.max(distance / 1000, 1e-6);
-    camera.far = distance * 1000;
-    camera.updateProjectionMatrix();
     controls.target.set(...center);
     controls.update();
     saveCamera();

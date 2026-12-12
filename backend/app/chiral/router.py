@@ -7,6 +7,8 @@ from fastapi import APIRouter
 from app.chiral import builders
 from app.chiral import schemas as s
 from app.chiral.presets import PRESETS
+from app.composed.examples import EXAMPLES
+from app.composed.schema import Composed
 from app.types import Strict
 
 router = APIRouter(prefix="/chiral", tags=["chiral"])
@@ -40,7 +42,7 @@ def model_catalog() -> list[dict]:
             "hand_values": list(s.HAND_VALUES[hand]),
             "conceptual": name in s.CONCEPTUAL,
             "approximate": name in s.APPROXIMATE,
-            "fields": [_field(key, props[key]) for key in model.model_fields if key != "model"],
+            "fields": [_field(key, props[key]) for key in model.model_fields if key != "model" and not (name == "composed" and key != hand)],
             "defaults": model().model_dump(),
         })
     return items
@@ -49,7 +51,8 @@ def model_catalog() -> list[dict]:
 @router.get("/catalog")
 async def catalog():
     """모양 목록 · 칸 설명 · 견본(출처 인용 포함) · 역할 색."""
-    return {"version": CATALOG_VERSION, "models": model_catalog(), "presets": PRESETS, "roles": builders.ROLES}
+    return {"version": CATALOG_VERSION, "models": model_catalog(), "presets": PRESETS, "roles": builders.ROLES,
+            "composed_examples": [{"id": key, "structure": Composed.model_validate(value).model_dump()} for key, value in EXAMPLES.items()]}
 
 
 class BuildIn(Strict):
@@ -66,8 +69,7 @@ def encode(built: builders.Built) -> dict:
     for role, verts, faces in built.parts:
         parts.append({
             "role": role,
-            "color": builders.ROLES[role]["color"],
-            "opacity": builders.ROLES[role]["opacity"],
+            **built.look(role),
             "vertices": int(len(verts)),
             "triangles": int(len(faces)),
             "positions": _b64(verts, np.float32),

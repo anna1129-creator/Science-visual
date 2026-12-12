@@ -1,6 +1,7 @@
 """논문 PDF → Claude API → 구조 값 · 합성 단계(쪽 번호 · 인용 · 근거 종류). 인용은 서버가 PDF 원문과 대조한다.
 
 - PDF 는 저장하지 않고 메모리에서만 보낸다. 보낸 기록(파일 이름 · SHA-256 · 쪽 수 · 토큰 · 요금)은 ai_requests.jsonl 에 남긴다.
+- 구조는 정해진 모형에서 고르지 않는다: AI 가 값 · 부품으로 직접 조립하고(app/composed), 서버는 부품마다 검사한다.
 - 값마다 근거 종류: stated_in_text(본문 · 표에 적힌 값) · measured_from_figure(그림 축척 막대로 잰 추정값) · not_reported.
 - AI 결과는 '제안'이다. 화면에서 사람이 보고 적용해야 장면에 들어간다.
 """
@@ -17,16 +18,17 @@ from typing import get_args
 
 from pydantic import ValidationError
 
+from app.composed import reader as composed_reader
 from app.papers import quotes
 from app.storyboard import schema as sb_schema
 
-PROMPT_VERSION = "paper-values-storyboard-2026-12-08b"
+PROMPT_VERSION = "paper-parts-storyboard-2026-12-12"
 FIELDS = ("edge", "gap_width", "gap_depth", "corner_radius", "shell_thickness", "seed_diameter", "other")
 BASES = ("stated_in_text", "measured_from_figure", "not_reported")
 # 1M 토큰당 달러(입력, 출력) — claude-api 문서 2026-11-03 표. 모르는 모델은 요금을 계산하지 않는다.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50), "claude-fable-5-2": (8.0, 40.0),
           "gemini-4-hydrogen": (1.50, 7.50), "gemini-4-neon": (3.00, 15.00), "gemini-3.5-flash-lite": (0.30, 2.50)}
-MAX_OUTPUT_TOKENS = 16000
+MAX_OUTPUT_TOKENS = 24000  # 부품으로 적은 구조까지(생각 토큰 포함)
 
 
 def _usage(response) -> dict:
@@ -34,60 +36,38 @@ def _usage(response) -> dict:
     return {"input_tokens": int(getattr(usage, "input_tokens", 0) or 0), "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
             "model": getattr(response, "model", None)}
 
-SYSTEM = """You extract structural values from a materials-science paper for a 3D model of the particle it describes.
+SYSTEM = """You read a scientific paper (any field) and turn it into a 3D structure, its process steps and a video plan.
 Rules:
-- Never guess. If a value is not in the paper, return basis "not_reported" with value null.
+- Never present a guess as fact. If the paper does not give a number the drawing needs, choose a sensible one and mark it "assumed".
 - "stated_in_text": the number is written in the text, a table or a caption. "quote" must be copied verbatim (exact characters) from that sentence.
-- "measured_from_figure": you estimated it from an image using its scale bar. Say which figure panel and how you measured in "note",
-  and copy the caption sentence that gives the scale bar into "quote". These are estimates; say how uncertain they are in "note".
+- "measured_from_figure": you estimated it from an image using its scale bar. Name the figure panel in "label"
+  and copy the caption sentence that gives the scale bar into "quote".
 - Units: nanometres for lengths. "page" is the PDF page number (1 = first page of the file).
-- Fields: edge = cube edge length of the particle; gap_width = width of the chiral gaps; gap_depth = depth of the gaps;
-  corner_radius = rounding of the cube edges; shell_thickness = thickness of any coating (e.g. silica);
-  seed_diameter = diameter of a seed left inside; other = anything else important for the 3D shape (name it in "note").
-- "steps": the synthesis or fabrication steps in order, with conditions (reagents, temperature, time) exactly as reported, each with a verbatim quote.
-- "storyboard": a short explanatory video plan built ONLY from these parts:
-  subject.model: helicoid (cube-like particle with chiral gaps) | particle_helix (nanoparticles on a helix) | rod_stack (twisted rods)
-  | gammadion (planar metamaterial) | helix_array (array of helices). Pick the closest; if none fits, still pick one and say so in "summary".
-  subject.params: values for the model fields (helicoid: edge, gap_width, gap_depth, corner_radius, shell_thickness;
-  particle_helix: particle_diameter, count, turns, helix_radius, pitch, scaffold_diameter; rod_stack: rods, length, diameter, separation, twist),
-  each with basis stated_in_text | measured_from_figure | assumed and a verbatim quote when not assumed.
-  shots (in order, 3-8 shots, 2-6 s each): intro | coat | etch_to_seed | grow_fill | remove_shell | compare_materials | compare_handedness
-  | grow_stages | size_series | compare_variants | note.
-  Prefer shots where something visibly changes, using what this paper reports:
-  grow_stages = particles grown through intermediate shapes; stages in order, each {shape: sphere | cube | octahedron | rhombic_dodecahedron
-  | cuboctahedron | rod | final, size: nm across or null}; "final" is the subject.
-  size_series = the same shape made in several sizes; sizes = 2-5 values in nm.
-  compare_variants = results that differ by a condition; variants = 2-4 {label: the condition (e.g. "L-GSH", "CTAC"), handedness, material,
-  size (nm)}, setting only what differs (null otherwise).
+""" + composed_reader.PROMPT + """- "steps": the synthesis or fabrication steps in order, with conditions (reagents, temperature, time) exactly as reported, each with a verbatim quote.
+""" + composed_reader.STEP_PROMPT + """- "storyboard": a short explanatory video plan built ONLY from these parts:
+  subject.model is always "composed": the structure you assembled above. subject.material: the main metal, or Au when there is none.
+  shots (in order, 3-8 shots, 2-6 s each): intro | add_parts | remove_parts | show_parts | vary | compare_materials | compare_handedness
+  | size_series | compare_variants | note. Prefer shots where something visibly changes, using what this paper reports:
+  intro = the finished structure.
+  add_parts / remove_parts = parts appear / disappear, parts = part ids in order: layer-by-layer fabrication, coating, loading, template removal, etching, lift-off.
+  show_parts = the object changes into exactly these parts (the others disappear): growth through intermediate shapes, where each stage is its own part.
+  vary = the same structure with one value changed, side by side; vary_name = a structure value name, vary_values = 2-5 numbers the paper reports.
+  compare_materials = the structure in other metals; metals = 2-4 metals. compare_handedness = right and left versions.
+  size_series = the whole structure at several sizes; sizes = 2-5 overall widths in nm.
+  compare_variants = results that differ by a condition; variants = 2-4 {label: the condition, handedness, material, size (nm)}, setting only what differs (null otherwise).
   Use note only when nothing visible changes.
-  coat/etch_to_seed/grow_fill/remove_shell are only for helicoid and need the earlier step (etch after coat, grow after etch).
-  coat.amount = shell thickness (nm); etch_to_seed.amount = seed radius (nm); grow_fill.metal = grown metal; compare_materials.metals = 2-4 metals.
-  Use "note" for steps with no shape change. Titles are short; subtitles give conditions and the figure number. Use only what the paper reports.
+  Titles are short; subtitles give conditions and the figure number. Use only what the paper reports.
   palette: the lighting for a calm documentary-style video of this paper; all four are a black background with the particle picked out by light:
   doc_ink (neutral warm light, quiet and serious), doc_slate (cool blue-grey edge light, technical), doc_ember (warm amber light, organic
   and chemical), doc_moon (cold white top light on pure black, stark and minimal). Pick the one that best suits the paper's subject."""
 
+# AI 가 고를 수 있는 장면: 조립 구조로 만들 수 있는 것만(헬리코이드 전용 동작 · 정해진 결정 모양은 예전 줄거리에만 남김)
+SHOTS = ("intro", "add_parts", "remove_parts", "show_parts", "vary", "compare_materials", "compare_handedness", "size_series", "compare_variants", "note")
+
 SCHEMA = {
     "type": "object",
     "properties": {
-        "values": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "field": {"type": "string", "enum": list(FIELDS)},
-                    "value": {"type": ["number", "null"]},
-                    "unit": {"type": "string"},
-                    "basis": {"type": "string", "enum": list(BASES)},
-                    "page": {"type": ["integer", "null"]},
-                    "figure": {"type": "string"},
-                    "quote": {"type": "string"},
-                    "note": {"type": "string"},
-                },
-                "required": ["field", "value", "unit", "basis", "page", "figure", "quote", "note"],
-                "additionalProperties": False,
-            },
-        },
+        "structure": composed_reader.SCHEMA,
         "steps": {
             "type": "array",
             "items": {
@@ -96,10 +76,12 @@ SCHEMA = {
                     "order": {"type": "integer"},
                     "name": {"type": "string"},
                     "conditions": {"type": "string"},
+                    "parts": {"type": "array", "items": {"type": "string"}},
+                    "apparatus": {"type": "string", "enum": list(composed_reader.APPARATUS)},
                     "page": {"type": ["integer", "null"]},
                     "quote": {"type": "string"},
                 },
-                "required": ["order", "name", "conditions", "page", "quote"],
+                "required": ["order", "name", "conditions", "parts", "apparatus", "page", "quote"],
                 "additionalProperties": False,
             },
         },
@@ -112,39 +94,21 @@ SCHEMA = {
                 "subject": {
                     "type": "object",
                     "properties": {
-                        "model": {"type": "string", "enum": list(get_args(sb_schema.Model))},
+                        "model": {"type": "string", "enum": ["composed"]},
                         "material": {"type": "string", "enum": list(get_args(sb_schema.Metal))},
                         "handedness": {"type": "string", "enum": ["right", "left"]},
-                        "params": {"type": "array", "items": {
-                            "type": "object",
-                            "properties": {
-                                "name": {"type": "string"},
-                                "value": {"type": "number"},
-                                "basis": {"type": "string", "enum": ["stated_in_text", "measured_from_figure", "assumed"]},
-                                "page": {"type": ["integer", "null"]},
-                                "quote": {"type": "string"},
-                            },
-                            "required": ["name", "value", "basis", "page", "quote"],
-                            "additionalProperties": False,
-                        }},
                     },
-                    "required": ["model", "material", "handedness", "params"],
+                    "required": ["model", "material", "handedness"],
                     "additionalProperties": False,
                 },
                 "shots": {"type": "array", "items": {
                     "type": "object",
                     "properties": {
-                        "kind": {"type": "string", "enum": list(get_args(sb_schema.ShotKind))},
+                        "kind": {"type": "string", "enum": list(SHOTS)},
                         "duration": {"type": "number"},
                         "title": {"type": "string"},
                         "subtitle": {"type": "string"},
-                        "metal": {"anyOf": [{"type": "string", "enum": list(get_args(sb_schema.Metal))}, {"type": "null"}]},
                         "metals": {"type": "array", "items": {"type": "string", "enum": list(get_args(sb_schema.Metal))}},
-                        "amount": {"type": ["number", "null"]},
-                        "stages": {"type": "array", "items": {
-                            "type": "object",
-                            "properties": {"shape": {"type": "string", "enum": list(get_args(sb_schema.StageShape))}, "size": {"type": ["number", "null"]}},
-                            "required": ["shape", "size"], "additionalProperties": False}},
                         "sizes": {"type": "array", "items": {"type": "number"}},
                         "variants": {"type": "array", "items": {
                             "type": "object",
@@ -153,10 +117,14 @@ SCHEMA = {
                                            "material": {"anyOf": [{"type": "string", "enum": list(get_args(sb_schema.Metal))}, {"type": "null"}]},
                                            "size": {"type": ["number", "null"]}},
                             "required": ["label", "handedness", "material", "size"], "additionalProperties": False}},
+                        "parts": {"type": "array", "items": {"type": "string"}},
+                        "vary_name": {"type": "string"},
+                        "vary_values": {"type": "array", "items": {"type": "number"}},
                         "page": {"type": ["integer", "null"]},
                         "quote": {"type": "string"},
                     },
-                    "required": ["kind", "duration", "title", "subtitle", "metal", "metals", "amount", "stages", "sizes", "variants", "page", "quote"],
+                    "required": ["kind", "duration", "title", "subtitle", "metals", "sizes", "variants",
+                                 "parts", "vary_name", "vary_values", "page", "quote"],
                     "additionalProperties": False,
                 }},
                 "note": {"type": "string"},
@@ -166,7 +134,7 @@ SCHEMA = {
             "additionalProperties": False,
         },
     },
-    "required": ["values", "steps", "summary", "storyboard"],
+    "required": ["structure", "steps", "summary", "storyboard"],
     "additionalProperties": False,
 }
 
@@ -174,7 +142,7 @@ SCHEMA = {
 def request_messages(pdf: bytes, focus: str) -> list[dict]:
     """보낼 메시지: PDF 문서 블록(글자 앞) + 요청 글."""
     data = base64.standard_b64encode(pdf).decode("ascii")
-    ask = "Extract the structural values and the synthesis steps for the 3D model."
+    ask = "Assemble the 3D structure of this paper from parts, and list its process steps and a video plan."
     if focus:
         ask += f" Focus on: {focus}"
     return [{"role": "user", "content": [
@@ -221,7 +189,7 @@ async def extract(client, model: str, pdf: bytes, focus: str) -> dict:
 
 
 def ask_text(focus: str) -> str:
-    ask = "Extract the structural values and the synthesis steps for the 3D model."
+    ask = "Assemble the 3D structure of this paper from parts, and list its process steps and a video plan."
     return ask + (f" Focus on: {focus}" if focus else "")
 
 
@@ -253,7 +221,13 @@ def finish(result: dict, pdf: bytes, usage: dict, model: str, request_id) -> dic
         found = quotes.find_quote(item["quote"], pages, item.get("page"))
         item["verified"] = found is not None
         item["verified_page"] = found
-    result["storyboard"], result["storyboard_error"], result["storyboard_quotes"] = check_storyboard(result.get("storyboard"), pages)
+    composed, result["structure_notes"] = composed_reader.to_composed(result.get("structure"))
+    composed_reader.check_quotes(composed, pages)
+    composed_reader.step_parts(result["steps"], composed)
+    result["structure"] = composed.model_dump() if composed else None
+    if composed and not result["values"]:
+        result["values"] = values_from(composed)
+    result["storyboard"], result["storyboard_error"], result["storyboard_quotes"] = check_storyboard(result.get("storyboard"), pages, result["structure"])
     result["usage"] = {"input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
                        "cost_usd": cost_usd(model, usage["input_tokens"], usage["output_tokens"])}
     result["model"] = model
@@ -262,7 +236,7 @@ def finish(result: dict, pdf: bytes, usage: dict, model: str, request_id) -> dic
     return result
 
 
-def check_storyboard(raw: dict | None, pages: list[str]) -> tuple[dict | None, str | None, list[dict]]:
+def check_storyboard(raw: dict | None, pages: list[str], structure: dict | None = None) -> tuple[dict | None, str | None, list[dict]]:
     """AI 줄거리를 서버 형식으로 검사(길이 · 글자 수를 맞추고), 값마다 인용을 원문과 대조."""
     if not raw:
         return None, "storyboard_missing", []
@@ -281,9 +255,20 @@ def check_storyboard(raw: dict | None, pages: list[str]) -> tuple[dict | None, s
         shot["sizes"] = [v for v in (shot.get("sizes") or []) if isinstance(v, (int, float)) and v > 0][:5]
         shot["variants"] = [{**v, "label": (v.get("label") or "?")[:60], "size": v.get("size") if (v.get("size") or 0) > 0 else None}
                             for v in (shot.get("variants") or [])][:4]
+        shot["parts"] = [composed_reader._slug(i) for i in (shot.get("parts") or [])][:20]
+        shot["vary_name"] = str(shot.get("vary_name") or "")[:40]
+        shot["vary_values"] = list(shot.get("vary_values") or [])[:5]
         if shot.get("amount") is not None and shot["amount"] <= 0:
             shot["amount"] = None
     subject = fixed.get("subject") or {}
+    if subject.get("model") == "composed":
+        if structure is None:
+            return None, "structure_missing", []
+        subject["composed"], subject["params"] = structure, []
+        subject["handedness"] = structure["handedness"]
+        fixed["shots"] = usable_shots(fixed["shots"], structure)
+        if not fixed["shots"]:
+            return None, "storyboard_missing", []
     subject["params"] = list(subject.get("params") or [])[:30]
     for param in subject["params"]:
         param["quote"] = (param.get("quote") or "")[:600]
@@ -296,6 +281,26 @@ def check_storyboard(raw: dict | None, pages: list[str]) -> tuple[dict | None, s
         found = quotes.find_quote(param["quote"], pages, param["page"]) if param["basis"] != "assumed" else None
         checks.append({"name": param["name"], "basis": param["basis"], "verified": found is not None, "verified_page": found})
     return board, None, checks
+
+
+def values_from(composed) -> list[dict]:
+    """구조의 값 가운데 논문에서 온 것 → 값 목록(보관함 · 값 옮기기 화면이 읽는 모양). 같은 값을 AI 에게 두 번 쓰게 하지 않는다."""
+    return [{"field": v.name if v.name in FIELDS else "other", "value": v.value, "unit": v.unit, "basis": v.basis, "page": v.page, "figure": "",
+             "quote": v.quote, "note": v.label or v.name, "verified": v.verified, "verified_page": v.page if v.verified else None}
+            for v in composed.values if v.basis in BASES]
+
+
+def usable_shots(shots: list[dict], structure: dict) -> list[dict]:
+    """조립 구조로 만들 수 없는 장면(없는 부품 · 값, 헬리코이드 전용 동작)은 자막만 있는 장면으로 바꾼다."""
+    ids, names = {p["id"] for p in structure["parts"]}, {v["name"] for v in structure["values"]}
+    out = []
+    for shot in shots:
+        kind = shot.get("kind")
+        shot["parts"] = [i for i in shot["parts"] if i in ids]
+        broken = (kind in sb_schema.SHELL_SHOTS or (kind in ("add_parts", "remove_parts", "show_parts") and not shot["parts"])
+                  or (kind == "vary" and (shot["vary_name"] not in names or len(shot["vary_values"]) < 2)))
+        out.append({**shot, "kind": "note"} if broken else shot)
+    return out
 
 
 def log_request(path: Path, *, project_id: int, filename: str, pdf: bytes, result: dict) -> None:

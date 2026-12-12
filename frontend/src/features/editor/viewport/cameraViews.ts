@@ -40,6 +40,12 @@ export function fitDistance(radius: number, fovDegrees: number, margin = 1.25): 
   return (Math.max(radius, 1e-6) / Math.sin(half)) * margin;
 }
 
+/** 보는 거리에 맞는 카메라 near. 지금 값이 2배 안이면 그대로 둔다(움직이는 동안 매번 바뀌지 않게). */
+export function depthNear(distance: number, now: number): number {
+  const want = Math.max(distance / 1000, 1e-6);
+  return now > want / 2 && now < want * 2 ? now : want;
+}
+
 /** 범위 [xmin,xmax,ymin,ymax,zmin,zmax] → 가운데와 반지름. */
 export function sphereOfBounds(bounds: number[]): { center: Vec3; radius: number } {
   const center: Vec3 = [(bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, (bounds[4] + bounds[5]) / 2];

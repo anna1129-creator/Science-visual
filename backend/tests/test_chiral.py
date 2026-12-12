@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from app.chiral import builders as b
 from app.chiral import schemas as s
 from app.chiral.presets import PRESETS
+from app.composed.examples import EXAMPLES
 from app.projects.scene import Scene
 from tests.helpers import make_project
 
@@ -52,15 +53,21 @@ def same_set(a: np.ndarray, bb: np.ndarray, tol: float) -> bool:
 
 # --- 모양 ---
 
+def model_of(name: str, **hand):
+    """모형 기본값. 조립 구조는 기본이 공이라 손잡이가 있는 견본으로."""
+    if name == "composed":
+        return s.MODELS[name].model_validate({**EXAMPLES["dna_origami"], **hand})
+    return s.MODELS[name](**hand)
+
+
 @pytest.mark.parametrize("name", list(s.MODELS))
 def test_every_model_builds_both_hands(name):
-    model = s.MODELS[name]
     field = s.HAND_FIELD[name]
     for hand in s.HAND_VALUES[field]:
-        built = b.build(model(**{field: hand}))
+        built = b.build(model_of(name, **{field: hand}))
         assert built.parts and built.triangles() > 0
         for role, verts, faces in built.parts:
-            assert role in b.ROLES
+            assert built.look(role)
             assert np.isfinite(verts).all()
             assert faces.min() >= 0 and faces.max() < len(verts)
         assert not codes(built, "error")
@@ -68,9 +75,8 @@ def test_every_model_builds_both_hands(name):
 
 @pytest.mark.parametrize("name", list(s.MODELS))
 def test_left_is_exact_mirror_of_right(name):
-    model = s.MODELS[name]
     field = s.HAND_FIELD[name]
-    right, left = (b.build(model(**{field: h})) for h in s.HAND_VALUES[field])
+    right, left = (b.build(model_of(name, **{field: h})) for h in s.HAND_VALUES[field])
     axis = 1 if name == "cpl_beam" else 2
     mirrored = all_verts(right).copy()
     mirrored[:, axis] *= -1

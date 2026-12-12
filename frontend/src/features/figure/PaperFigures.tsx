@@ -7,7 +7,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { ImageDoc } from "@/features/imageedit/types";
 import { paperFigures, papers } from "@/lib/api/endpoints";
 import type { LibraryPaper, ProjectSummary } from "@/lib/api/types";
-import { ReadPaper } from "./ReadPaper";
+import { LeftOut } from "./LeftOut";
+import { ReadPaper, readsParts } from "./ReadPaper";
 
 /** 논문마다 그림으로 그릴 읽기(가장 최근 것). 질문 답변 같은 다른 종류는 뺀다. */
 export const drawable = (paper: LibraryPaper) => paper.reads.find((r) => r.kind === "structure");
@@ -63,6 +64,8 @@ export function PaperFigures({ images, projects, projectFor, onError }: {
                   <Preview key={read.id} src={paperFigures.previewUrl(paper.sha256, read.id)} />
                 </button>
                 <div className="font-medium leading-snug" title={paper.file}>{paper.title}</div>
+                {readsParts(read) ? null : <p className="text-[11px] text-muted">{t("pf.oldNote")}</p>}
+                <LeftOut notes={read.structure_notes} />
                 <div className="mt-auto flex flex-wrap gap-2">
                   {made ? <Button variant="primary" disabled={busy !== ""} onClick={() => router.push(`/figure/image/${made.id}`)}>{t("pf.continue")}</Button> : null}
                   <Button variant={made ? undefined : "primary"} disabled={busy !== ""} onClick={() => void draw(paper.sha256, read)}>

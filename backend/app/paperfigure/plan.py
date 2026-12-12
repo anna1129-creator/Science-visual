@@ -19,7 +19,7 @@ SHAPES = [  # 앞에 있는 것이 먼저(육팔면체가 팔면체보다 먼저
 SUBJECT = r"helicoid|\bchiral (?:growth|au|ag|gold|silver|nano)"
 CHEMICAL = re.compile(r"(?<![\w-])(?:[A-Z][A-Za-z0-9]*(?:[·−-][A-Z0-9][A-Za-z0-9]*)+|[A-Z][a-z]?(?:[A-Z0-9][a-z0-9]?)+[A-Za-z0-9]*|\([RS]\)-[A-Z]\w+)")
 WORD_CHEMICALS = ("ascorbic acid", "aqua regia", "acetonitrile", "ethanol", "hot water", "polyethylene glycol", "L-glutathione", "ammonia", "TEOS")
-NOT_CHEMICAL = re.compile(r"^(?:UV|Milli-Q|Si[−-]O[−-]Si|Au\d|LSPR|CD|SEM|TEM|EDS|II+|IV|Milli|A|B|Protocol|PBS|Stöber|Si[−-]?O|AuNCs?|AuNPs?|Octa.*|Cube.*|[A-Z]\d*)$|AuNP|AuNC|^\W")
+NOT_CHEMICAL = re.compile(r"^(?:UV|Milli-Q|Si[−-]O[−-]Si|Au\d|LSPR|CD|SEM|TEM|EDS|II+|IV|Milli|A|B|Protocol|PBS|AM|RT|RH|Stöber|Si[−-]?O|AuNCs?|AuNPs?|Octa.*|Cube.*|[A-Z]\d*)$|AuNP|AuNC|^\W")
 TEMPERATURE = re.compile(r"(?<![\d.])(\d{1,4}(?:\s*[–−-]\s*\d{1,4})?)\s*°\s*C")
 DURATION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?(?:\s*[–−-]\s*\d+)?)\s*(h|hours?|min|minutes?|s|days?)\b")
 SIZE = re.compile(r"~?\s*(\d+(?:\.\d+)?(?:\s*[–−-]\s*\d+(?:\.\d+)?)?)\s*nm\b")
@@ -36,6 +36,8 @@ class Look:
     cavity: bool = False         # 껍질 안에 주인공 모양의 빈 속
     seed: bool = False           # 빈 속에 남은 작은 씨앗
     tube: bool = False           # 원심관(씻기)
+    parts: tuple[str, ...] = ()  # 조립 구조에서 이 단계에 있는 부품들
+    apparatus: str = ""          # 부품이 없을 때 그릴 기구(빈 글이면 예전 규칙: 비커)
 
 
 @dataclass
@@ -67,6 +69,8 @@ class Sample:
     metal: str
     handedness: str
     size: float | None = None
+    values: dict | None = None   # 조립 구조에서 바꾼 값
+    material: str | None = None  # 바꾼 금속(조립 구조)
 
 
 @dataclass
@@ -196,6 +200,31 @@ def nodes_of(steps: list[dict], metal: str) -> list[Node]:
     return nodes
 
 
+def nodes_from_parts(steps: list[dict]) -> list[Node]:
+    """단계마다 있는 부품이 적힌 읽기. 부품을 마지막으로 가진 단계에서 화살표가 온다(따로 만든 것은 새 갈래, 합치면 만남)."""
+    nodes: list[Node] = []
+    above: dict[int, set[int]] = {}
+    for i, step in enumerate(sorted(steps, key=lambda s: s.get("order") or 0)):
+        name, text = step.get("name") or "", step.get("conditions") or ""
+        parts, vessel = tuple(step.get("parts") or ()), step.get("apparatus") or "none"
+        last = {p: max((n.index for n in nodes if p in n.look.parts), default=None) for p in parts}
+        found = sorted({v for v in last.values() if v is not None})
+        inputs = [v for v in found if not any(v in above[o] for o in found if o != v)]
+        if not inputs and nodes and not (parts and nodes[-1].look.parts):
+            inputs = [nodes[-1].index]
+        found_chemicals = chemicals_in(text)
+        above[i] = set(inputs) | {a for v in inputs for a in above[v]}
+        nodes.append(Node(i, _short(name), Look(tube=vessel == "tube", parts=parts, apparatus=vessel), step.get("page"), bool(step.get("verified")),
+                          found_chemicals or conditions_of(text), settings_in(text) if found_chemicals else [], "", inputs))
+    return nodes
+
+
+def conditions_of(text: str) -> list[str]:
+    """시약 이름이 없는 단계(장비 · 측정)는 조건 글의 첫 토막을 그대로."""
+    first = re.split(r"[;.](?:\s|$)", text.strip())[0].strip()
+    return [first] if first else []
+
+
 LABELS = {"edge": "Edge length", "gap_width": "Gap width", "gap_depth": "Gap depth", "corner_radius": "Corner radius",
           "shell_thickness": "Shell thickness", "seed_diameter": "Seed diameter"}
 
@@ -215,13 +244,32 @@ def callouts_of(values: list[dict]) -> list[Callout]:
     return out
 
 
+def _length(value: float) -> str:
+    """nm 값을 읽기 쉬운 단위로."""
+    for size, unit in ((1e6, "mm"), (1e3, "µm")):
+        if abs(value) >= size:
+            return f"{value / size:g} {unit}"
+    return f"{value:g} nm"
+
+
+def callouts_from_values(values: list[dict]) -> list[Callout]:
+    """조립 구조의 값 가운데 논문에서 온 것만(정한 값은 적지 않는다)."""
+    out = []
+    for v in values:
+        if v["basis"] in ("stated_in_text", "measured_from_figure"):
+            estimated = v["basis"] != "stated_in_text"
+            text = _length(v["value"]) if v["unit"] == "nm" else f"{v['value']:g}{'°' if v['unit'] == 'deg' else ''}"
+            out.append(Callout(v["label"] or v["name"], f"{'≈ ' if estimated else ''}{text}", estimated, v["page"]))
+    return out[:9]
+
+
 def comparisons_of(shots: list[dict], metal: str, hand: str) -> list[tuple[str, str, list[Sample]]]:
     """줄거리의 비교 장면들. 글에 크기가 여럿 적힌 장면("180, 115, and 85 nm helicoids")도 비교로."""
     out = []
     for shot in shots:
         kind, samples = shot.get("kind"), []
         if kind == "compare_materials":
-            samples = [Sample(m, m, hand) for m in shot.get("metals") or []]
+            samples = [Sample(m, m, hand, material=m) for m in shot.get("metals") or []]
         elif kind == "compare_handedness":
             sides = [s.strip() for s in re.split(r"\s+vs\.?\s+", shot.get("title") or "")]
             first = [w for w in sides[0].split()][-1:] if len(sides) == 2 else []
@@ -230,7 +278,9 @@ def comparisons_of(shots: list[dict], metal: str, hand: str) -> list[tuple[str, 
             names = [first[0], sides[1].split()[0]] if first else [f"{hand.capitalize()}-handed", f"{other.capitalize()}-handed"]
             samples = [Sample(names[0], metal, hand), Sample(names[1], metal, other)]
         elif kind == "compare_variants":
-            samples = [Sample(v["label"], v.get("material") or metal, v.get("handedness") or hand, v.get("size")) for v in shot.get("variants") or []]
+            samples = [Sample(v["label"], v.get("material") or metal, v.get("handedness") or hand, v.get("size"), material=v.get("material")) for v in shot.get("variants") or []]
+        elif kind == "vary":
+            samples = [Sample(_length(v), metal, hand, values={shot["vary_name"]: v}) for v in shot.get("vary_values") or []]
         elif kind == "size_series":
             samples = [Sample(f"{v:g} nm", metal, hand, v) for v in shot.get("sizes") or []]
         else:
@@ -246,6 +296,11 @@ def plan(result: dict, title: str) -> Plan:
     board = result.get("storyboard") or {}
     subject = board.get("subject") or {"model": "helicoid", "material": "Au", "handedness": "right", "params": []}
     metal = subject.get("material") or "Au"
+    if subject["model"] == "composed" or (not board and result.get("structure")):
+        structure = subject.get("composed") or result["structure"]
+        shots = [s for s in board.get("shots") or [] if s.get("kind") != "size_series"]
+        return Plan(board.get("title") or title or structure["name"], board.get("reference") or "", nodes_from_parts(result.get("steps") or []),
+                    callouts_from_values(structure["values"]), comparisons_of(shots, metal, structure["handedness"]), structure)
     structure = {"model": subject["model"], "material": metal, "handedness": subject.get("handedness") or "right",
                  **{p["name"]: p["value"] for p in subject.get("params") or []}}
     return Plan(board.get("title") or title, board.get("reference") or "", nodes_of(result.get("steps") or [], metal),

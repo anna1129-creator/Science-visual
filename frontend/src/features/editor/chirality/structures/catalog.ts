@@ -46,6 +46,7 @@ export const HAND_FIELDS: Record<ChiralModel, { field: string; values: [string, 
   helix_array: { field: "handedness", values: ["right", "left"] },
   ciss_device: { field: "handedness", values: ["right", "left"] },
   cpl_beam: { field: "helicity", values: ["positive", "negative"] },
+  composed: { field: "handedness", values: ["right", "left"] },
 };
 
 export type Check = MessageKey | { key: MessageKey; params: Params } | null;
@@ -142,5 +143,7 @@ export function chiralWidth(c: ChiralStructure): number {
       return n("columns") * n("spacing");
     case "cpl_beam":
       return 2 * n("amplitude");
+    case "composed": // 크기는 만든 뒤에 안다(장면 크기로 담는다)
+      return 0;
   }
 }
