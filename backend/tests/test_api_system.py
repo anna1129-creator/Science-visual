@@ -7,10 +7,10 @@ from app.main import recover
 
 
 @pytest.mark.asyncio
-async def test_health(client):
+async def test_health(client, app):
     body = (await client.get("/health")).json()
     assert body["status"] == "ok"
-    assert body["database"] == "sqlite"
+    assert body["database"] == app.state.db.kind
     assert body["storage"] == "local"
     assert body["job_runner"] == "in-process"
     assert set(body["libraries"]) == {"vtk", "pyvista", "numpy", "rdkit"}

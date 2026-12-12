@@ -28,7 +28,7 @@
 | 렌더링 | Blender 4.5 LTS(Cycles, 서버에서 따로 실행) · ffmpeg 7.1(imageio-ffmpeg) |
 | 논문 그림 | matplotlib 3.10(화면 없이, 벡터 PDF · SVG) |
 | 계산 연동 | OpenFOAM 13(WSL 2 Ubuntu 24.04 안, 선택) · VTK OpenFOAM 읽기 |
-| 데이터베이스 | 개발: SQLite / 운영: PostgreSQL(`DATABASE_URL`만 바꾸면 됨) |
+| 데이터베이스 | 기본: SQLite / MySQL 8 · PostgreSQL(`DATABASE_URL`로 지정). 쓰던 DB는 `python -m app.move_db <원래 주소> <새 주소>`로 옮기고 모든 값을 대조 |
 | 오래 걸리는 작업 | 서버 안 작업 실행기(Celery로 바꿀 수 있게 나눔), 긴 단계 안 진행률 · 취소 |
 | 파일 저장 | 로컬 폴더(S3 호환 저장소로 바꿀 수 있게 나눔) |
 
@@ -104,7 +104,7 @@ cd backend;  .\.venv\Scripts\python -m pytest -q
 cd frontend; npm test; npx tsc --noEmit; npm run build
 ```
 
-`TEST_DATABASE_URL`을 지정하면 서버 테스트를 PostgreSQL에서도 돌릴 수 있습니다.
+`TEST_DATABASE_URL`을 지정하면 서버 테스트를 MySQL이나 PostgreSQL에서도 돌릴 수 있습니다.
 
 ## 과학적 정확성 규칙을 코드에서 지킨 방법
 

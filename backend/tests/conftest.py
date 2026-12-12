@@ -20,7 +20,7 @@ def _llm_provider(monkeypatch):
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    """테스트마다 새 DB · 저장소. TEST_DATABASE_URL 이 있으면 PostgreSQL."""
+    """테스트마다 새 DB · 저장소. TEST_DATABASE_URL 이 있으면 MySQL 이나 PostgreSQL."""
     url = os.getenv("TEST_DATABASE_URL") or f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"
     return Settings(
         database_url=url,
