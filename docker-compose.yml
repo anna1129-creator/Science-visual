@@ -1,5 +1,5 @@
 # docker compose up --build  →  화면 http://localhost:3000 · 서버 http://localhost:8000
-# API 키는 backend/.env (backend/.env.example 복사). 데이터는 svs-data 볼륨에 남는다.
+# API 키는 backend/.env 에 GEMINI_API_KEY=키 처럼 한 줄씩. 데이터는 svs-data 볼륨에 남는다.
 services:
   backend:
     build:

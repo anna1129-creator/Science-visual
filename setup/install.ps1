@@ -104,7 +104,9 @@ if ($SkipBlender) {
 Step "6/6 API 키 파일(backend\.env)"
 $envFile = Join-Path $Root "backend\.env"
 if (-not (Test-Path $envFile)) {
-    Copy-Item (Join-Path $Root "backend\.env.example") $envFile -ErrorAction Stop
+    $lines = "# 비워 두면 backend/data/svs.db (SQLite). MySQL 8: mysql+aiomysql://아이디:비밀번호@localhost:3306/svs?charset=utf8mb4",
+        "DATABASE_URL=", "", "# API 키. 비워 두면 그 기능만 꺼진다", "ANTHROPIC_API_KEY=", "GEMINI_API_KEY=", "RUNPOD_API_KEY=", ""
+    [System.IO.File]::WriteAllLines($envFile, $lines)
     Write-Host "backend\.env 를 만들었어요. 메모장에서 GEMINI_API_KEY · RUNPOD_API_KEY 의 '=' 뒤에 키를 붙여 넣고 저장해 주세요."
     Start-Process notepad.exe $envFile
 } else {

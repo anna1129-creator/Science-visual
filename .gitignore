@@ -31,3 +31,5 @@ tools/
 
 # 설치 중 임시 폴더
 backend/.install_tmp/
+
+.env.example

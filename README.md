@@ -65,7 +65,7 @@ Docker 로도, Docker 없이도 실행됩니다.
 docker compose up --build        # 화면 http://localhost:3000 · 서버 http://localhost:8000
 ```
 
-- API 키는 `backend/.env` 에 넣습니다(`backend/.env.example` 복사). 없어도 켜지고, 키가 필요한 기능만 꺼집니다.
+- API 키는 `backend/.env` 에 넣습니다(`GEMINI_API_KEY` · `ANTHROPIC_API_KEY` · `RUNPOD_API_KEY`). 없어도 켜지고, 키가 필요한 기능만 꺼집니다.
 - 데이터베이스(SQLite)와 저장 파일은 `svs-data` 볼륨에 남습니다.
 - Blender 렌더까지 컨테이너에서 하려면 `docker compose build --build-arg WITH_BLENDER=1 backend`.
 - 빌린 GPU(RunPod)용 이미지는 `cloud/Dockerfile.pod`: Blender 4.5.16 을 미리 넣어, pod 가 뜰 때마다 받는 시간(GPU 요금)을 없앱니다. 레지스트리에 올린 뒤 `backend/.env` 에 `SVS_POD_IMAGE=<이미지>` 를 적으면 그 이미지로 pod 를 만듭니다(비우면 기본 `runpod/pytorch` 이미지).
@@ -93,7 +93,7 @@ OpenFOAM 계산을 쓰려면 WSL 2 안의 Ubuntu 24.04 에 OpenFOAM 재단 저�
 렌더링을 쓰려면 Blender 4.5 LTS 압축판을 저장소의 `tools/` 아래에 풀거나(`tools/blender-4.5.x-windows-x64/blender.exe`를 자동으로 찾음) 환경변수 `BLENDER_PATH`로 위치를 알려 줍니다. 없으면 렌더 버튼이 꺼지고 나머지는 그대로 됩니다.
 
 브라우저에서 http://localhost:3000 을 엽니다. 서버 주소를 바꾸려면 `frontend/.env.local`에 `NEXT_PUBLIC_API_URL`을 적습니다.
-서버 설정(데이터베이스 · 저장 폴더 · 업로드 한도 · 표시 한도)은 [backend/.env.example](backend/.env.example)에 있는 환경변수로 바꿉니다.
+서버 설정(데이터베이스 · 저장 폴더 · 업로드 한도 · 표시 한도)은 [backend/app/config.py](backend/app/config.py)의 `from_env` 에 있는 환경변수로 바꿉니다.
 
 로그인이 없는 단일 사용자용이라 서버는 `127.0.0.1`에서만 켭니다.
 
