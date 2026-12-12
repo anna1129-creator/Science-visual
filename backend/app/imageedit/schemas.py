@@ -134,6 +134,7 @@ class LayerBase(Strict):
     opacity: Opacity = 1
     group: Annotated[str, Field(pattern=ID)] | None = None  # 같은 묶음은 같이 골라지고 같이 움직인다
     scene: Annotated[str, Field(pattern=ID)] | None = None  # 어느 장면의 요소인지(없으면 그림 전체의 것: 제목 · 장면 사이 화살표)
+    adjust: Adjust | None = None  # 이 요소에만 적용하는 보정(사진은 픽셀에, 선 · 도형 · 글자는 색에)
 
 
 class TextLayer(LayerBase):
@@ -229,6 +230,15 @@ class InsetLayer(LayerBase):
     show_source: bool = True
 
 
+class TextLook(Strict):
+    """사진에서 떼어 낸 글자 줄: 무슨 글자인지는 모르고, 다시 칠 때 쓸 크기 · 굵기 · 색만 안다."""
+
+    size: Annotated[float, Field(ge=1, le=5000)]
+    bold: bool = False
+    color: Color = "#000000"
+    caption: bool = False  # 장면 제목으로 쓸 글자(물체의 이름)
+
+
 class ImageLayer(LayerBase):
     """그림 조각: 논문 그림 속 사진(photo) · 그러데이션(shade) · 점이 너무 많은 부분(points) · 모양으로 자를 수 없는 요소(shape).
     픽셀은 보관한 PNG(src = 해시)이고, 여기에는 놓는 자리만 있다."""
@@ -243,6 +253,7 @@ class ImageLayer(LayerBase):
     rotation: Annotated[float, Field(ge=-360, le=360)] = 0  # 가운데를 중심으로 시계 방향 각도
     flip_h: bool = False
     flip_v: bool = False
+    look: TextLook | None = None  # 글자 줄이면 다시 칠 때 쓸 모양
 
 
 Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, PathLayer, ScaleBarLayer, InsetLayer, ImageLayer], Field(discriminator="kind")]
@@ -329,6 +340,14 @@ class Scene(Strict):
     arts: Annotated[list[SceneArt], Field(max_length=12)] = []
 
 
+class PageSet(Strict):
+    """장면마다 따로 만든 그림: 어느 그림(of)의 몇째 장면에서 나왔는지. 화면에서 서로 오갈 때만 쓴다."""
+
+    of: Annotated[int, Field(ge=1)]
+    index: Annotated[int, Field(ge=1, le=200)]
+    name: Annotated[str, Field(max_length=120)] = ""
+
+
 class ImageEditSpec(Strict):
     content: Literal["research_image", "chart", "illustration"] = "research_image"
     ops: list[Op] = Field(default_factory=list, max_length=300)
@@ -340,6 +359,7 @@ class ImageEditSpec(Strict):
     origin: Origin | None = None
     paper: PaperSource | None = None
     scenes: list[Scene] = Field(default_factory=list, max_length=200)
+    set: PageSet | None = None
 
     @model_validator(mode="after")
     def _size(self):

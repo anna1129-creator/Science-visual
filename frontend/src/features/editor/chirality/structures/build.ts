@@ -1,9 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { chiral } from "@/lib/api/endpoints";
 import type { ChiralBuild, ChiralStructure } from "@/lib/api/types";
 
 const LIMIT = 40;
 const cache = new Map<string, Promise<ChiralBuild>>();
+let waiting = 0;
+const listeners = new Set<() => void>();
+const count = (by: number) => {
+  waiting += by;
+  listeners.forEach((f) => f());
+};
+
+/** 지금 계산 중인 모양 수(화면이 비어 보이는 동안 안내하려고). */
+export const useWaitingBuilds = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => waiting, () => 0);
 
 /** 칸 순서와 상관없는 같은 열쇠. */
 export function buildKey(structure: ChiralStructure): string {
@@ -19,10 +28,11 @@ export function fetchBuild(structure: ChiralStructure): Promise<ChiralBuild> {
     cache.set(key, found);
     return found;
   }
+  count(1);
   const promise = chiral.build(structure).catch((error) => {
     cache.delete(key);
     throw error;
-  });
+  }).finally(() => count(-1));
   cache.set(key, promise);
   while (cache.size > LIMIT) cache.delete(cache.keys().next().value as string);
   return promise;

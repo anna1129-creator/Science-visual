@@ -50,13 +50,14 @@ export function Dashboard() {
     <div className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
       <h1 className="text-lg font-semibold">{t("dashboard.title")}</h1>
       {health.error ? <Notice tone="error">{tError(health.error)}</Notice> : null}
-      <section className="flex flex-wrap items-center gap-3 rounded border border-accent/60 bg-panel p-4">
-        <div className="min-w-0 flex-1 basis-80">
-          <h2 className="text-[14px] font-semibold">{t("dashboard.figureTitle")}</h2>
-          <p className="mt-0.5 text-[12px] text-muted">{t("dashboard.figureHelp")}</p>
-        </div>
-        <Link href="/figure" className="inline-flex h-8 items-center rounded border border-accent bg-accent px-3 text-[13px] text-accent-ink hover:opacity-90">{t("dashboard.figureOpen")}</Link>
-      </section>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {(["video", "image"] as const).map((k) => (
+          <Link key={k} href={k === "video" ? "/video" : "/figure"} className="flex flex-col gap-1 rounded border border-accent/60 bg-panel p-5 hover:bg-panel-2">
+            <span className="text-[18px] font-semibold">{t(`nav.${k}`)}</span>
+            <span className="text-[12px] text-muted">{t(`dashboard.${k}Help`)}</span>
+          </Link>
+        ))}
+      </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={t("dashboard.projects")} value={list.data ? formatCount(all.length) : "—"} />
         <Stat label={t("dashboard.datasets")} value={list.data ? formatCount(datasets) : "—"} />

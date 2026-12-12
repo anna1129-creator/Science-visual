@@ -37,6 +37,8 @@ interface LayerBase {
   group?: string | null;
   /** 어느 장면의 요소인지(없으면 그림 전체의 것). */
   scene?: string | null;
+  /** 이 요소에만 적용하는 보정(사진은 픽셀에, 선 · 도형 · 글자는 색에). */
+  adjust?: Adjust | null;
 }
 export type FontKey = "sans" | "arial" | "serif";
 export type TextLayer = LayerBase & {
@@ -65,7 +67,15 @@ export type ImageLayer = LayerBase & {
   kind: "image"; src: string; role: ImageRole; x: number; y: number; w: number; h: number;
   /** 가운데를 중심으로 시계 방향 각도. 뒤집기를 먼저 하고 돌린다. */
   rotation: number; flip_h: boolean; flip_v: boolean;
+  /** 사진에서 떼어 낸 글자 줄이면 다시 칠 때 쓸 크기 · 굵기 · 색. */
+  look?: { size: number; bold: boolean; color: string; caption: boolean } | null;
 };
+/** 한 장으로 붙은 모식도를 뗀 결과(자리와 길이는 사진에 대한 비율, scene 은 0부터). */
+export interface TakenApart {
+  pieces: { src: string; kind: "object" | "text"; scene: number | null; x: number; y: number; w: number; h: number; tall: number; bold: boolean; color: string; caption: boolean }[];
+  arrows: { x1: number; y1: number; x2: number; y2: number; width: number; head: number; both: boolean; color: string; scene: number | null; start: number | null }[];
+  scenes: number;
+}
 export type Layer = TextLayer | LineLayer | ArrowLayer | RectLayer | EllipseLayer | PathLayer | ScaleBarLayer | InsetLayer | ImageLayer;
 
 /** 요소 사이 연결(links.ts 설명 참고). */
@@ -127,6 +137,8 @@ export interface ImageEditSpec {
   /** 읽은 논문에서 그린 그림이면 어느 논문의 어느 읽기인지. */
   paper?: { sha256: string; read_id: string } | null;
   scenes: Scene[];
+  /** 장면마다 따로 만든 그림이면 어느 그림의 몇째 장면인지. */
+  set?: { of: number; index: number; name: string } | null;
 }
 
 export interface ImageDoc {

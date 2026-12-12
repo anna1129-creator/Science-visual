@@ -2,11 +2,13 @@
 
 import io
 import json
+from pathlib import Path
 
+import matplotlib
 import numpy as np
 import pytest
 from helpers import make_project
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from app.imageedit import pixels, render
 
@@ -347,6 +349,66 @@ def test_text_sits_where_the_browser_puts_it():
     assert right - _ink("HH")[2] in range(8, 30)
     # 시계 방향 90°: 밑줄이 왼쪽으로 간다
     assert abs(_ink("H", rotation=90)[0] - (200 - 92.8)) <= 2
+
+
+def _schematic():
+    """물체 둘(점으로 찍은 껍질 · 네모), 화살표, 글자 두 줄."""
+    page = Image.new("RGB", (1200, 600), "#ffffff")
+    d = ImageDraw.Draw(page)
+    d.rectangle((100, 200, 260, 360), fill="#b08040")
+    for k in range(240):
+        a = k / 240 * 2 * np.pi
+        x, y = 960 + 120 * np.cos(a), 280 + 120 * np.sin(a)
+        d.rectangle((x, y, x + 1, y + 1), fill="#909090")
+    d.rectangle((900, 220, 1020, 340), fill="#c0c0c0")
+    d.rectangle((420, 277, 680, 281), fill="#101010")
+    d.polygon([(680, 268), (710, 279), (680, 290)], fill="#101010")
+    font = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans-Bold.ttf"), 30)
+    d.text((480, 200), "coating", fill="#000000", font=font)
+    d.text((90, 420), "Gold cube", fill="#000000", font=font)
+    buf = io.BytesIO()
+    page.save(buf, "PNG")
+    return np.asarray(page), buf.getvalue()
+
+
+def test_a_drawing_comes_apart_into_objects_arrows_and_text():
+    from app.imageedit import pieces
+
+    page, png = _schematic()
+    got = pieces.take_apart(png)
+    kinds = [t.kind for _, t in got["pieces"]]
+    assert (kinds.count("object"), kinds.count("text"), len(got["arrows"]), got["scenes"]) == (2, 2, 1, 2)
+    arrow = got["arrows"][0]
+    assert (arrow.start, arrow.scene, arrow.both) == (0, 1, False) and arrow.tip[0] > 700 and 15 < arrow.head < 45 and 3 <= arrow.width <= 6
+    words = {t.caption: t for _, t in got["pieces"] if t.kind == "text"}
+    assert (words[True].scene, words[False].scene) == (0, 1) and words[True].bold  # 이름은 물체에, 설명은 화살표가 가는 장면에
+    # 다시 얹으면 화살표 말고는 원래 픽셀 그대로
+    again = Image.new("RGB", (1200, 600), "#ffffff")
+    for piece, t in got["pieces"]:
+        cut = Image.open(io.BytesIO(piece))
+        again.paste(cut, t.box[:2], cut)
+    diff = np.abs(np.asarray(again).astype(int) - page).max(axis=2)
+    diff[260:300, 410:720] = 0
+    assert diff.max() <= 255 - pieces.INK
+    rng = np.random.default_rng(1)
+    assert pieces.find(rng.integers(0, 200, (300, 300, 3), dtype=np.uint8)) == ([], [], 0)  # 바탕이 꽉 찬 사진
+
+
+def test_a_correction_on_one_element_leaves_the_others():
+    base = np.full((60, 120, 4), 255, np.uint8)
+    photo = Image.new("RGBA", (20, 20), (200, 100, 50, 255))
+    buf = io.BytesIO()
+    photo.save(buf, "PNG")
+    tone = {"brightness": -40}
+    box = {"kind": "rect", "y": 10, "w": 20, "h": 20, "color": "#000000", "width": 0, "fill": "#c86432"}
+    image = {"kind": "image", "src": "0" * 64, "y": 35, "w": 20, "h": 20}
+    layers = [{**box, "x": 10, "adjust": tone}, {**box, "x": 60}, {**image, "x": 10, "adjust": tone}, {**image, "x": 60}]
+    out = render.flatten(base, {"layers": layers, "dpi": 100}, lambda _: buf.getvalue())
+    want = pixels.tone_lut(-40, 0)[[200, 100, 50]].tolist()
+    assert out[20, 20, :3].tolist() == want and out[45, 20, :3].tolist() == want
+    assert out[20, 70, :3].tolist() == [200, 100, 50] and out[45, 70, :3].tolist() == [200, 100, 50]
+    assert out[5, 5, :3].tolist() == [255, 255, 255]  # 종이는 그대로
+    assert pixels.tone_color("#c86432", tone) == "#" + "".join(f"{v:02x}" for v in want)
 
 
 def test_a_photo_with_several_panels_is_cut_at_the_white_gaps():

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type WheelEvent } from "react";
-import { Button, Notice, Panel } from "@/components/ui";
+import { Button, Notice, Panel, Select } from "@/components/ui";
 import { useI18n } from "@/i18n/I18nProvider";
 import { projects, system } from "@/lib/api/endpoints";
-import type { Capabilities, Dataset, Vec3 } from "@/lib/api/types";
+import type { Capabilities, Dataset, StudioMode, Vec3 } from "@/lib/api/types";
 import { TimelinePanel } from "./animation/TimelinePanel";
 import { useShownScene } from "./animation/useShownScene";
 import { AssistantPanel } from "./assistant/AssistantPanel";
@@ -29,6 +29,7 @@ import { useEditor } from "./state/store";
 import { useAutosave } from "./state/useAutosave";
 import { useProjectData } from "./state/useProjectData";
 import { CaptionOverlay } from "./animation/CaptionsSection";
+import { useWaitingBuilds } from "./chirality/structures/build";
 import { VersionPanel } from "./versions/VersionPanel";
 import { ColorBar } from "./viewport/ColorBar";
 import { Viewport } from "./viewport/Viewport";
@@ -49,7 +50,9 @@ import { ShotList } from "@/features/studios/shots/ShotList";
 import { StartChooser } from "@/features/studios/shots/StartChooser";
 import { useStart } from "@/features/studios/shots/startStore";
 import { SimResultView } from "@/features/studios/simulation/SimResultView";
-import { LAYOUT, MODE_ACCENT, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
+import { SceneObjectsPanel } from "@/features/studios/shots/SceneObjectsPanel";
+import { RenderDialog } from "./animation/RenderDialog";
+import { LAYOUT, MODE_ACCENT, MODES, lastProjectKey, type BottomTab, type LeftTab, type RightTab } from "@/features/studios/modes";
 
 const LAST_PROJECT = "svs.lastProject";
 
@@ -79,6 +82,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const loadedId = useEditor((s) => s.projectId);
   const projectName = useEditor((s) => s.projectName);
   const scene = useEditor((s) => s.scene);
+  const waitingBuilds = useWaitingBuilds();
   const selectedId = useEditor((s) => s.selectedId);
   const edit = useEditor((s) => s.edit);
   const save = useAutosave();
@@ -91,6 +95,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   const [bottom, setBottom] = useState<BottomTab>("jobs");
   const [center, setCenter] = useState<"chart" | "view3d">("chart");
   const [started, setStarted] = useState(false);
+  const [rendering, setRendering] = useState(false);
   const setPhotoOpen = useStart((s) => s.setPhotoOpen);
   const timeline = useEditor((s) => s.timeline);
   const setTimeline = useEditor((s) => s.setTimeline);
@@ -188,7 +193,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
   }
   const leftLabel: Record<LeftTab, string> = { shapes: t("shapes.tab"), tables: t("dv.tables"), scene: t("editor.hierarchy"), data: t("editor.data"), compute: t("studio.compute") };
   const rightLabel: Record<RightTab, string> = {
-    build: t("anim.tab"), words: t("ft.sceneTab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), chat: t("chat.tab"), presets: t("editor.presets"),
+    scenes: t("vs.tab"), build: t("anim.tab"), words: t("ft.sceneTab"), chart: t("dv.chartTab"), style: t("style.tab"), paper: t("paper.tab"), inspector: t("editor.inspector"), assistant: t("editor.assistant"), chat: t("chat.tab"), presets: t("editor.presets"),
     versions: t("editor.versions"), publication: t("editor.publication"),
   };
   const bottomLabel: Record<BottomTab, string> = { shots: t("shots.tab"), jobs: t("editor.jobs"), nodes: t("editor.nodes"), history: t("editor.history"), timeline: t("editor.timeline") };
@@ -215,9 +220,12 @@ export function EditorPage({ projectId }: { projectId: number }) {
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-panel-2 hover:text-ink">
           <EditorIcon name="back" />
         </Link>
-        <span className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-black" style={{ background: MODE_ACCENT[mode] }}>
-          {t(`studio.${mode}`)}
-        </span>
+        <label className="flex h-7 shrink-0 items-center gap-1 rounded pl-1.5" title={t("studio.switchHelp")}>
+          <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ background: MODE_ACCENT[mode] }} />
+          <div className="w-36"><Select aria-label={t("studio.pick")} value={mode} onChange={(e) => edit((s) => ({ ...s, mode: e.target.value as StudioMode }))}>
+            {MODES.map((m) => <option key={m} value={m}>{t(`studio.${m}`)}</option>)}
+          </Select></div>
+        </label>
         <h1 className="min-w-0 truncate text-[13px] font-semibold">{projectName}</h1>
         <span className="mx-1 h-5 w-px shrink-0 bg-line" />
         <IconButton icon="undo" label={`${t("history.undo")} (Ctrl+Z)`} disabled={!canUndo} onClick={undo} />
@@ -234,6 +242,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
         ) : null}
         <div className="ml-auto flex min-w-0 items-center gap-1">
           <SaveStatus save={save} reload={() => void open()} />
+          {scene.objects.length ? <Button variant="primary" onClick={() => setRendering(true)}>{t("studio.makeVideo")}</Button> : null}
           <span className="mx-1 hidden h-5 w-px shrink-0 bg-line lg:block" />
           <div className="hidden gap-0.5 lg:flex">
             <IconButton icon="panelLeft" label={t("editor.panelLeft")} active={panels.left} onClick={() => togglePanel("left")} />
@@ -285,7 +294,8 @@ export function EditorPage({ projectId }: { projectId: number }) {
           ) : null}
           <ColorBar scene={shown.scene} selectedId={selectedId} datasets={data.datasets} series={data.series} />
           <ViewportStatus scene={shown.scene} datasets={data.datasets} />
-          {shown.animated && shown.scene.animation.captions_on !== false ? <CaptionOverlay captions={shown.scene.animation.captions} time={timeline.time} /> : null}
+          {waitingBuilds ? <p role="status" className="absolute right-2 bottom-2 rounded border border-accent bg-panel/95 px-3 py-1.5 text-[12px]">{t("chiral.buildingMany", { n: waitingBuilds })}</p> : null}
+          {shown.animated && shown.scene.animation.captions_on !== false ? <CaptionOverlay captions={shown.scene.animation.captions} time={timeline.time} background={shown.scene.view.background} /> : null}
           {shown.animated ? (
             <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded border border-accent bg-panel/95 px-3 py-1 text-[12px]">
               <span className="num text-accent">{t("timeline.previewing", { time: timeline.time.toFixed(3) })}</span>
@@ -317,6 +327,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
           <AnimationPanel projectId={projectId} datasets={data.datasets} series={data.series} flush={save}
             onDatasetCreated={(id, position) => { data.addWhenReady(id, position); void data.refresh(); }} />
         ) : null}
+        {right === "scenes" ? <SceneObjectsPanel onShape={() => setRight("build")} /> : null}
         {right === "words" ? <SceneFromText projectId={projectId} /> : null}
         {right === "chart" ? <ChartEditor projectId={projectId} /> : null}
         {right === "style" ? <StylePanel /> : null}
@@ -350,6 +361,7 @@ export function EditorPage({ projectId }: { projectId: number }) {
         {bottom === "history" ? <HistoryPanel /> : null}
         {bottom === "timeline" ? <TimelinePanel projectId={projectId} datasets={data.datasets} series={data.series} capabilities={capabilities} flush={save} /> : null}
       </Panel>
+      {rendering ? <RenderDialog projectId={projectId} time={timeline.time} flush={save} onClose={() => setRendering(false)} /> : null}
     </div>
   );
 }

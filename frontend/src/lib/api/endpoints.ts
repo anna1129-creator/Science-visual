@@ -1,7 +1,7 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type { ChartData, ChartSpec, TableMeta } from "@/features/studios/dataviz/chartTypes";
 import type { SimFrame, SimModel, SimRun } from "@/features/studios/simulation/simTypes";
-import type { ImageDoc, ImageEditSpec, Layer, SceneArt, SceneChoices } from "@/features/imageedit/types";
+import type { ImageDoc, ImageEditSpec, Layer, SceneArt, SceneChoices, TakenApart } from "@/features/imageedit/types";
 import type {
   GenMediaIn,
   Look,
@@ -222,6 +222,8 @@ export const papers = {
   status: () => request<PaperStatus>("/papers/status"),
   /** 논문 보관함: 읽은 결과는 프로젝트 · 모드와 상관없이 다시 쓴다(무료). */
   library: () => request<LibraryPaper[]>("/papers/library"),
+  /** 보관한 논문 원본을 다시 파일로. */
+  source: async (paper: { sha256: string; file: string }) => new File([(await binary(`/papers/library/${paper.sha256}/source.pdf`)).buffer], paper.file || "paper.pdf", { type: "application/pdf" }),
   read: (sha256: string, readId: string) => request<PaperRead>(`/papers/library/${sha256}/reads/${readId}`),
   estimate: (projectId: number, file: File, focus: string) =>
     request<PaperEstimate>(`/projects/${projectId}/papers/estimate`, { method: "POST", body: paperForm(file, focus) }),
@@ -385,6 +387,8 @@ export const layerImages = {
   url: (projectId: number, sha256: string) => url(`/projects/${projectId}/layer-images/${sha256}`),
   /** 사진 한 장에 든 여러 칸을 흰 틈에서 나눈 조각들(자리는 사진에 대한 비율). */
   split: (projectId: number, sha256: string) => sendJson<{ src: string; x: number; y: number; w: number; h: number }[]>(`/projects/${projectId}/layer-images/${sha256}/split`, "POST", {}),
+  /** 한 장으로 붙은 모식도를 물체 · 화살표 · 글자 줄로(AI 없음, 자리와 길이는 사진에 대한 비율). */
+  takeApart: (projectId: number, sha256: string) => sendJson<TakenApart>(`/projects/${projectId}/layer-images/${sha256}/take-apart`, "POST", {}),
 };
 
 /** 그림 파일 편집(원본 + 편집 목록). 원본은 figures.upload 로 올린 이미지. */

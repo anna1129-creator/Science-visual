@@ -148,6 +148,35 @@ async def split_layer_image(project_id: int, sha256: str = PathParam(pattern=r"^
         raise api_error(404, "layer_image_not_found") from None
 
 
+@router.post("/projects/{project_id}/layer-images/{sha256}/take-apart")
+async def take_apart_layer_image(project_id: int, sha256: str = PathParam(pattern=r"^[0-9a-f]{64}$"), session: AsyncSession = Depends(get_session),
+                                 storage: LocalStorage = Depends(get_storage)) -> dict:
+    """한 장으로 붙은 모식도를 물체 · 화살표 · 글자 줄로 뗀다(AI 없음). 자리와 길이는 사진에 대한 비율. 나눌 수 없으면 빈 목록."""
+    await _project(session, project_id)
+
+    def work() -> dict:
+        from app.imageedit import pieces
+
+        data = layer_image(storage, sha256)
+        width, height = pixels.png_size(data)
+        got = pieces.take_apart(data)
+        if got is None:
+            return {"pieces": [], "arrows": [], "scenes": 0}
+        return {
+            "pieces": [{"src": storage.save_bytes(png)[0], "kind": p.kind, "scene": p.scene, "x": p.box[0] / width, "y": p.box[1] / height,
+                        "w": (p.box[2] - p.box[0]) / width, "h": (p.box[3] - p.box[1]) / height,
+                        "tall": p.tall / height, "bold": p.bold, "color": p.color, "caption": p.caption} for png, p in got["pieces"]],
+            "arrows": [{"x1": a.tail[0] / width, "y1": a.tail[1] / height, "x2": a.tip[0] / width, "y2": a.tip[1] / height, "width": a.width / height,
+                        "head": a.head / height, "both": a.both, "color": a.color, "scene": a.scene, "start": a.start} for a in got["arrows"]],
+            "scenes": got["scenes"],
+        }
+
+    try:
+        return await asyncio.to_thread(work)
+    except ValueError:
+        raise api_error(404, "layer_image_not_found") from None
+
+
 @router.get("/image-docs/{doc_id}/export")
 async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg|pdf|json)$"), scene: str | None = Query(None, pattern=ID), session: AsyncSession = Depends(get_session),
                  storage: LocalStorage = Depends(get_storage)):

@@ -4,7 +4,8 @@
  */
 import { layerBox, newId, shiftLayer, unionBox, type Box } from "./geometry";
 import { makeLink } from "./links";
-import type { Calibration, ImageEditSpec, ImageLayer, Layer, Link, Scene, SceneArt } from "./types";
+import { fitText } from "./textSize";
+import type { Calibration, ImageEditSpec, ImageLayer, Layer, Link, Scene, SceneArt, TakenApart } from "./types";
 
 /** 단계 번호 글자의 이름(서버 compose.NUMBER). 순서를 바꿔도 번호는 자리에 남는다. */
 export const NUMBER = "Step number";
@@ -105,7 +106,7 @@ export function removeScene(part: Part, id: string, cal: Calibration | null): Pa
 export function replaceArt(part: Part, scene: string, art: SceneArt, drawn: Layer[], anchor: string, cal: Calibration | null): Part {
   const old = part.layers.filter((l) => l.scene === scene && l.group === art.group);
   const ids = new Map(drawn.map((l) => [l.id, newId("p")]));
-  const fresh = drawn.map((l): Layer => ({ ...l, id: ids.get(l.id)!, group: art.group, scene, visible: true, locked: false, opacity: l.opacity ?? 1 }));
+  const fresh = drawn.map((l): Layer => ({ ...l, id: ids.get(l.id)!, group: art.group, scene, visible: true, locked: false, opacity: l.opacity ?? 1, adjust: old.find((o) => o.adjust)?.adjust ?? null }));
   const outline = fresh.find((l) => l.id === ids.get(anchor));
   const b = artBox(fresh, scene, art, cal);
   const made: SceneArt = { ...art, box: b ? [b.x, b.y, b.w, b.h] : null };
@@ -142,6 +143,50 @@ export function cutPhoto(layers: Layer[], photo: ImageLayer, pieces: { src: stri
   if (pieces.length < 2) return layers;
   return layers.flatMap((l) => (l.id !== photo.id ? [l] : pieces.map((p): Layer => ({ ...photo, id: newId("image"), src: p.src,
     x: photo.x + photo.w * p.x, y: photo.y + photo.h * p.y, w: photo.w * p.w, h: photo.h * p.h }))));
+}
+
+/**
+ * 한 장으로 붙은 모식도를 물체 · 화살표 · 글자 줄로 바꾼다. 화살표는 양 끝의 물체에 이어 둔다(물체를 옮기면 따라온다).
+ * 이미 장면에 든 사진이면 그 장면 안에서만 나누고, 아니면 물체마다 장면을 만든다.
+ */
+export function takeApart(part: Part, photo: ImageLayer, got: TakenApart, name: (n: number) => string, cal: Calibration | null): Part {
+  if (got.pieces.length < 2) return part;
+  const fresh = !photo.scene && got.scenes > 1;
+  const ids = fresh ? Array.from({ length: got.scenes }, () => newId("scene")) : [];
+  const home = (n: number | null) => (fresh ? (n === null ? null : ids[n]) : photo.scene ?? null);
+  const objects = new Map<number, Layer>();
+  const made: Layer[] = got.pieces.map((p) => {
+    const layer: ImageLayer = { ...photo, id: newId("image"), name: "", src: p.src, scene: home(p.scene), x: photo.x + photo.w * p.x, y: photo.y + photo.h * p.y, w: photo.w * p.w, h: photo.h * p.h,
+      look: p.kind === "text" ? { size: Math.max(1, photo.h * p.tall), bold: p.bold, color: p.color, caption: p.caption } : null };
+    if (p.kind === "object" && p.scene !== null) objects.set(p.scene, layer);
+    return layer;
+  });
+  const links: Link[] = [];
+  for (const a of got.arrows) {
+    const arrow: Layer = { id: newId("arrow"), name: "", visible: true, locked: false, opacity: photo.opacity, group: null, scene: home(a.scene), adjust: photo.adjust ?? null, kind: a.head ? "arrow" : "line",
+      x1: photo.x + photo.w * a.x1, y1: photo.y + photo.h * a.y1, x2: photo.x + photo.w * a.x2, y2: photo.y + photo.h * a.y2, color: a.color, width: Math.max(0.5, photo.h * a.width), head: photo.h * a.head, dash: false, both: a.both };
+    made.push(arrow);
+    const from = a.start === null ? undefined : objects.get(a.start), to = a.scene === null ? undefined : objects.get(a.scene);
+    if (from) links.push(makeLink(newId("link"), arrow, from, "start", { cal }));
+    if (to) links.push(makeLink(newId("link"), arrow, to, "end", { cal }));
+  }
+  const at = part.layers.findIndex((l) => l.id === photo.id);
+  const layers = [...part.layers.slice(0, at), ...made, ...part.layers.slice(at + 1)];
+  const scenes = ids.map((id, i): Scene => {
+    const b = unionBox(made.filter((l) => l.scene === id).map((l) => layerBox(l, cal)))!;
+    return { id, name: name(part.scenes.length + i + 1), kind: "area", x: b.x, y: b.y, w: Math.max(1, b.w), h: Math.max(1, b.h), chain: false, arts: [] };
+  });
+  return { layers, links: [...part.links.filter((k) => k.from !== photo.id && k.to !== photo.id), ...links], scenes: [...part.scenes, ...scenes] };
+}
+
+/** 사진에서 떼어 낸 글자 줄을 사용자가 친 글자로 바꾼다. 자리 · 크기 · 굵기 · 색은 사진 그대로. */
+export function typeLine(layers: Layer[], line: ImageLayer, text: string): Layer[] {
+  const { look } = line;
+  if (!look || !text.trim()) return layers;
+  const { id, visible, locked, opacity, group, scene, adjust } = line;
+  const typed: Layer = { id, name: look.caption ? TITLE : "", visible, locked, opacity, group, scene, adjust, kind: "text", text: text.trim(), ...fitText(line, look.size, text.trim(), look.bold),
+    color: look.color, bold: look.bold, italic: false, font: "arial", background: null, rotation: 0 };
+  return layers.map((l) => (l.id === line.id ? typed : l));
 }
 
 /**

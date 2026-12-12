@@ -1,40 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { activeKey, NAV_ITEMS } from "./nav";
+import { activeKey, isWay, MAIN_TABS, VIDEO_WAYS, wayHref } from "./nav";
 
 describe("navigation", () => {
-  it("has the ten main menu items of the spec in order", () => {
-    expect(NAV_ITEMS.map((n) => n.key)).toEqual([
-      "dashboard",
-      "projects",
-      "paper",
-      "costs",
-      "simulation",
-      "dataviz",
-      "molecular",
-      "medical",
-      "animation",
-      "figure",
-      "render",
-      "settings",
-    ]);
+  it("큰 칸은 영상과 이미지 둘뿐이다", () => {
+    expect(MAIN_TABS.map((n) => n.key)).toEqual(["video", "image"]);
   });
 
-  it("features that are not built have no link", () => {
-    const linked = NAV_ITEMS.filter((n) => n.href).map((n) => n.key);
-    expect(linked).toEqual(["dashboard", "projects", "paper", "costs", "simulation", "dataviz", "molecular", "animation", "figure", "render", "settings"]);
+  it("예전 메뉴의 영상 쪽 기능은 모두 영상 칸 안에서 고를 수 있다", () => {
+    expect([...VIDEO_WAYS].sort()).toEqual(["animation", "dataviz", "molecular", "paper", "simulation"]);
+    expect(VIDEO_WAYS.map(wayHref).slice(0, 2)).toEqual(["/paper", "/studio?mode=animation"]);
+    expect([isWay("paper"), isWay("dataviz"), isWay("medical"), isWay(null)]).toEqual([true, true, false, false]);
   });
 
-  it("marks the active item", () => {
-    expect(activeKey("/")).toBe("dashboard");
-    expect(activeKey("/projects")).toBe("projects");
-    expect(activeKey("/projects/4")).toBe("dataviz");
-    expect(activeKey("/studio")).toBe("dataviz");
-    expect(activeKey("/settings")).toBe("settings");
-    expect(activeKey("/render")).toBe("render");
-    expect(activeKey("/figure/3")).toBe("figure");
-    expect(activeKey("/elsewhere")).toBe("");
-    expect(activeKey("/projects/4", "animation")).toBe("animation");
-    expect(activeKey("/studio", "simulation")).toBe("simulation");
-    expect(activeKey("/projects/7", "molecular")).toBe("molecular");
+  it("지금 주소에 맞는 칸이 켜진다", () => {
+    for (const path of ["/video", "/paper", "/studio", "/projects/4"]) expect(activeKey(path)).toBe("video");
+    for (const path of ["/figure", "/figure/3", "/figure/image/7"]) expect(activeKey(path)).toBe("image");
+    expect(["/", "/projects", "/render", "/costs", "/settings", "/elsewhere"].map((p) => activeKey(p))).toEqual(["", "projects", "render", "costs", "settings", ""]);
   });
 });

@@ -1,39 +1,38 @@
 import type { MessageKey } from "@/i18n/messages";
+import { isMode, MODES } from "@/features/studios/modes";
+import type { StudioMode } from "@/lib/api/types";
 
 export interface NavItem {
   key: string;
   label: MessageKey;
-  href: string | null;
-  phase: number | null;
+  href: string;
 }
 
-/** 문서의 메인 메뉴 10개 + 논문 → 영상(6단계). href 가 null 이면 아직 없는 기능(눌리지 않음). */
-export const NAV_ITEMS: NavItem[] = [
-  { key: "dashboard", label: "nav.dashboard", href: "/", phase: 1 },
-  { key: "projects", label: "nav.projects", href: "/projects", phase: 1 },
-  { key: "paper", label: "nav.paper", href: "/paper", phase: 6 },
-  { key: "costs", label: "nav.costs", href: "/costs", phase: 6 },
-  { key: "simulation", label: "nav.simulation", href: "/studio?mode=simulation", phase: 2 },
-  { key: "dataviz", label: "nav.dataviz", href: "/studio?mode=dataviz", phase: 1 },
-  { key: "molecular", label: "nav.molecular", href: "/studio?mode=molecular", phase: 6 },
-  { key: "medical", label: "nav.medical", href: null, phase: null },
-  { key: "animation", label: "nav.animation", href: "/studio?mode=animation", phase: 4 },
-  { key: "figure", label: "nav.figure", href: "/figure", phase: 5 },
-  { key: "render", label: "nav.render", href: "/render", phase: 4 },
-  { key: "settings", label: "nav.settings", href: "/settings", phase: 1 },
+/** 큰 칸은 둘: 영상 · 이미지. */
+export const MAIN_TABS: NavItem[] = [
+  { key: "video", label: "nav.video", href: "/video" },
+  { key: "image", label: "nav.image", href: "/figure" },
 ];
 
-const MODE_KEY: Record<string, string> = { animation: "animation", molecular: "molecular", dataviz: "dataviz", simulation: "simulation" };
+/** 둘이 같이 쓰는 것들(오른쪽 작은 글씨). */
+export const SIDE_LINKS: NavItem[] = [
+  { key: "projects", label: "nav.projects", href: "/projects" },
+  { key: "render", label: "nav.render", href: "/render" },
+  { key: "costs", label: "nav.costs", href: "/costs" },
+  { key: "settings", label: "nav.settings", href: "/settings" },
+];
 
-/** 지금 주소에서 켜질 메뉴. 편집기 · 스튜디오는 프로젝트 모드(mode)에 맞는 메뉴(모르면 데이터 시각화). */
-export function activeKey(pathname: string, mode?: string | null): string {
-  if (pathname === "/") return "dashboard";
-  if (pathname.startsWith("/projects/") || pathname.startsWith("/studio")) return MODE_KEY[mode ?? ""] ?? "dataviz";
-  if (pathname.startsWith("/projects")) return "projects";
-  if (pathname.startsWith("/settings")) return "settings";
-  if (pathname.startsWith("/render")) return "render";
-  if (pathname.startsWith("/figure")) return "figure";
-  if (pathname.startsWith("/paper")) return "paper";
-  if (pathname.startsWith("/costs")) return "costs";
-  return "";
+/** 영상 칸 안에서 고르는 만드는 방법: 논문으로 만들기 + 제작 모드들. */
+export type VideoWay = "paper" | StudioMode;
+export const VIDEO_WAYS: VideoWay[] = ["paper", "animation", ...MODES.filter((m) => m !== "animation")];
+export const wayHref = (way: VideoWay) => (way === "paper" ? "/paper" : `/studio?mode=${way}`);
+export const isWay = (value: unknown): value is VideoWay => value === "paper" || isMode(value);
+/** 마지막에 고른 방법을 기억해 [영상] 을 누르면 그 화면부터. */
+export const LAST_WAY = "svs.videoWay";
+
+/** 지금 주소에서 켜질 칸. */
+export function activeKey(pathname: string): string {
+  if (/^\/(video|paper|studio|projects\/)/.test(pathname)) return "video";
+  if (pathname.startsWith("/figure")) return "image";
+  return SIDE_LINKS.find((l) => pathname.startsWith(l.href))?.key ?? "";
 }

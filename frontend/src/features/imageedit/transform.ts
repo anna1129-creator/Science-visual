@@ -18,7 +18,7 @@ export function applyChange(c: Change, x: number, y: number): Pt {
 
 /** 네모 · 동그라미 → 같은 모양의 패스(돌리거나 점을 고치려면). 선 · 화살표는 끝점이 있어 바꾸지 않는다. */
 export function toPath(layer: Layer): PathLayer | null {
-  const base = { id: layer.id, name: layer.name, visible: layer.visible, locked: layer.locked, opacity: layer.opacity };
+  const base = { id: layer.id, name: layer.name, visible: layer.visible, locked: layer.locked, opacity: layer.opacity, group: layer.group, scene: layer.scene, adjust: layer.adjust };
   if (layer.kind === "rect" || layer.kind === "ellipse") {
     return { ...base, kind: "path", d: layer.kind === "rect" ? rectD(layer) : ellipseD(layer), color: layer.color, width: layer.width, fill: layer.fill, dash: false };
   }

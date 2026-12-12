@@ -7,7 +7,7 @@
  *   출력 = floor(v1 ** (1 / gamma) * 255 + 0.5)
  * 흑백: floor(0.299 R + 0.587 G + 0.114 B + 0.5). 알파는 그대로.
  */
-import { TINTS, type Adjust, type EditOp } from "./types";
+import { TINTS, type Adjust, type EditOp, type Layer } from "./types";
 
 export interface Pixels {
   width: number;
@@ -163,6 +163,57 @@ export function applyAdjust(src: Pixels, adjust: Adjust): Pixels {
     }
   }
   return out;
+}
+
+/** 색 하나에 보정(서버 tone_color 와 같음). */
+export function toneColor(color: string, adjust: Adjust): string {
+  const out = applyAdjust({ width: 1, height: 1, data: new Uint8ClampedArray([...hex(color), 255]) }, adjust).data;
+  return "#" + [out[0], out[1], out[2]].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+/** 선 · 도형 · 글자에만 적용한 보정: 색을 바꾼 요소(사진의 픽셀은 화면에서 거르개로). */
+export function toneLayer<T extends Layer>(layer: T): T {
+  const a = layer.adjust;
+  if (!a) return layer;
+  const out = { ...layer } as Record<string, unknown>;
+  for (const key of ["color", "fill", "background"]) if (typeof out[key] === "string") out[key] = toneColor(out[key] as string, a);
+  return out as T;
+}
+
+/** 사진 보정을 SVG 거르개로: 밝기 표(0~255 마다 하나)와 색 행렬들. */
+export function adjustFilter(a: Adjust): { table: number[]; matrices: number[][] } {
+  const lut = toneLut(a.brightness, a.contrast, a.gamma, a.black, a.white);
+  const [R, G, B] = [0.299, 0.587, 0.114];
+  const matrices: number[][] = [];
+  const add = (rows: number[][]) => matrices.push([...rows.flatMap((r) => [...r, ...(r.length === 3 ? [0, 0] : [])]), 0, 0, 0, 1, 0]);
+  if (a.saturation) {
+    const f = 1 + a.saturation / 100, k = 1 - f;
+    add([[k * R + f, k * G, k * B], [k * R, k * G + f, k * B], [k * R, k * G, k * B + f]]);
+  }
+  if (a.grayscale) add([[R, G, B], [R, G, B], [R, G, B]]);
+  if (a.invert) add([[-1, 0, 0, 0, 1], [0, -1, 0, 0, 1], [0, 0, -1, 0, 1]]);
+  if (a.tint !== "none") add(hex(TINTS[a.tint]).map((v) => [R, G, B].map((l) => (l * v) / 255)));
+  return { table: Array.from(lut, (v) => v / 255), matrices };
+}
+
+/** 보정 하나를 요소들에 더하기. 아무것도 바꾸지 않는 보정은 지운다. */
+export function adjustLayers(layers: Layer[], ids: Set<string>, patch: Partial<Adjust>): Layer[] {
+  return layers.map((l) => {
+    if (!ids.has(l.id)) return l;
+    const a = { ...NEUTRAL_ADJUST, ...l.adjust, ...patch };
+    if (a.black >= a.white) {
+      if (patch.white !== undefined) a.black = Math.max(0, a.white - 1);
+      else a.white = Math.min(255, a.black + 1);
+    }
+    const same = (Object.keys(NEUTRAL_ADJUST) as (keyof Adjust)[]).every((k) => a[k] === NEUTRAL_ADJUST[k]);
+    return { ...l, adjust: same ? null : a };
+  });
+}
+
+/** 한 색으로만 된 바탕(빈 종이)인지. */
+export function isBlank(img: Pixels): boolean {
+  const d = new Uint32Array(img.data.buffer, img.data.byteOffset, img.data.length >> 2);
+  return d.every((v) => v === d[0]);
 }
 
 const NEUTRAL_ADJUST: Adjust = { black: 0, white: 255, brightness: 0, contrast: 0, gamma: 1, saturation: 0, grayscale: false, invert: false, tint: "none" };

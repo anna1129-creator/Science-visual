@@ -128,6 +128,16 @@ def apply_all(rgba: np.ndarray, ops: list[dict], adjust: dict) -> np.ndarray:
     out = rgba
     for i, op in enumerate(ops):
         out = apply_op(out, op, i)
+    return apply_adjust(out, adjust)
+
+
+def tone_color(color: str, adjust: dict) -> str:
+    """색 하나에 보정(선 · 도형 · 글자에만 적용한 보정). 사진 픽셀과 같은 계산."""
+    out = apply_adjust(np.array([[[*_hex(color), 255]]], np.uint8), adjust)
+    return "#" + "".join(f"{int(v):02x}" for v in out[0, 0, :3])
+
+
+def apply_adjust(out: np.ndarray, adjust: dict) -> np.ndarray:
     b, c, g = adjust.get("brightness", 0), adjust.get("contrast", 0), adjust.get("gamma", 1.0)
     lo, hi = adjust.get("black", 0), adjust.get("white", 255)
     if b or c or g != 1.0 or lo != 0 or hi != 255:

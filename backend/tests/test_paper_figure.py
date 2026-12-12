@@ -67,6 +67,21 @@ def test_papers_give_different_valid_figures():
 
 
 @pytest.mark.asyncio
+async def test_a_read_paper_keeps_its_pdf(client, settings):
+    """예전에 읽어 PDF 가 없는 논문은 없다고 알리고, 한 번 넣으면 그다음부터는 바로 열린다."""
+    import hashlib
+
+    pdf = b"%PDF-1.4 fake"
+    sha = hashlib.sha256(pdf).hexdigest()
+    library.save_read(settings.storage_dir, sha256=sha, file="a.pdf", pages=3, kind="structure", project_id=1, provider="x", focus="", result=MOLD)
+    assert (await client.get("/papers/library")).json()[0]["has_source"] is False
+    assert (await client.get(f"/papers/library/{sha}/source.pdf")).json()["detail"]["code"] == "paper_source_missing"
+    client._transport.app.state.storage.save_bytes(pdf)
+    assert (await client.get("/papers/library")).json()[0]["has_source"] is True
+    assert (await client.get(f"/papers/library/{sha}/source.pdf")).content == pdf
+
+
+@pytest.mark.asyncio
 async def test_create_from_library(client, settings):
     read = library.save_read(settings.storage_dir, sha256=SHA, file="a.pdf", pages=3, kind="structure", project_id=1, provider="x", focus="", result=MOLD)
     project = (await client.post("/projects", json={"name": "P"})).json()["id"]

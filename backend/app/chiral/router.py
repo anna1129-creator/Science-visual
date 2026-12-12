@@ -1,8 +1,10 @@
 import asyncio
 import base64
+import json
+from collections import OrderedDict
 
 import numpy as np
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.chiral import builders
 from app.chiral import schemas as s
@@ -86,8 +88,21 @@ def encode(built: builders.Built) -> dict:
     }
 
 
+# 만든 모양을 잠시 기억한다(같은 설정을 다시 열 때 몇 초씩 다시 계산하지 않게). 서버를 끄면 사라진다.
+_KEEP_BYTES = 80_000_000
+_made: OrderedDict[str, bytes] = OrderedDict()
+
+
 @router.post("/build")
 async def build_structure(body: BuildIn):
     """설정 → 모양(화면 · 렌더 · 계산이 같은 함수를 쓴다)."""
-    built = await asyncio.to_thread(builders.build, body.structure)
-    return encode(built)
+    key = body.structure.model_dump_json()
+    data = _made.get(key)
+    if data is None:
+        data = await asyncio.to_thread(lambda: json.dumps(encode(builders.build(body.structure)), ensure_ascii=False).encode())
+        _made[key] = data
+        while len(_made) > 1 and sum(map(len, _made.values())) > _KEEP_BYTES:
+            _made.popitem(last=False)
+    else:
+        _made.move_to_end(key)
+    return Response(data, media_type="application/json")

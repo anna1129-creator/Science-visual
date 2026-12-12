@@ -1,14 +1,16 @@
-"""논문 PDF 읽기(Claude API): 상태 · 견적 · 값 뽑기. PDF 는 저장하지 않는다."""
+"""논문 PDF 읽기(Claude API): 상태 · 견적 · 값 뽑기. 읽은 PDF 는 이 컴퓨터의 보관함에 함께 둔다(실린 그림 열기 · 다시 읽기)."""
 
-
+import asyncio
 import hashlib
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.costs import service as cs
-from app.deps import get_session, get_settings
+from app.deps import get_session, get_settings, get_storage
 from app.errors import api_error
 from app.llm import provider as llm_provider
 from app.papers import extract as paper_extract
@@ -16,6 +18,7 @@ from app.papers import library
 from app.projects.models import Project
 from app.projects.scene import Scene
 from app.publication import rules as publication_rules
+from app.storage.local import LocalStorage
 
 router = APIRouter(tags=["papers"])
 MAX_PDF_BYTES = 32 * 1024 * 1024  # Claude API 요청 한도
@@ -151,7 +154,7 @@ async def estimate(project_id: int, request: Request, file: UploadFile = File(..
 
 @router.post("/projects/{project_id}/papers/extract")
 async def extract(project_id: int, request: Request, file: UploadFile = File(...), focus: str = Form(""), cost_job_id: int | None = Form(None),
-                  session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
+                  session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings), storage: LocalStorage = Depends(get_storage)):
     """PDF 를 Claude 에 보내 값 · 단계 제안을 받는다. 제출처 규정 확인과 비용 승인(cost_job_id)이 먼저 있어야 한다."""
     project = await _project(session, project_id)
     publication = Scene.model_validate(project.scene).publication.model_dump()
@@ -185,6 +188,7 @@ async def extract(project_id: int, request: Request, file: UploadFile = File(...
     result["cost_job"] = await cs.job_out(session, job)
     paper_extract.log_request(settings.storage_dir / "ai_requests.jsonl", project_id=project_id, filename=file.filename or "paper.pdf",
                               pdf=pdf, result=result)
+    await asyncio.to_thread(storage.save_bytes, pdf)
     result["disclosure"] = publication_rules.disclosures(publication, [FEATURE])
     result["read"] = library.save_read(settings.storage_dir, sha256=hashlib.sha256(pdf).hexdigest(), file=file.filename or "paper.pdf",
                                        pages=len(paper_extract.quotes.page_texts(pdf)), kind="structure",
@@ -193,9 +197,17 @@ async def extract(project_id: int, request: Request, file: UploadFile = File(...
 
 
 @router.get("/papers/library")
-async def paper_library(settings: Settings = Depends(get_settings)):
-    """논문 보관함: 읽은 논문과 읽기 요약(모든 프로젝트 · 모드 공통)."""
-    return library.listing(settings.storage_dir)
+async def paper_library(settings: Settings = Depends(get_settings), storage: LocalStorage = Depends(get_storage)):
+    """논문 보관함: 읽은 논문과 읽기 요약(모든 프로젝트 · 모드 공통). has_source = 원본 PDF 도 있는지."""
+    return [{**p, "has_source": storage.has_original(p["sha256"])} for p in library.listing(settings.storage_dir)]
+
+
+@router.get("/papers/library/{sha256}/source.pdf")
+async def paper_source(sha256: str = PathParam(pattern=r"^[0-9a-f]{64}$"), storage: LocalStorage = Depends(get_storage)):
+    """보관한 논문 원본. 실린 그림을 다시 열거나 새 방식으로 읽을 때 PDF 를 또 넣지 않아도 되게."""
+    if not storage.has_original(sha256):
+        raise api_error(404, "paper_source_missing")
+    return FileResponse(storage.original_path(sha256), media_type="application/pdf")
 
 
 @router.get("/papers/library/{sha256}/reads/{read_id}")

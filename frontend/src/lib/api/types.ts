@@ -444,6 +444,8 @@ export interface LibraryPaper {
   title: string;
   pages: number;
   first_seen: string;
+  /** 원본 PDF 도 보관되어 있는지(실린 그림 열기 · 다시 읽기를 바로 할 수 있다). */
+  has_source?: boolean;
   reads: PaperReadSummary[];
 }
 

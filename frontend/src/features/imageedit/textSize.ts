@@ -45,6 +45,17 @@ function probe(line: string, font: FontKey, bold: boolean, italic: boolean): { w
   return size;
 }
 
+/** 큰 글자(A · l · d) 높이 ÷ 글자 크기(Arial). */
+const CAP = 0.72;
+
+/** 사진 속 글자 줄(box) 자리에 다시 친 글자. 같은 내용이면 폭까지 맞추고, 다른 내용이면 크기만 맞춰 가운데에 둔다. */
+export function fitText(box: { x: number; y: number; w: number; h: number }, tall: number, text: string, bold: boolean): { x: number; y: number; size: number } {
+  const one = textSize({ text, size: 1, font: "arial", bold, italic: false });
+  const byHeight = tall / CAP, byWidth = box.w / one.w;
+  const size = Math.max(4, Math.abs(byWidth / byHeight - 1) < 0.2 ? byWidth : byHeight);
+  return { x: box.x + (box.w - one.w * size) / 2, y: box.y + (box.h - one.h * size) / 2, size };
+}
+
 /** 돌리기 전 글자 크기(왼쪽 위가 layer.x, layer.y). */
 export function textSize(layer: Pick<TextLayer, "text" | "size" | "font" | "bold" | "italic">): { w: number; h: number } {
   const lines = layer.text.split("\n").map((line) => probe(line, layer.font ?? "sans", layer.bold, layer.italic));

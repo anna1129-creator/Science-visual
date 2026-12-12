@@ -1,21 +1,38 @@
 "use client";
 
-import { createContext, memo, useContext } from "react";
+import { createContext, memo, useContext, useId, useMemo } from "react";
 import { layerImages } from "@/lib/api/endpoints";
 import { insetBox } from "./geometry";
+import { adjustFilter, toneLayer } from "./pixels";
 import { FONTS, LINE_HEIGHT, textSize } from "./textSize";
-import type { Calibration, ImageLayer, Layer, TextLayer } from "./types";
+import type { Adjust, Calibration, ImageLayer, Layer, TextLayer } from "./types";
 
 /** 그림 조각의 주소를 만들 때 쓸 프로젝트 번호(편집기가 넣어 준다). */
 export const LayerProject = createContext<number | null>(null);
 
 function ImageShape({ layer }: { layer: ImageLayer }) {
   const project = useContext(LayerProject);
+  const id = useId();
   if (project === null) return null;
   const cx = layer.x + layer.w / 2, cy = layer.y + layer.h / 2;
   const flip = layer.flip_h || layer.flip_v ? ` translate(${cx} ${cy}) scale(${layer.flip_h ? -1 : 1} ${layer.flip_v ? -1 : 1}) translate(${-cx} ${-cy})` : "";
-  return <image href={layerImages.url(project, layer.src)} x={layer.x} y={layer.y} width={layer.w} height={layer.h} preserveAspectRatio="none" opacity={layer.opacity}
-    transform={layer.rotation || flip ? `rotate(${layer.rotation} ${cx} ${cy})${flip}` : undefined} />;
+  return <><AdjustFilter id={id} adjust={layer.adjust} /><image filter={layer.adjust ? `url(#${id})` : undefined} href={layerImages.url(project, layer.src)} x={layer.x} y={layer.y} width={layer.w} height={layer.h} preserveAspectRatio="none" opacity={layer.opacity}
+    transform={layer.rotation || flip ? `rotate(${layer.rotation} ${cx} ${cy})${flip}` : undefined} /></>;
+}
+
+/** 사진 조각에만 적용하는 보정(서버 apply_adjust 와 같은 계산). */
+function AdjustFilter({ id, adjust }: { id: string; adjust?: Adjust | null }) {
+  const f = useMemo(() => (adjust ? adjustFilter(adjust) : null), [adjust]);
+  if (!f) return null;
+  const table = f.table.map((v) => v.toFixed(5)).join(" ");
+  return (
+    <filter id={id} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues={table} /><feFuncG type="table" tableValues={table} /><feFuncB type="table" tableValues={table} />
+      </feComponentTransfer>
+      {f.matrices.map((m, i) => <feColorMatrix key={i} type="matrix" values={m.join(" ")} />)}
+    </filter>
+  );
 }
 
 /** 글자: 배경 상자는 서버 bbox pad 0.15 와 같게. */
@@ -50,8 +67,10 @@ interface Props {
 }
 
 /** 레이어 하나를 SVG 로(서버 내보내기 render.py 와 같은 기준: 글자 (x, y) 는 왼쪽 위, 축척 막대 (x, y) 는 왼쪽 아래). */
-export const LayerShape = memo(function LayerShape({ layer, calibration, image }: Props) {
-  if (!layer.visible) return null;
+export const LayerShape = memo(function LayerShape({ layer: given, calibration, image }: Props) {
+  const id = useId();
+  if (!given.visible) return null;
+  const layer = toneLayer(given);
   const o = layer.opacity;
   if (layer.kind === "text") return <TextShape layer={layer} />;
   if (layer.kind === "line" || layer.kind === "arrow") {
@@ -92,7 +111,8 @@ export const LayerShape = memo(function LayerShape({ layer, calibration, image }
     return (
       <g opacity={o}>
         <svg x={box.x} y={box.y} width={box.w} height={h} viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`} preserveAspectRatio="none" overflow="hidden">
-          <image href={image.url} x={0} y={0} width={image.width} height={image.height} style={{ imageRendering: "pixelated" }} />
+          <AdjustFilter id={id} adjust={layer.adjust} />
+          <image filter={layer.adjust ? `url(#${id})` : undefined} href={image.url} x={0} y={0} width={image.width} height={image.height} style={{ imageRendering: "pixelated" }} />
         </svg>
         {layer.width > 0 ? <rect x={box.x} y={box.y} width={box.w} height={h} fill="none" stroke={layer.color} strokeWidth={layer.width} /> : null}
         {layer.width > 0 && layer.show_source ? <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} fill="none" stroke={layer.color} strokeWidth={layer.width} /> : null}

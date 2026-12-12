@@ -6,7 +6,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import { layerImages, paperFigures } from "@/lib/api/endpoints";
 import { LayerShape } from "../LayerShape";
-import { artBox, artPlace, cutPhoto, layersOf, makeScene, neighbour, removeScene, replaceArt, sceneBox, sceneName, splitScenes, swapScenes, textsOf, TITLE } from "../scenes";
+import { artBox, artPlace, cutPhoto, layersOf, makeScene, neighbour, removeScene, replaceArt, sceneBox, sceneName, splitScenes, swapScenes, takeApart, textsOf, TITLE, typeLine } from "../scenes";
 import { textSize } from "../textSize";
 import type { Calibration, ImageEditSpec, ImageLayer, Layer, Scene, SceneArt, SceneChoices, TextLayer } from "../types";
 import { Section } from "./common";
@@ -25,12 +25,15 @@ interface Props {
   onSettle: () => void;
   onExport: (scene: string, format: "png" | "svg" | "pdf") => void;
   exporting: boolean;
+  /** 장면마다 그림 한 장씩 따로(null = 모든 장면). */
+  onSeparate: (ids: string[] | null) => void;
+  paging: { done: number; all: number } | null;
 }
 
 function Thumb({ scene, layers, calibration }: { scene: Scene; layers: Layer[]; calibration: Calibration | null }) {
-  const b = sceneBox(scene, layers, calibration);
+  const b = sceneBox(scene, layers, calibration), m = Math.max(b.w, b.h) * 0.05;
   return (
-    <svg viewBox={`${b.x} ${b.y} ${b.w} ${b.h}`} className="h-24 w-full bg-white" preserveAspectRatio="xMidYMid meet" aria-hidden>
+    <svg viewBox={`${b.x - m} ${b.y - m} ${b.w + 2 * m} ${b.h + 2 * m}`} className="h-24 w-full bg-white" preserveAspectRatio="xMidYMid meet" aria-hidden>
       {layersOf(layers, scene.id).map((l) => <LayerShape key={l.id} layer={l} calibration={calibration} />)}
     </svg>
   );
@@ -53,23 +56,35 @@ export function ScenesPanel(props: Props) {
     try {
       // 여러 칸이 사진 한 장에 들어 있으면 먼저 칸마다 자른다
       const photos = spec.layers.filter((l): l is ImageLayer => l.kind === "image" && l.role === "photo" && !l.scene && !l.rotation && !l.flip_h && !l.flip_v && l.w * l.h > size.width * size.height * 0.08);
-      for (const photo of photos) part = { ...part, layers: cutPhoto(part.layers, photo, await layerImages.split(projectId, photo.src)) };
+      for (const photo of photos) {
+        const cut = await layerImages.split(projectId, photo.src);
+        // 칸이 아니라 한 장으로 붙은 모식도면 물체 · 화살표 · 글자 줄로 뗀다
+        if (cut.length > 1) part = { ...part, layers: cutPhoto(part.layers, photo, cut) };
+        else part = takeApart(part, photo, await layerImages.takeApart(projectId, photo.src), (n) => t("sc.defaultName", { n }), spec.calibration);
+      }
     } catch (e) {
       setError(e);
       return setBusy(false);
     }
     setBusy(false);
-    const whole = part;
-    const free = part.layers.filter((l) => !l.scene);
+    const apart = part.scenes.length > spec.scenes.length; // 모식도를 떼면서 장면까지 만들었다
+    const free = apart ? [] : part.layers.filter((l) => !l.scene);
     for (const ids of splitScenes(free, size.width, size.height, spec.calibration)) {
       part = makeScene(part, ids, t("sc.defaultName", { n: part.scenes.length + 1 }), spec.calibration)?.part ?? part;
     }
-    setNone(part === whole);
-    if (part !== whole) onPart(part);
+    const made = part.scenes.length > spec.scenes.length;
+    setNone(!made);
+    if (made) onPart(part);
   };
   return (
     <div className="flex flex-col gap-2 p-3">
       <p className="text-[11px] text-muted">{spec.scenes.length ? t("sc.help") : t("sc.none")}</p>
+      {spec.scenes.length > 1 ? (
+        <div className="flex flex-col gap-1 rounded border border-accent/50 p-2">
+          <div><Button variant="primary" disabled={props.paging !== null} onClick={() => props.onSeparate(null)}>{props.paging ? t("set.making", { n: Math.min(props.paging.done + 1, props.paging.all), all: props.paging.all }) : t("set.makeAll", { count: spec.scenes.length })}</Button></div>
+          <p className="text-[11px] text-muted">{t("set.makeHelp")}</p>
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-2">
         {spec.scenes.map((s, i) => (
           <button key={s.id} type="button" onClick={() => onFocus(s.id)} title={t("sc.open", { name: sceneName(s, spec.layers) })}
@@ -92,8 +107,28 @@ export function ScenesPanel(props: Props) {
   );
 }
 
-function OneScene({ spec, scene, onFocus, onPart, onLive, onSettle, onExport, exporting }: Props & { scene: Scene }) {
-  const { t } = useI18n();
+function OneScene({ projectId, spec, scene, onFocus, onPart, onLive, onSettle, onExport, exporting, onSeparate, paging }: Props & { scene: Scene }) {
+  const { t, tError } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const mine = layersOf(spec.layers, scene.id).filter((l): l is ImageLayer => l.kind === "image");
+  const lines = mine.filter((l) => l.look).sort((a, b) => a.y - b.y || a.x - b.x);
+  // 아직 떼지 않은 사진(물체 하나로 떼어 낸 것은 빼고)
+  const photos = mine.filter((l) => l.role === "photo" && l.look === undefined && !l.rotation && !l.flip_h && !l.flip_v).slice(0, 1);
+  const apart = async (photo: ImageLayer) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = takeApart(spec, photo, await layerImages.takeApart(projectId, photo.src), () => "", spec.calibration);
+      setStuck(next === spec);
+      if (next !== spec) onPart(next);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   const i = spec.scenes.indexOf(scene);
   const cal = spec.calibration;
   const before = neighbour(spec.scenes, scene.id, -1), after = neighbour(spec.scenes, scene.id, 1);
@@ -115,8 +150,14 @@ function OneScene({ spec, scene, onFocus, onPart, onLive, onSettle, onExport, ex
           <SceneText key={l.id} layer={l} arts={scene.arts} onLive={onLive} onSettle={onSettle}
             onRemove={() => onPart({ ...spec, layers: spec.layers.filter((x) => x.id !== l.id), links: spec.links.filter((k) => k.from !== l.id && k.to !== l.id) })} />
         ))}
-        <p className="text-[11px] text-muted">{t("sc.textsHelp")}</p>
+        {lines.map((l) => <PhotoLine key={l.id} projectId={projectId} layer={l} onType={(text) => onPart({ ...spec, layers: typeLine(spec.layers, l, text) })} />)}
+        <p className="text-[11px] text-muted">{t(lines.length ? "sc.linesHelp" : "sc.textsHelp")}</p>
       </Section>
+      {photos.length ? <Section title={t("sc.photo")}>
+        {photos.map((l) => <div key={l.id}><Button disabled={busy} onClick={() => void apart(l)}>{t(busy ? "sc.splitting" : "sc.takeApart")}</Button></div>)}
+        <p className={`text-[11px] ${stuck ? "text-warn" : "text-muted"}`}>{t(stuck ? "sc.cannotTakeApart" : "sc.takeApartHelp")}</p>
+        {error ? <p role="alert" className="text-[11px] text-err">{tError(error)}</p> : null}
+      </Section> : null}
       {spec.paper ? scene.arts.map((art) => <ArtForm key={art.group} spec={spec} scene={scene} art={art} cal={cal} onPart={onPart} />) : null}
       <Section title={t("sc.arrange")}>
         <div className="flex flex-wrap gap-1.5">
@@ -130,6 +171,10 @@ function OneScene({ spec, scene, onFocus, onPart, onLive, onSettle, onExport, ex
         </div>
         <p className="text-[11px] text-muted">{t(scene.chain ? "sc.arrangeHelp" : "sc.removeHelp")}</p>
       </Section>
+      {spec.scenes.length > 1 ? <Section title={t("set.oneTitle")}>
+        <div><Button disabled={paging !== null} onClick={() => onSeparate([scene.id])}>{t(paging ? "sc.splitting" : "set.makeOne")}</Button></div>
+        <p className="text-[11px] text-muted">{t("set.makeHelp")}</p>
+      </Section> : null}
       <Section title={t("sc.export")}>
         <div className="flex gap-1.5">
           {(["png", "svg", "pdf"] as const).map((f) => <Button key={f} disabled={exporting} onClick={() => onExport(scene.id, f)}>{f.toUpperCase()}</Button>)}
@@ -152,6 +197,20 @@ function SceneText({ layer, arts, onLive, onSettle, onRemove }: { layer: TextLay
   };
   return <TextInput value={empty ? "" : layer.text} maxLength={500} aria-label={t("sc.texts")} onChange={(e) => change(e.target.value)}
     onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => (empty ? onRemove() : onSettle())} />;
+}
+
+/** 사진에서 떼어 낸 글자 줄: 그 모양을 보여 주고, 치면 고칠 수 있는 글자로 바꾼다. */
+function PhotoLine({ projectId, layer, onType }: { projectId: number; layer: ImageLayer; onType: (text: string) => void }) {
+  const { t } = useI18n();
+  const [text, setText] = useState("");
+  return (
+    <div className="flex flex-col gap-1 rounded border border-line p-1.5">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={layerImages.url(projectId, layer.src)} alt={t("sc.lineImage")} className="h-6 max-w-full self-start bg-white object-contain object-left px-1" />
+      <TextInput value={text} maxLength={500} placeholder={t("sc.linePlaceholder")} aria-label={t("sc.linePlaceholder")} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => text.trim() && onType(text)} />
+    </div>
+  );
 }
 
 const VIEW = { parts: [28, 22], subject: [20, 16], crystal: [28, 24] } as const;

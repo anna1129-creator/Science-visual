@@ -192,6 +192,8 @@ def _draw_image(ax, layer: dict, images: "Images | None", z: int, raster: bool) 
         image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     if layer.get("flip_v"):
         image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    if layer.get("adjust"):
+        image = Image.fromarray(pixels.apply_adjust(np.asarray(image), layer["adjust"]), "RGBA")
     x, y, w, h, turn = layer["x"], layer["y"], layer["w"], layer["h"], layer.get("rotation", 0)
     alpha = layer.get("opacity", 1)
     if raster:
@@ -219,6 +221,9 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
             continue
         alpha = layer.get("opacity", 1)
         kind = layer["kind"]
+        tone = layer.get("adjust")
+        if tone:
+            layer = {**layer, **{k: pixels.tone_color(layer[k], tone) for k in ("color", "fill", "background") if layer.get(k)}}
         if kind == "text":
             _draw_text(ax, layer, FAMILIES[layer.get("font", "sans")] + extra, dpi, z, raster)
         elif kind == "line":
@@ -239,7 +244,7 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
             x0, y0, x1, y1 = inset_source(layer, base.shape[1], base.shape[0])
             w = layer["w"]
             h = w * (y1 - y0) / (x1 - x0)
-            ax.imshow(base[y0:y1, x0:x1], extent=(layer["x"], layer["x"] + w, layer["y"] + h, layer["y"]), interpolation="nearest",
+            ax.imshow(pixels.apply_adjust(base[y0:y1, x0:x1], tone or {}), extent=(layer["x"], layer["x"] + w, layer["y"] + h, layer["y"]), interpolation="nearest",
                       resample=False, alpha=alpha, zorder=z)
             lw = _pt(layer.get("width", 3), dpi)
             if lw > 0:

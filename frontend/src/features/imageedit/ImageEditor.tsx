@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Select, TextInput } from "@/components/ui";
 import { EditByWords } from "@/features/costs/EditByWords";
@@ -27,7 +28,7 @@ import { ScenesPanel } from "./panels/ScenesPanel";
 import { ExportPanel, type ExportFormat } from "./panels/ExportPanel";
 import { HistoryPanel } from "./panels/HistoryPanel";
 import { LayersPanel } from "./panels/LayersPanel";
-import { applyAdjust, applyOps, autoLevels, histogram, OpOutside, sizeAfter, type Pixels } from "./pixels";
+import { adjustLayers, applyAdjust, applyOps, autoLevels, histogram, isBlank, OpOutside, sizeAfter, type Pixels } from "./pixels";
 import { deleteNode, formatPath, parsePath, penD, shapeD } from "./pathData";
 import { dragBox, Stage, type NodeEdit, type Pt, type Tool } from "./Stage";
 import { toPath, transformLayer, type Change } from "./transform";
@@ -36,6 +37,8 @@ import { KEYS, PARTIAL_TOOLS, Toolbar } from "./Toolbar";
 import { emptySpec, isPartial, LOCKED_CONTENT, NEUTRAL, type EditOp, type ImageDoc, type ImageEditSpec, type Layer, type Link as LayerLink } from "./types";
 import { loadFonts } from "./textSize";
 import { useHistory } from "./useHistory";
+import { makePages, paperToned } from "./pages";
+import { SetBar } from "./SetBar";
 
 const SAVE_MS = 600;
 const UNITS = ["nm", "µm", "mm", "Å", "m"];
@@ -95,6 +98,10 @@ export function ImageEditor({ docId }: { docId: number }) {
   const [focus, setFocus] = useState<string | null>(null);
   const center = useRef<Box | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  /** 장면마다 그림을 따로 만드는 중이면 몇 장째인지. */
+  const [paging, setPaging] = useState<{ done: number; all: number } | null>(null);
+  const [pageRound, setPageRound] = useState(0);
   const [drawAnyway, setDrawAnyway] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -172,6 +179,7 @@ export function ImageEditor({ docId }: { docId: number }) {
     }
   }, [source, opsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => (base.pixels ? applyAdjust(base.pixels, view.adjust) : null), [base, view.adjust]);
+  const paperBlank = useMemo(() => (source ? isBlank(source) : false), [source]);
   const hist = useMemo(() => (base.pixels ? histogram(base.pixels) : null), [base]);
 
   const venue = (project?.scene.publication ?? emptyPublication()).venue;
@@ -276,7 +284,12 @@ export function ImageEditor({ docId }: { docId: number }) {
     history.commit({ ...now, ...patch, ...(layers ? { layers } : {}) });
   };
   const live = (patch: Partial<ImageEditSpec>) => history.live({ ...history.get(), ...patch });
-  const setAdjust = (patch: Partial<ImageEditSpec["adjust"]>, final = false) => (final ? commit : live)({ adjust: { ...history.get().adjust, ...patch } });
+  /** 보정할 요소: 고른 것 → 열어 둔 장면 → 빈 종이 위에 그린 것 모두. 바탕이 사진이고 아무것도 고르지 않았으면 null(바탕 사진 전체). */
+  const toned = selected.length ? selected : scene ? here : paperBlank && spec.layers.length ? spec.layers : null;
+  const setAdjust = (patch: Partial<ImageEditSpec["adjust"]>, final = false) => {
+    const now = history.get();
+    (final ? commit : live)(toned ? { layers: adjustLayers(now.layers, new Set(toned.map((l) => l.id)), patch) } : { adjust: { ...now.adjust, ...patch } });
+  };
   const addLayer = (layer: Layer) => {
     commit({ layers: [...history.get().layers, layer] });
     setSelectedIds([layer.id]);
@@ -458,11 +471,11 @@ export function ImageEditor({ docId }: { docId: number }) {
   };
 
   /** 고른 것들을 한꺼번에 뒤집기 · 90° 돌리기(고른 것들을 감싸는 상자의 가운데 기준). */
-  const turnSelected = (how: "flipH" | "flipV" | "rot90") => {
+  const turnSelected = (how: "flipH" | "flipV" | "rot90" | "rot270") => {
     const box = unionBox(selected.map((l) => layerBox(l, spec.calibration)));
     if (!box) return;
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-    const change: Change = how === "rot90" ? { kind: "rotate", cx, cy, deg: 90 } : { kind: "scale", ox: cx, oy: cy, sx: how === "flipH" ? -1 : 1, sy: how === "flipV" ? -1 : 1 };
+    const change: Change = how === "rot90" || how === "rot270" ? { kind: "rotate", cx, cy, deg: how === "rot90" ? 90 : -90 } : { kind: "scale", ox: cx, oy: cy, sx: how === "flipH" ? -1 : 1, sy: how === "flipV" ? -1 : 1 };
     updateLayers(selected.map((l) => transformLayer(l, change)));
   };
 
@@ -561,6 +574,23 @@ export function ImageEditor({ docId }: { docId: number }) {
     }
   };
 
+  /** 장면마다 그림 한 장씩 따로 만든다(원래 그림은 그대로). 다 만들면 첫 장을 연다. */
+  const separate = async (only: string[] | null) => {
+    if (!doc) return;
+    setPaging({ done: 0, all: only?.length ?? spec.scenes.length });
+    setError(null);
+    try {
+      await save();
+      const made = await makePages({ ...doc, name: name.trim() || doc.name }, history.get(), size, paperBlank, only, (done, all) => setPaging({ done, all }));
+      setPageRound((n) => n + 1);
+      if (made[0]) router.push(`/figure/image/${made[0].id}`);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setPaging(null);
+    }
+  };
+
   // 화면 옮기기(스페이스 + 끌기, 손 도구)
   const onPanDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!(spaceHeld || tool === "hand") || !stageBox.current) return;
@@ -628,6 +658,8 @@ export function ImageEditor({ docId }: { docId: number }) {
         <span className="shrink-0 whitespace-nowrap text-muted">{state === "saving" ? t("ie.saving") : state === "error" ? t("ie.saveFailed") : t("ie.saved")}</span>
         <Button variant="primary" disabled={busy !== null || (locked && partialCount > 0)} onClick={() => void download("png")}>{t("ie.exportPng")}</Button>
       </header>
+
+      <SetBar key={pageRound} docId={docId} of={spec.set?.of ?? docId} onLeave={save} onShow={fit} onError={setError} />
 
       <OptionsBar tool={tool} layers={spec.layers} selected={selected} onSelect={setSelectedIds} style={style} unit={spec.calibration?.unit ?? null}
         onStyle={setStyleValue} onLayer={updateLayer} onSettle={history.settle}
@@ -739,7 +771,7 @@ export function ImageEditor({ docId }: { docId: number }) {
           </div>
           <div className="min-h-0 flex-[3] overflow-y-auto">
             {tab === "scenes" ? (
-              <ScenesPanel projectId={doc.project_id} spec={spec} size={size} focus={scene?.id ?? null} selectedIds={selectedIds} onFocus={openScene} exporting={busy !== null}
+              <ScenesPanel projectId={doc.project_id} spec={spec} size={size} focus={scene?.id ?? null} selectedIds={selectedIds} onFocus={openScene} paging={paging} onSeparate={(ids) => void separate(ids)} exporting={busy !== null}
                 onPart={({ layers, links, scenes }) => commit({ layers, links, scenes })} onLive={(l) => updateLayer(l, false)} onSettle={history.settle}
                 onExport={(id, format) => void download(format, id)} />
             ) : null}
@@ -767,7 +799,9 @@ export function ImageEditor({ docId }: { docId: number }) {
                 onPick={(ids) => { setTool("select"); setSelectedIds(ids); }} />
             ) : null}
             {tab === "adjust" ? (
-              <AdjustPanel adjust={spec.adjust} hist={hist} onAdjust={setAdjust} onSettle={history.settle}
+              <AdjustPanel scope={{ kind: selected.length ? "selected" : scene ? "scene" : toned ? "drawn" : "photo", count: toned?.length ?? 0 }} onTurn={turnSelected}
+                paperToned={paperBlank && paperToned(spec)} onPaperReset={() => commit({ adjust: { ...NEUTRAL } })}
+                adjust={toned ? { ...NEUTRAL, ...toned.find((l) => l.adjust)?.adjust } : spec.adjust} hist={hist} onAdjust={setAdjust} onSettle={history.settle}
                 onAuto={() => base.pixels && setAdjust(autoLevels(base.pixels), true)} onGeometry={addGeometry} />
             ) : null}
             {tab === "history" ? (

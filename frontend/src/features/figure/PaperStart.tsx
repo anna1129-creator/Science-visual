@@ -19,7 +19,7 @@ export function PaperStart({ projectId, source, file, paper, busy, onDraw, onRea
   /** 읽어 둔 논문이면 보관함의 것. */
   paper: LibraryPaper | undefined;
   busy: boolean;
-  onDraw: (sha256: string, read: { id: string; project_id: number }) => void;
+  onDraw: (sha256: string, read: { id: string; project_id: number }, pages?: boolean) => void;
   onRead: (sha256: string, read: { id: string; project_id: number }) => void;
   onOpen: (docId: number) => void;
   onManual: () => void;
@@ -59,7 +59,7 @@ export function PaperStart({ projectId, source, file, paper, busy, onDraw, onRea
       <div className="grid items-start gap-3 md:grid-cols-2">
         <section className="flex flex-col gap-2">
           <h4 className="text-[13px] font-semibold">{t("ps.newTitle")}</h4>
-          {paper && read ? <PaperCard paper={paper} read={read} busy={busy} onOpen={() => onDraw(paper.sha256, read)} /> : <p className="text-[12px] text-muted">{t("ps.newHelp")}</p>}
+          {paper && read ? <PaperCard paper={paper} read={read} busy={busy} onOpen={() => onDraw(paper.sha256, read)} onPages={() => onDraw(paper.sha256, read, true)} /> : <p className="text-[12px] text-muted">{t("ps.newHelp")}</p>}
           {read && readsParts(read) ? null : <ReadPaper file={file} again={Boolean(read)} projectFor={async () => projectId} onRead={onRead} />}
         </section>
         <section className="flex flex-col gap-2">

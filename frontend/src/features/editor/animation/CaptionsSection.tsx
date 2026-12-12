@@ -82,15 +82,22 @@ export function CaptionsSection({ anim, time, setAnim, onJump }: { anim: Animati
   );
 }
 
+/** #rrggbb 배경이 밝은지. */
+function isBright(hex?: string): boolean {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex ?? "");
+  return m !== null && 0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16) > 150;
+}
+
 /** 미리 보기 위에 지금 시각의 자막(렌더와 같은 자리 · 나타나고 사라짐). 화면 비율이 렌더와 다르면 자리가 조금 다르다. */
-export function CaptionOverlay({ captions, time }: { captions: Caption[] | undefined; time: number }) {
+export function CaptionOverlay({ captions, time, background }: { captions: Caption[] | undefined; time: number; /** 화면 배경색. 밝으면 최종 영상처럼 어두운 글자. */ background?: string }) {
+  const dark = isBright(background);
   const items = captionsAt(captions ?? [], time);
   if (!items.length) return null;
   const at = (place: CaptionPlace) => items.filter((c) => c.place === place);
   const block = (c: (typeof items)[number], centered: boolean) => (
     <div key={c.index} style={{ opacity: c.alpha }} className={`flex flex-col gap-1 ${centered ? "items-center text-center" : "border-l-[3px] border-[#7ab0ff] pl-3"}`}>
-      <div className="text-[22px] leading-tight font-bold text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.7)]">{c.title}</div>
-      {c.subtitle ? <div className="text-[13px] text-[#c4d6f0] [text-shadow:0_1px_2px_rgba(0,0,0,0.7)]">{c.subtitle}</div> : null}
+      <div className={`text-[22px] leading-tight font-bold ${dark ? "text-[#161a21] [text-shadow:0_1px_2px_rgba(255,255,255,0.8)]" : "text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.7)]"}`}>{c.title}</div>
+      {c.subtitle ? <div className={`text-[13px] ${dark ? "text-[#3e4858] [text-shadow:0_1px_2px_rgba(255,255,255,0.8)]" : "text-[#c4d6f0] [text-shadow:0_1px_2px_rgba(0,0,0,0.7)]"}`}>{c.subtitle}</div> : null}
     </div>
   );
   return (
