@@ -37,6 +37,8 @@ interface Props {
   image: Pixels;
   zoom: number;
   layers: Layer[];
+  /** 장면 하나만 열었을 때 나머지 요소(흐리게 보이기만 하고 잡히지 않음). */
+  ghost?: Layer[];
   calibration: Calibration | null;
   selectedIds: string[];
   tool: Tool;
@@ -103,7 +105,7 @@ function TextEditor({ layer, zoom, onChange, onDone }: { layer: TextLayer; zoom:
  * 고르기 · 옮기기 · 크기 바꾸기(손잡이 8개) · 돌리기(위 동그라미) · 점 고치기(두 번 누르기) · 펜 · 그리기 · 맞춤선 · 글자 바로 고치기.
  */
 export function Stage(props: Props) {
-  const { image, zoom, layers, calibration, selectedIds, tool, panning, cloneSource, editingId, nodeEdit, links, statuses,
+  const { image, zoom, layers, ghost, calibration, selectedIds, tool, panning, cloneSource, editingId, nodeEdit, links, statuses,
     onSelect, onLayers, onDrawn, onClick, onHover, onEditText, onNodeEdit, onPen } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -432,6 +434,7 @@ export function Stage(props: Props) {
         {/* 그림 밖으로 나간 부분은 내보낼 때처럼 잘라 보이고, 손잡이는 밖에서도 잡을 수 있게 둔다 */}
         <clipPath id="ie-canvas"><rect width={W} height={H} /></clipPath>
         <g clipPath="url(#ie-canvas)">
+          {ghost?.length ? <g opacity={0.12} pointerEvents="none">{ghost.map((l) => <LayerShape key={l.id} layer={l} calibration={calibration} />)}</g> : null}
           {layers.map((l) => (l.id === editing?.id ? null : <LayerShape key={l.id} layer={l} calibration={calibration} image={imageInfo} />))}
         </g>
         {selected.length > 1 || showFrame ? null : selected.map((l) => {

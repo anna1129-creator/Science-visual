@@ -38,6 +38,7 @@ class Look:
     tube: bool = False           # 원심관(씻기)
     parts: tuple[str, ...] = ()  # 조립 구조에서 이 단계에 있는 부품들
     apparatus: str = ""          # 부품이 없을 때 그릴 기구(빈 글이면 예전 규칙: 비커)
+    view: tuple[float, float] | None = None  # 보는 방향(좌우 · 위아래 각도). 없으면 모양마다 정한 방향
 
 
 @dataclass

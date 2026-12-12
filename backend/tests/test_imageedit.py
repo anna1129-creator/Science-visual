@@ -347,3 +347,29 @@ def test_text_sits_where_the_browser_puts_it():
     assert right - _ink("HH")[2] in range(8, 30)
     # 시계 방향 90°: 밑줄이 왼쪽으로 간다
     assert abs(_ink("H", rotation=90)[0] - (200 - 92.8)) <= 2
+
+
+def test_a_photo_with_several_panels_is_cut_at_the_white_gaps():
+    import io as _io
+
+    import numpy as _np
+    from PIL import Image as _Image
+
+    from app.imageedit import panels
+
+    page = _np.full((600, 900, 3), 255, _np.uint8)
+    page[20:280, 20:420] = 60      # a
+    page[20:280, 460:880] = 90     # b
+    page[320:580, 20:880:2] = 120  # c: 줄무늬라도 한 칸
+    page[290:300, 30:40] = 0       # a 아래 작은 글자
+    buf = _io.BytesIO()
+    _Image.fromarray(page).save(buf, "PNG")
+    cut = panels.split(buf.getvalue())
+    assert len(cut) == 3
+    for png, (x0, y0, x1, y1) in cut:
+        assert _np.array_equal(_np.asarray(_Image.open(_io.BytesIO(png)).convert("RGB")), page[y0:y1, x0:x1])  # 픽셀 그대로
+    covered = _np.zeros(page.shape[:2], int)
+    for _, (x0, y0, x1, y1) in cut:
+        covered[y0:y1, x0:x1] += 1
+    assert covered.max() == 1 and covered[(page < 244).any(axis=2)].min() == 1  # 겹치지 않고, 빠진 잉크가 없다
+    assert panels.find(page[20:280, 20:420]) == []

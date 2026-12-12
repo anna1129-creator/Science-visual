@@ -14,7 +14,7 @@ from app.errors import api_error
 from app.figures.models import FigureAsset
 from app.imageedit import pixels
 from app.imageedit.models import ImageDoc
-from app.imageedit.schemas import LOCKED_CONTENT, ImageDocIn, ImageDocOut, ImageDocSave, ImageEditSpec
+from app.imageedit.schemas import ID, LOCKED_CONTENT, ImageDocIn, ImageDocOut, ImageDocSave, ImageEditSpec
 from app.projects.models import Project
 from app.storage.local import LocalStorage
 
@@ -128,8 +128,28 @@ async def get_layer_image(project_id: int, sha256: str = PathParam(pattern=r"^[0
     return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
+@router.post("/projects/{project_id}/layer-images/{sha256}/split")
+async def split_layer_image(project_id: int, sha256: str = PathParam(pattern=r"^[0-9a-f]{64}$"), session: AsyncSession = Depends(get_session),
+                            storage: LocalStorage = Depends(get_storage)) -> list[dict]:
+    """사진 한 장에 든 여러 칸을 흰 틈에서 나눈다. 칸마다 {src, 왼쪽 위 · 폭 · 높이(사진에 대한 비율)}. 나눌 수 없으면 빈 목록."""
+    await _project(session, project_id)
+
+    def work() -> list[dict]:
+        from app.imageedit import panels
+
+        data = layer_image(storage, sha256)
+        width, height = pixels.png_size(data)
+        return [{"src": storage.save_bytes(png)[0], "x": x0 / width, "y": y0 / height, "w": (x1 - x0) / width, "h": (y1 - y0) / height}
+                for png, (x0, y0, x1, y1) in panels.split(data)]
+
+    try:
+        return await asyncio.to_thread(work)
+    except ValueError:
+        raise api_error(404, "layer_image_not_found") from None
+
+
 @router.get("/image-docs/{doc_id}/export")
-async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg|pdf|json)$"), session: AsyncSession = Depends(get_session),
+async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg|pdf|json)$"), scene: str | None = Query(None, pattern=ID), session: AsyncSession = Depends(get_session),
                  storage: LocalStorage = Depends(get_storage)):
     """내보내기. 제출처가 정해져 있고 연구 사진 · 그래프이면 부분 보정(영역 밝기 · 지우기 · 복제)이 든 그림은 내보내지 않는다."""
     doc = await _doc(session, doc_id)
@@ -141,12 +161,18 @@ async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg
     if venue and partial and spec["content"] in LOCKED_CONTENT and format != "json":
         raise api_error(422, "image_partial_locked", venue=venue, count=len(partial), content=spec["content"])
     path = storage.original_path(asset.sha256)
+    one = next((s for s in spec["scenes"] if s["id"] == scene), None) if scene else None
+    if scene and (one is None or format == "json"):
+        raise api_error(404, "image_scene_not_found")
+    if one:  # 장면 하나만: 그 장면의 요소만 남기고 장면 자리만큼 자른다
+        spec["layers"] = [layer for layer in spec["layers"] if layer["scene"] == scene]
+    area = (round(one["x"]), round(one["y"]), max(1, round(one["w"])), max(1, round(one["h"]))) if one else None
     try:
         if format == "json":
             body = json.dumps(await asyncio.to_thread(render.record, path, {"filename": asset.filename, "sha256": asset.sha256}, spec, venue),
                               ensure_ascii=False, indent=2).encode()
         else:
-            body = await asyncio.to_thread(render.export, path, spec, format, lambda sha: layer_image(storage, sha))
+            body = await asyncio.to_thread(render.export, path, spec, format, lambda sha: layer_image(storage, sha), area)
     except pixels.OpError as exc:
         raise api_error(422, "image_op_outside", index=exc.index + 1, kind=exc.kind) from None
     except render.ScaleBarError:
@@ -156,5 +182,6 @@ async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg
     except render.InsetError:
         raise api_error(422, "image_inset_outside") from None
     stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in doc.name)[:60] or "image"
+    stem += f"_{scene}" if scene else ""
     suffix = "_edit_record.json" if format == "json" else f".{format}"
     return Response(body, media_type=render.MEDIA[format], headers={"Content-Disposition": f'attachment; filename="{stem}{suffix}"'})

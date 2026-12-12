@@ -10,13 +10,15 @@ from functools import lru_cache
 
 from app.imageedit import pathdata
 from app.paperfigure import draw
-from app.paperfigure.plan import Look, Node, Plan
+from app.paperfigure.plan import Node, Plan
 
 WIDTH, MARGIN = 2000, 70
 PER_ROW = 4
 RADIUS = 104
 DARK, GRAY, ACCENT = "#1c2430", "#5d6875", "#2b5c8a"
 FONT = "arial"
+TITLE = "Scene title"  # 장면 제목 글자의 이름: 화면의 장면 목록이 이 글자를 이름으로 쓴다
+NUMBER = "Step number"  # 단계 번호 글자의 이름: 순서를 바꿔도 번호는 자리에 남는다
 NAMES = {"cluster": "Nanoclusters", "sphere": "Spherical seed", "octahedron": "Octahedron", "cube": "Cube", "rod": "Rod",
          "rhombic_dodecahedron": "Rhombic dodecahedron", "cuboctahedron": "Cuboctahedron"}
 
@@ -70,11 +72,37 @@ def wrap(text: str, size: float, width: float, bold: bool = False, lines: int = 
 
 
 class Board(draw.Sheet):
-    def text(self, text: str, x: float, y: float, size: float, color: str = DARK, bold: bool = False, align: str = "left", italic: bool = False) -> str:
+    def __init__(self):
+        super().__init__()
+        self.scenes: list[dict] = []
+        self.scene: dict | None = None
+
+    def add(self, kind: str, name: str = "", **rest) -> str:
+        made = super().add(kind, name, **rest)
+        if self.scene:
+            self.layers[-1]["scene"] = self.scene["id"]
+        return made
+
+    def open(self, id_: str, name: str, kind: str, x: float, y: float, w: float, h: float, chain: bool = False) -> None:
+        """지금부터 놓는 요소는 이 장면의 것."""
+        self.scene = {"id": id_, "name": name[:120], "kind": kind, "x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1), "chain": chain, "arts": []}
+        self.scenes.append(self.scene)
+
+    def close(self, bottom: float | None = None) -> None:
+        if self.scene and bottom is not None:
+            self.scene["h"] = round(bottom - self.scene["y"], 1)
+        self.scene = None
+
+    def art(self, structure: dict, **a) -> str:
+        """장면 속 그림을 그리고, 장면만 다시 그릴 수 있게 쓴 값을 남긴다."""
+        self.scene["arts"].append({k: v for k, v in a.items() if v is not None})
+        return draw.art(self, structure, a)
+
+    def text(self, text: str, x: float, y: float, size: float, color: str = DARK, bold: bool = False, align: str = "left", italic: bool = False, name: str = "") -> str:
         text = chemical(text)
         if align != "left":
             x -= text_width(text, bold) * size * (0.5 if align == "center" else 1)
-        return self.add("text", "", text=text[:500], x=round(x, 1), y=round(y, 1), size=size, color=color, bold=bold, italic=italic, font=FONT)
+        return self.add("text", name, text=text[:500], x=round(x, 1), y=round(y, 1), size=size, color=color, bold=bold, italic=italic, font=FONT)
 
     def box_of(self, layer_id: str) -> tuple[float, float, float, float]:
         layer = next(one for one in self.layers if one["id"] == layer_id)
@@ -85,10 +113,12 @@ class Board(draw.Sheet):
 
     def arrow(self, points: list[tuple[float, float]], start: str | None, end: str) -> None:
         """꺾인 길은 선으로, 마지막 구간만 화살표로. 양 끝은 그림에 연결해 그림을 옮기면 따라온다."""
+        self.group = f"arrow{len(self.layers)}" if len(points) > 2 else None
         if len(points) > 2:
             self.path("M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in points[:-1]), None, ACCENT, 5, "Arrow path")
         (x1, y1), (x2, y2) = points[-2:]
         made = self.add("arrow", "", x1=x1, y1=y1, x2=x2, y2=y2, color=ACCENT, width=5, head=24)
+        self.group = None
         for which, target, (x, y) in (("start", start if len(points) == 2 else None, (x1, y1)), ("end", end, (x2, y2))):
             if target:
                 bx, by, bw, bh = self.box_of(target)
@@ -102,14 +132,15 @@ def _cell(b: Board, plan: Plan, node: Node, cx: float, top: float, width: float)
     made_of_parts = plan.structure["model"] == "composed"
     title = wrap(node.title, 23, width - 70, True)
     b.add("ellipse", f"Step {node.index + 1}", x=cx - width / 2 + 6, y=top, w=38, h=38, color=ACCENT, width=0, fill=ACCENT)
-    b.text(str(node.index + 1), cx - width / 2 + 25, top + 7, 22, "#ffffff", True, "center")
+    b.text(str(node.index + 1), cx - width / 2 + 25, top + 7, 22, "#ffffff", True, "center", name=NUMBER)
     for k, line in enumerate(title):
-        b.text(line, cx - width / 2 + 54, top + 5 + k * 28, 23, DARK, True)
+        b.text(line, cx - width / 2 + 54, top + 5 + k * 28, 23, DARK, True, name=TITLE)
     cy = top + 78 + RADIUS + 12
-    b.group = f"step{node.index + 1}"
     kind = "" if made_of_parts else NAMES.get(node.look.shape or "", "") if node.look.shape != "subject" else plan.structure["model"].replace("_", " ")
-    first = draw.look(b, node.look, plan.structure, hand, cx, cy, RADIUS, f"{node.look.metal} {kind}".strip() if kind else "")
-    b.group = None
+    look = node.look
+    first = b.art(plan.structure, group=f"step{node.index + 1}", name=f"{look.metal} {kind}".strip() if kind else "", x=cx, y=cy, r=RADIUS, shape=look.shape,
+                  metal=None if made_of_parts else look.metal, shell=look.shell, porous=look.porous, cavity=look.cavity, seed=look.seed,
+                  vessel="tube" if look.tube else look.apparatus, parts=list(look.parts), hand=hand)
     y = cy + RADIUS + 26
     if node.size:
         b.text(node.size, cx, y, 23, ACCENT, True, "center")
@@ -155,7 +186,9 @@ def _steps(b: Board, plan: Plan, top: float) -> float:
     for n in nodes:
         col, lane = at[n.index]
         cx = left + width * (col + 0.5)
+        b.open(f"scene_step{n.index + 1}", n.title, "step", cx - width / 2, top + lane * row - 10, width, row - 24, chain=not branched)
         spot[n.index] = (cx, *_cell(b, plan, n, cx, top + lane * row, width))
+        b.close()
     reach = RADIUS + 26
     for n in nodes:
         x2, target, y2 = spot[n.index]
@@ -174,14 +207,13 @@ def _steps(b: Board, plan: Plan, top: float) -> float:
 
 
 def _structure(b: Board, plan: Plan, x: float, top: float, width: float) -> float:
-    b.text("Structure", x, top, 30, ACCENT, True)
+    b.open("scene_structure", "Structure", "structure", x, top, width, 400)
+    b.text("Structure", x, top, 30, ACCENT, True, name=TITLE)
     r, cx, cy = 178, x + 205, top + 280
     if plan.structure["model"] == "composed":
         return _assembled(b, plan, x, top, width, r, cx, cy)
-    b.group = "structure"
-    b.pieces(draw.subject(plan.structure, plan.structure["handedness"]), cx, cy, r, draw.metal_color(plan.structure["material"]),
-             f"{plan.structure['material']} {plan.structure['model'].replace('_', ' ')}")
-    b.group = None
+    b.art(plan.structure, group="structure", name=f"{plan.structure['material']} {plan.structure['model'].replace('_', ' ')}", x=cx, y=cy, r=r, shape="subject",
+          metal=plan.structure["material"], hand=plan.structure["handedness"])
     edge = next((c for c in plan.callouts if c.label == "Edge length"), None)
     if edge:
         b.add("arrow", "Edge length", x1=cx - r, y1=cy + r + 34, x2=cx + r, y2=cy + r + 34, color=DARK, width=3, head=16, both=True)
@@ -195,6 +227,7 @@ def _structure(b: Board, plan: Plan, x: float, top: float, width: float) -> floa
         for line in wrap("≈ measured from a figure using its scale bar", 17, width - 450, lines=2):
             b.text(line, tx, y + 4, 17, GRAY, italic=True)
             y += 22
+    b.close(max(y, cy + r + 90))
     return max(y, cy + r + 90)
 
 
@@ -202,9 +235,7 @@ def _assembled(b: Board, plan: Plan, x: float, top: float, width: float, r: floa
     """부품으로 조립한 구조: 그림 · 부품 이름표(색과 물질) · 논문에 적힌 값."""
     show = plan.structure.get("show") or [p["id"] for p in plan.structure["parts"]]
     built = draw.built_of(plan.structure, tuple(show), fine=88)
-    b.group = "structure"
-    draw.assembly(b, built, cx, cy, r)
-    b.group = None
+    b.art(plan.structure, group="structure", x=cx, y=cy, r=r, alone=True, parts=list(show), hand=plan.structure["handedness"])
     tx, y = x + 440, top + 92
     for role, _, _ in built.parts:
         look = built.look(role)
@@ -224,13 +255,15 @@ def _assembled(b: Board, plan: Plan, x: float, top: float, width: float, r: floa
     if any(c.estimated for c in plan.callouts):
         b.text("≈ measured from a figure using its scale bar", x, y, 17, GRAY, italic=True)
         y += 24
+    b.close(y)
     return y
 
 
 def _comparisons(b: Board, plan: Plan, x: float, top: float, width: float) -> float:
     y = top
-    for title, note, samples in plan.comparisons:
-        b.text(title, x, y, 30, ACCENT, True)
+    for n, (title, note, samples) in enumerate(plan.comparisons, 1):
+        b.open(f"scene_compare{n}", title or "Comparison", "comparison", x, y, width, 300)
+        b.text(title, x, y, 30, ACCENT, True, name=TITLE)
         y += 42
         for line in wrap(note, 20, width, lines=2):
             b.text(line, x, y, 20, GRAY)
@@ -242,27 +275,27 @@ def _comparisons(b: Board, plan: Plan, x: float, top: float, width: float) -> fl
         made = None
         if plan.structure["model"] == "composed":
             show = plan.structure.get("show")
-            made = [draw.built_of(plan.structure, tuple(show) if show else None, s.handedness, s.values, s.material) for s in samples]
+            show = show or [p["id"] for p in plan.structure["parts"]]
+            made = [draw.built_of(plan.structure, tuple(show), s.handedness, s.values, s.material) for s in samples]
             frames = [draw.vz.frame_of(one) for one in made]
             scaled = any(s.values for s in samples)
         base = y + 24 + 2 * biggest
         for k, s in enumerate(samples):
             r = biggest * (s.size / max(sizes) if scaled and s.size else 0.9)
             cx = x + slot * (k + 0.5)
-            b.group = f"cmp{len(b.layers)}"
+            group = f"cmp{n}_{k + 1}"
             if made:
-                r = biggest * 0.9
-                draw.assembly(b, made[k], cx, base - biggest, r, (frames[k][0], max(f[1] for f in frames)), s.label)
-                b.group = None
+                b.art(plan.structure, group=group, name=s.label[:60], x=cx, y=base - biggest, r=biggest * 0.9, half=max(f[1] for f in frames),
+                      parts=list(show), hand=s.handedness, values=s.values, metal=s.material)
                 b.text(s.label, cx, base + 14, 24, DARK, True, "center")
                 continue
-            draw.particle(b, Look("subject", s.metal), plan.structure, s.handedness, cx, base - r, r, s.label)
-            b.group = None
+            b.art(plan.structure, group=group, name=s.label[:60], x=cx, y=base - r, r=r, shape="subject", metal=s.metal, hand=s.handedness)
             b.text(s.label, cx, base + 14, 24, DARK, True, "center")
         y = base + 62
         if scaled:
             b.text("Drawn to relative scale", x, y, 17, GRAY, italic=True)
             y += 28
+        b.close(y)
         y += 34
     return y
 
@@ -285,4 +318,4 @@ def compose(plan: Plan) -> dict:
     if plan.comparisons:
         bottom = max(bottom, _comparisons(b, plan, MARGIN + half + 60, y, WIDTH - 2 * MARGIN - half - 60))
     b.text("Schematic drawn from the text of the paper. Steps are not drawn to scale.", MARGIN, bottom + 22, 18, GRAY, italic=True)
-    return {"layers": b.layers, "links": b.links, "width": WIDTH, "height": int(bottom + 72)}
+    return {"layers": b.layers, "links": b.links, "scenes": b.scenes, "width": WIDTH, "height": int(bottom + 72)}

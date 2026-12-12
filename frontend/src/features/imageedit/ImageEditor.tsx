@@ -11,16 +11,19 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { binary } from "@/lib/api/client";
 import { imageDocs, projects as projectApi } from "@/lib/api/endpoints";
 import type { Project } from "@/lib/api/types";
-import { alignLayers, layerBox, moveLayer, newId, nextPanelLetter, niceLength, shiftLayer, unionBox, type Box } from "./geometry";
+import { alignLayers, layerBox, moveLayer, movePoint, newId, nextPanelLetter, niceLength, shiftLayer, unionBox, type Box } from "./geometry";
 import { LayerProject } from "./LayerShape";
 import { OptionsBar } from "./OptionsBar";
 import { isShaded, reshade } from "./shade";
 import { CompareBar, ImportNotice, OriginalOverlay } from "./OriginView";
 import { reorder } from "./pick";
+import { EmptyPage, isBlankPage } from "./EmptyPage";
+import { layersOf, moveScene, sceneBox, sceneName, withBoxes } from "./scenes";
 import { AdjustPanel } from "./panels/AdjustPanel";
 import { DesignPanel } from "./panels/DesignPanel";
 import { LinksPanel } from "./panels/LinksPanel";
 import { findLinks, followLinks, keepCentered, linkPair, linkStatus, makeLink, snapDependent, targetAt, type LinkStatus } from "./links";
+import { ScenesPanel } from "./panels/ScenesPanel";
 import { ExportPanel, type ExportFormat } from "./panels/ExportPanel";
 import { HistoryPanel } from "./panels/HistoryPanel";
 import { LayersPanel } from "./panels/LayersPanel";
@@ -39,7 +42,7 @@ const UNITS = ["nm", "µm", "mm", "Å", "m"];
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 16;
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
-type Tab = "design" | "links" | "adjust" | "history" | "export" | "draw";
+type Tab = "scenes" | "design" | "links" | "adjust" | "history" | "export" | "draw";
 
 async function decode(buffer: ArrayBuffer): Promise<Pixels> {
   const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
@@ -60,7 +63,8 @@ function normalize(spec: Partial<ImageEditSpec>): ImageEditSpec {
     if (base.kind === "line" || base.kind === "arrow") return { ...base, dash: base.dash ?? false, both: base.both ?? false };
     return base;
   });
-  return { ...emptySpec(), ...spec, adjust: { ...NEUTRAL, ...spec.adjust }, layers, links: spec.links ?? [] };
+  const full = { ...emptySpec(), ...spec, adjust: { ...NEUTRAL, ...spec.adjust }, layers, links: spec.links ?? [] };
+  return { ...full, scenes: withBoxes(full, full.calibration) };
 }
 
 const hex2 = (n: number) => n.toString(16).padStart(2, "0");
@@ -87,6 +91,11 @@ export function ImageEditor({ docId }: { docId: number }) {
     // 빈 캔버스(모식도)로 만들었으면 '글 → 모식도' 탭부터
     if (new URLSearchParams(window.location.search).get("schematic")) setTab("draw");
   }, []);
+  /** 열어 둔 장면(이 장면의 요소만 보이고 고쳐진다). */
+  const [focus, setFocus] = useState<string | null>(null);
+  const center = useRef<Box | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const [drawAnyway, setDrawAnyway] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
@@ -117,8 +126,9 @@ export function ImageEditor({ docId }: { docId: number }) {
         setDoc(d);
         setName(d.name);
         history.reset(normalize(d.spec));
-        // 모양이 있는 그림(논문에서 가져온 그림 등)은 '디자인 고르기' 탭부터
-        if (d.spec.layers.length && !new URLSearchParams(window.location.search).get("schematic")) setTab("design");
+        // 장면이 있는 그림은 '장면' 탭부터, 모양만 있는 그림(논문에서 가져온 그림 등)은 '디자인 고르기' 탭부터
+        if (d.spec.scenes?.length) setTab("scenes");
+        else if (d.spec.layers.length && !new URLSearchParams(window.location.search).get("schematic")) setTab("design");
         const [{ buffer, headers }, p] = await Promise.all([imageDocs.source(docId), projectApi.get(d.project_id)]);
         setWarnings((headers.get("X-Image-Warnings") ?? "").split(",").filter(Boolean));
         const pixels = await decode(buffer);
@@ -174,6 +184,9 @@ export function ImageEditor({ docId }: { docId: number }) {
   const chosen = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selected = useMemo(() => spec.layers.filter((l) => chosen.has(l.id)), [spec.layers, chosen]);
   const single = selected.length === 1 ? selected[0] : null;
+  const scene = view.scenes.find((s) => s.id === focus) ?? null;
+  const here = useMemo(() => (scene ? layersOf(view.layers, scene.id) : view.layers), [view.layers, scene?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ghost = useMemo(() => (scene ? view.layers.filter((l) => l.scene !== scene.id) : undefined), [view.layers, scene?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const panning = spaceHeld || tool === "hand" || preview !== null;
 
   const fit = useCallback(() => {
@@ -213,6 +226,27 @@ export function ImageEditor({ docId }: { docId: number }) {
     zoomAnchor.current = null;
   }, [zoom]);
 
+  /** 장면 열기: 그 장면이 화면 가운데에 꽉 차게. null 이면 전체 그림으로. */
+  const openScene = (id: string | null) => {
+    setFocus(id);
+    setSelectedIds([]);
+    setEditingId(null);
+    setNodeEdit(null);
+    const s = history.get().scenes.find((x) => x.id === id), box = stageBox.current;
+    if (!s || !box) return fit();
+    const b = sceneBox(s, history.get().layers, history.get().calibration);
+    center.current = b;
+    setZoom(clampZoom(Math.min(4, (box.clientWidth - 64) / b.w, (box.clientHeight - 64) / b.h)));
+  };
+  useLayoutEffect(() => {
+    const box = stageBox.current, b = center.current, sheet = page.current;
+    if (!box || !b || !sheet) return;
+    const outer = box.getBoundingClientRect(), inner = sheet.getBoundingClientRect();
+    box.scrollLeft += inner.left - outer.left + (b.x + b.w / 2) * zoom - box.clientWidth / 2;
+    box.scrollTop += inner.top - outer.top + (b.y + b.h / 2) * zoom - box.clientHeight / 2;
+    center.current = null;
+  }, [zoom, focus]);
+
   useEffect(() => {
     if (!flash) return;
     const timer = window.setTimeout(() => setFlash(null), 3000);
@@ -235,7 +269,11 @@ export function ImageEditor({ docId }: { docId: number }) {
   // 편집 도우미
   const commit = (patch: Partial<ImageEditSpec>) => {
     setPreview(null);
-    history.commit({ ...history.get(), ...patch });
+    const now = history.get();
+    // 장면을 열어 둔 채 새로 그린 요소는 그 장면의 것
+    const known = focus && patch.layers ? new Set(now.layers.map((l) => l.id)) : null;
+    const layers = known ? patch.layers!.map((l) => (known.has(l.id) || l.scene ? l : { ...l, scene: focus })) : patch.layers;
+    history.commit({ ...now, ...patch, ...(layers ? { layers } : {}) });
   };
   const live = (patch: Partial<ImageEditSpec>) => history.live({ ...history.get(), ...patch });
   const setAdjust = (patch: Partial<ImageEditSpec["adjust"]>, final = false) => (final ? commit : live)({ adjust: { ...history.get().adjust, ...patch } });
@@ -292,7 +330,9 @@ export function ImageEditor({ docId }: { docId: number }) {
   /** 그림 모양을 바꾸는 편집(자르기 · 회전 · 뒤집기 · 여백): 레이어도 같이 옮긴다. */
   const addGeometry = (op: EditOp) => {
     const s = history.get();
-    commit({ ops: [...s.ops, op], layers: s.layers.map((l) => moveLayer(l, op, size.width, size.height)) });
+    const at = (x: number, y: number) => movePoint({ x, y }, op, size.width, size.height);
+    const scenes = s.scenes.map((c) => moveScene(c, at));
+    commit({ ops: [...s.ops, op], layers: s.layers.map((l) => moveLayer(l, op, size.width, size.height)), scenes });
   };
   const addPartial = (op: EditOp) => {
     if (locked) return setNotice(t("ie.lockedTool"));
@@ -451,7 +491,7 @@ export function ImageEditor({ docId }: { docId: number }) {
         e.preventDefault();
         return e.shiftKey ? ungroupSelected() : groupSelected();
       }
-      if (mod && k === "a") { e.preventDefault(); return setSelectedIds(spec.layers.filter((l) => !l.locked).map((l) => l.id)); }
+      if (mod && k === "a") { e.preventDefault(); return setSelectedIds(here.filter((l) => !l.locked).map((l) => l.id)); }
       if (mod && k === "c") { clipboard.current = selected; return; }
       if (mod && k === "v") { e.preventDefault(); return paste(clipboard.current, 20); }
       if (mod && k === "d") { e.preventDefault(); return paste(selected, 20); }
@@ -494,15 +534,24 @@ export function ImageEditor({ docId }: { docId: number }) {
     };
   });
 
-  const download = async (format: ExportFormat) => {
+  const download = async (format: ExportFormat, only?: string) => {
     setBusy(format);
     setError(null);
     try {
+      if (only) {
+        // 요소를 장면 밖으로 옮겼을 수 있으니, 장면 자리를 지금 모습에 맞춘 뒤 그만큼만 내보낸다
+        const s = history.get();
+        history.amend({ ...s, scenes: s.scenes.map((c) => {
+          if (c.id !== only) return c;
+          const b = sceneBox(c, s.layers, s.calibration), x = Math.max(0, b.x), y = Math.max(0, b.y);
+          return { ...c, x, y, w: Math.max(1, Math.min(size.width, b.x + b.w) - x), h: Math.max(1, Math.min(size.height, b.y + b.h) - y) };
+        }) });
+      }
       await save();
-      const { buffer } = await binary(`/image-docs/${docId}/export?format=${format}`);
+      const { buffer } = await binary(`/image-docs/${docId}/export?format=${format}${only ? `&scene=${only}` : ""}`);
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([buffer]));
-      a.download = `${name.trim() || "image"}${format === "json" ? "_edit_record.json" : `.${format}`}`;
+      a.download = `${name.trim() || "image"}${only ? `_${history.get().scenes.findIndex((c) => c.id === only) + 1}` : ""}${format === "json" ? "_edit_record.json" : `.${format}`}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     } catch (e) {
@@ -546,6 +595,7 @@ export function ImageEditor({ docId }: { docId: number }) {
     return `x ${x}, y ${y} px${real} · RGB ${shown.data[i]}, ${shown.data[i + 1]}, ${shown.data[i + 2]}`;
   })();
   const tabs: { key: Tab; label: string; title?: string }[] = [
+    { key: "scenes", label: t("sc.tab") },
     { key: "design", label: t("ds.tab") }, { key: "links", label: brokenCount ? `${t("lk.tab")} ⚠${brokenCount}` : t("lk.tab") }, { key: "adjust", label: t("ie.tab.adjust") }, { key: "history", label: t("ie.tab.history"), title: t("ie.tab.historyHelp") }, { key: "draw", label: t("ft.schematicTab") },
     { key: "export", label: t("ie.tab.export"), title: t("ie.tab.exportHelp") },
   ];
@@ -592,6 +642,13 @@ export function ImageEditor({ docId }: { docId: number }) {
 
         {/* 가운데 캔버스 */}
         <main className="relative flex min-w-0 flex-1 flex-col">
+          {scene ? (
+            <div className="flex shrink-0 items-center gap-2 border-b border-accent/50 bg-accent/10 px-3 py-1.5 text-[12px]">
+              <b className="truncate">{t("sc.editing", { n: view.scenes.indexOf(scene) + 1, name: sceneName(scene, view.layers) })}</b>
+              <Button className="ml-auto" onClick={() => openScene(null)}>{t("sc.all")}</Button>
+            </div>
+          ) : null}
+          {shown && !drawAnyway && !preview && isBlankPage(spec, shown) ? <EmptyPage projectId={doc.project_id} onDraw={() => setDrawAnyway(true)} /> : null}
           <ImportNotice spec={spec} onCompare={() => setCompare(50)}
             onClose={() => spec.origin && history.amend({ ...history.get(), origin: { ...spec.origin, checked: true } })} />
           {/* 캔버스 위에 뜨는 알림 · 축척 입력 · 단축키 */}
@@ -615,9 +672,9 @@ export function ImageEditor({ docId }: { docId: number }) {
             style={{ cursor: spaceHeld || tool === "hand" ? (grabbing ? "grabbing" : "grab") : undefined }}>
             {shown ? (
               <div className="flex min-h-full min-w-full w-fit items-center justify-center p-6">
-                <div className={`relative bg-[repeating-conic-gradient(#3a3f47_0%_25%,#2d3138_0%_50%)] bg-[length:16px_16px] shadow-[0_2px_16px_rgba(0,0,0,0.5)] ${preview ? "ring-2 ring-accent" : ""}`}>
-                  <Stage image={shown} zoom={zoom} layers={view.layers} calibration={view.calibration} selectedIds={preview ? [] : selectedIds} tool={tool} panning={panning}
-                    cloneSource={cloneSource} editingId={editingId} nodeEdit={preview ? null : nodeEdit} onNodeEdit={startNodeEdit} onPen={onPen} links={view.links} statuses={statuses}
+                <div ref={page} className={`relative bg-[repeating-conic-gradient(#3a3f47_0%_25%,#2d3138_0%_50%)] bg-[length:16px_16px] shadow-[0_2px_16px_rgba(0,0,0,0.5)] ${preview ? "ring-2 ring-accent" : ""}`}>
+                  <Stage image={shown} zoom={zoom} layers={here} ghost={ghost} calibration={view.calibration} selectedIds={preview ? [] : selectedIds} tool={tool} panning={panning}
+                    cloneSource={cloneSource} editingId={editingId} nodeEdit={preview ? null : nodeEdit} onNodeEdit={startNodeEdit} onPen={onPen} links={scene ? view.links.filter((k) => here.some((l) => l.id === k.from)) : view.links} statuses={statuses}
                     onSelect={(ids) => { setSelectedIds(ids); if (nodeEdit && !ids.includes(nodeEdit.id)) setNodeEdit(null); }} onLayers={(changed, final) => (final ? history.settle() : updateLayers(changed, false, !editingId))}
                     onDrawn={onDrawn} onClick={onClick} onHover={setHover} onEditText={finishText} />
                   {compare !== null && spec.origin && !moved ? <OriginalOverlay projectId={doc.project_id} origin={spec.origin} at={compare} /> : null}
@@ -658,7 +715,7 @@ export function ImageEditor({ docId }: { docId: number }) {
           ) : null}
 
           <EditByWords<ImageEditSpec> projectId={async () => doc.project_id} target="image" doc={spec}
-            context={{ width: size.width, height: size.height, selected_ids: selectedIds, calibration_unit: spec.calibration?.unit ?? null }}
+            context={{ width: size.width, height: size.height, selected_ids: selectedIds.length || !scene ? selectedIds : here.map((l) => l.id), calibration_unit: spec.calibration?.unit ?? null }}
             locked={Boolean(venue)} lockedReason={t("ie.aiLocked", { venue: venueName ?? "" })} placeholder={t("ie.aiPlaceholder")}
             onPreview={(p) => setPreview(p ? normalize(p) : null)}
             onApply={(p) => {
@@ -673,7 +730,7 @@ export function ImageEditor({ docId }: { docId: number }) {
         </main>
 
         {/* 오른쪽: 탭 + 레이어(늘 같은 자리) */}
-        <aside className="flex w-80 shrink-0 flex-col border-l border-line bg-panel text-[12px]">
+        <aside className="flex w-[22rem] shrink-0 flex-col border-l border-line bg-panel text-[12px]">
           <div className="flex shrink-0 border-b border-line">
             {tabs.map((x) => (
               <button key={x.key} type="button" title={x.title} onClick={() => setTab(x.key)}
@@ -681,6 +738,11 @@ export function ImageEditor({ docId }: { docId: number }) {
             ))}
           </div>
           <div className="min-h-0 flex-[3] overflow-y-auto">
+            {tab === "scenes" ? (
+              <ScenesPanel projectId={doc.project_id} spec={spec} size={size} focus={scene?.id ?? null} selectedIds={selectedIds} onFocus={openScene} exporting={busy !== null}
+                onPart={({ layers, links, scenes }) => commit({ layers, links, scenes })} onLive={(l) => updateLayer(l, false)} onSettle={history.settle}
+                onExport={(id, format) => void download(format, id)} />
+            ) : null}
             {tab === "design" ? (
               <DesignPanel layers={spec.layers} selectedIds={selectedIds} calibration={spec.calibration}
                 onPreview={(layers) => setPreview(layers ? { ...history.get(), layers } : null)}
@@ -729,7 +791,7 @@ export function ImageEditor({ docId }: { docId: number }) {
             ) : null}
           </div>
           <div className="flex min-h-[180px] flex-[2] flex-col border-t border-line">
-            <LayersPanel layers={spec.layers} selectedIds={selectedIds} calibration={spec.calibration}
+            <LayersPanel layers={here} selectedIds={selectedIds} calibration={spec.calibration}
               onPick={(id, additive) => {
                 setTool("select");
                 setSelectedIds((ids) => (additive ? (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]) : [id]));

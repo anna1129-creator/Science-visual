@@ -133,6 +133,7 @@ class LayerBase(Strict):
     locked: bool = False  # 캔버스에서 고르거나 옮기지 못하게
     opacity: Opacity = 1
     group: Annotated[str, Field(pattern=ID)] | None = None  # 같은 묶음은 같이 골라지고 같이 움직인다
+    scene: Annotated[str, Field(pattern=ID)] | None = None  # 어느 장면의 요소인지(없으면 그림 전체의 것: 제목 · 장면 사이 화살표)
 
 
 class TextLayer(LayerBase):
@@ -289,6 +290,45 @@ class PaperSource(Strict):
     read_id: Annotated[str, Field(pattern=r"^[0-9]{14}_[0-9a-f]{6}$")]
 
 
+class SceneArt(Strict):
+    """장면 속 그림 하나를 다시 그릴 때 쓰는 값. 그림을 이루는 요소들은 group 으로 찾는다."""
+
+    group: Annotated[str, Field(pattern=ID)]
+    name: Annotated[str, Field(max_length=60)] = ""
+    x: Px
+    y: Px
+    r: Size
+    box: Annotated[list[Px], Field(min_length=4, max_length=4)] | None = None  # 그렸을 때 차지한 상자(x, y, 폭, 높이): 사용자가 옮기거나 키웠는지 견준다
+    half: Annotated[float, Field(gt=0, le=1e12)] | None = None  # 같은 축척으로 나란히 놓은 그림의 반폭
+    alone: bool = False  # 자기 크기에 맞춰 크게(구조 그림)
+    shape: Literal["sphere", "cluster", "octahedron", "cube", "rod", "rhombic_dodecahedron", "cuboctahedron", "subject"] | None = None
+    metal: Literal["Au", "Ag", "Pd", "Pt", "Cu"] | None = None  # 조립 구조에서는 바꾼 금속(없으면 그대로)
+    shell: bool = False
+    porous: bool = False
+    cavity: bool = False
+    seed: bool = False
+    vessel: Annotated[str, Field(pattern=r"^[a-z_]{0,30}$")] = ""  # 부품이나 입자 대신 그리는 기구
+    parts: Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=60)] = []
+    hand: Literal["left", "right"] = "right"
+    values: dict[Annotated[str, Field(max_length=64)], float] = {}
+    yaw: Annotated[float, Field(ge=-180, le=180)] | None = None  # 보는 방향(없으면 처음 방향)
+    pitch: Annotated[float, Field(ge=-90, le=90)] | None = None
+
+
+class Scene(Strict):
+    """그림 속 장면 하나(단계 한 칸 · 구조 · 비교 …). 요소들은 layer.scene 으로 이어진다. 내보내기에는 영향 없음."""
+
+    id: Annotated[str, Field(pattern=ID)]
+    name: Annotated[str, Field(max_length=120)] = ""
+    kind: Literal["step", "structure", "comparison", "area"] = "area"
+    x: Px
+    y: Px
+    w: Size
+    h: Size
+    chain: bool = False  # 한 줄로 이어진 단계: 순서를 바꾸거나 빼면 뒤 장면이 자리를 채운다
+    arts: Annotated[list[SceneArt], Field(max_length=12)] = []
+
+
 class ImageEditSpec(Strict):
     content: Literal["research_image", "chart", "illustration"] = "research_image"
     ops: list[Op] = Field(default_factory=list, max_length=300)
@@ -299,6 +339,7 @@ class ImageEditSpec(Strict):
     dpi: int = Field(300, ge=72, le=1200)
     origin: Origin | None = None
     paper: PaperSource | None = None
+    scenes: list[Scene] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="after")
     def _size(self):

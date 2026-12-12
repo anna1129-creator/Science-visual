@@ -5,5 +5,5 @@ import { ImageEditor } from "@/features/imageedit/ImageEditor";
 
 export default function Page() {
   const params = useParams<{ id: string }>();
-  return <ImageEditor docId={Number(params.id)} />;
+  return <ImageEditor key={params.id} docId={Number(params.id)} />;
 }

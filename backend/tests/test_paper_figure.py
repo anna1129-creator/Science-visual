@@ -86,3 +86,46 @@ async def test_empty_reading_is_explained(client, settings):
                              result={"values": [], "steps": [], "storyboard": None})
     got = await client.get(f"/papers/library/{SHA}/reads/{read['id']}/figure.png")
     assert got.status_code == 422 and got.json()["detail"]["code"] == "paper_figure_empty"
+
+
+def test_every_layer_of_a_step_belongs_to_its_scene():
+    for source, chain in ((MOLD, True), (BRANCH, False)):
+        made = compose.compose(plan.plan(source, ""))
+        spec = ImageEditSpec.model_validate({"content": "illustration", "layers": made["layers"], "links": made["links"], "scenes": made["scenes"]})
+        steps = [s for s in spec.scenes if s.kind == "step"]
+        assert [s.name for s in steps] == [plan._short(x["name"]) for x in source["steps"]] and all(s.chain is chain for s in steps)
+        assert len({s.id for s in spec.scenes}) == len(spec.scenes)
+        for scene in spec.scenes:
+            mine = [layer for layer in spec.layers if layer.scene == scene.id]
+            groups = {layer.group for layer in mine}
+            assert mine and scene.arts and all(a.group in groups for a in scene.arts)
+        owner = {layer.id: layer.scene for layer in spec.layers}
+        arrows = [layer for layer in spec.layers if layer.kind == "arrow" and not layer.both]
+        assert arrows and all(a.scene is None for a in arrows)  # 장면 사이 화살표는 어느 장면의 것도 아니다
+        assert all(owner[link.to] for link in spec.links)
+
+
+@pytest.mark.asyncio
+async def test_one_scene_can_be_redrawn_and_exported(client, settings):
+    read = library.save_read(settings.storage_dir, sha256=SHA, file="a.pdf", pages=3, kind="structure", project_id=1, provider="x", focus="", result=MOLD)
+    project = (await client.post("/projects", json={"name": "P"})).json()["id"]
+    base = f"/papers/library/{SHA}/reads/{read['id']}"
+    doc = (await client.post(base + "/figure", json={"project_id": project})).json()
+    art = next(s for s in doc["spec"]["scenes"] if s["id"] == "scene_step1")["arts"][0]
+    before = [x for x in doc["spec"]["layers"] if x["group"] == art["group"]]
+    same = (await client.post(base + "/scene-art", json=art)).json()["layers"]
+    assert [x["d"] for x in same] == [x["d"] for x in before]  # 바꾸지 않으면 처음 그림 그대로
+    silver = (await client.post(base + "/scene-art", json={**art, "shape": "cube", "metal": "Ag", "yaw": 10, "pitch": 40})).json()
+    assert silver["anchor"] in {x["id"] for x in silver["layers"]} and silver["layers"][0]["fill"] != before[0]["fill"]
+    assert (await client.post(base + "/scene-art", json={**art, "values": {"edge": 160, "gap_width": 9000}})).status_code == 422
+    choices = (await client.get(base + "/scene-choices")).json()
+    assert "cube" in choices["shapes"] and not choices["built_from_parts"]
+    from io import BytesIO
+
+    from PIL import Image
+    scene = doc["spec"]["scenes"][0]
+    png = await client.get(f"/image-docs/{doc['id']}/export?format=png&scene={scene['id']}")
+    assert Image.open(BytesIO(png.content)).size == (round(scene["w"]), round(scene["h"]))
+    svg = await client.get(f"/image-docs/{doc['id']}/export?format=svg&scene={scene['id']}")
+    assert svg.status_code == 200 and b"Silica" not in svg.content
+    assert (await client.get(f"/image-docs/{doc['id']}/export?format=png&scene=nope")).status_code == 404

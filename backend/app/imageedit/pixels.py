@@ -166,3 +166,8 @@ def to_rgba(array: np.ndarray) -> tuple[np.ndarray, list[str]]:
     if a.shape[-1] == 3:
         a = np.concatenate([a, np.full(a.shape[:2] + (1,), 255, np.uint8)], axis=-1)
     return np.ascontiguousarray(a[..., :4]), warnings
+
+
+def png_size(data: bytes) -> tuple[int, int]:
+    """PNG 머리글에 적힌 폭 · 높이."""
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")

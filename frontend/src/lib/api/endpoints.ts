@@ -1,7 +1,7 @@
 import { binary, request, sendJson, upload, url } from "./client";
 import type { ChartData, ChartSpec, TableMeta } from "@/features/studios/dataviz/chartTypes";
 import type { SimFrame, SimModel, SimRun } from "@/features/studios/simulation/simTypes";
-import type { ImageDoc, ImageEditSpec } from "@/features/imageedit/types";
+import type { ImageDoc, ImageEditSpec, Layer, SceneArt, SceneChoices } from "@/features/imageedit/types";
 import type {
   GenMediaIn,
   Look,
@@ -383,6 +383,8 @@ export const vectorSources = {
 /** 편집기에 놓인 그림 조각(사진 · 점이 많은 부분)의 픽셀. */
 export const layerImages = {
   url: (projectId: number, sha256: string) => url(`/projects/${projectId}/layer-images/${sha256}`),
+  /** 사진 한 장에 든 여러 칸을 흰 틈에서 나눈 조각들(자리는 사진에 대한 비율). */
+  split: (projectId: number, sha256: string) => sendJson<{ src: string; x: number; y: number; w: number; h: number }[]>(`/projects/${projectId}/layer-images/${sha256}/split`, "POST", {}),
 };
 
 /** 그림 파일 편집(원본 + 편집 목록). 원본은 figures.upload 로 올린 이미지. */
@@ -391,6 +393,9 @@ export const paperFigures = {
   previewUrl: (sha256: string, readId: string) => url(`/papers/library/${sha256}/reads/${readId}/figure.png`),
   create: (sha256: string, readId: string, projectId: number) =>
     sendJson<ImageDoc>(`/papers/library/${sha256}/reads/${readId}/figure`, "POST", { project_id: projectId }),
+  choices: (paper: { sha256: string; read_id: string }) => request<SceneChoices>(`/papers/library/${paper.sha256}/reads/${paper.read_id}/scene-choices`),
+  drawArt: (paper: { sha256: string; read_id: string }, art: SceneArt) =>
+    sendJson<{ layers: Layer[]; anchor: string }>(`/papers/library/${paper.sha256}/reads/${paper.read_id}/scene-art`, "POST", art),
 };
 
 export const imageDocs = {

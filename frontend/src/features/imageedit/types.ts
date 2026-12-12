@@ -35,6 +35,8 @@ interface LayerBase {
   opacity: number;
   /** 묶음 이름: 같은 묶음은 같이 골라지고 같이 움직인다. */
   group?: string | null;
+  /** 어느 장면의 요소인지(없으면 그림 전체의 것). */
+  scene?: string | null;
 }
 export type FontKey = "sans" | "arial" | "serif";
 export type TextLayer = LayerBase & {
@@ -93,6 +95,26 @@ export interface Origin {
   checked: boolean;
 }
 
+/** 장면 속 그림 하나를 다시 그릴 때 쓰는 값(서버 SceneArt). 그림의 요소들은 group 으로 찾는다. */
+export interface SceneArt {
+  group: string; name: string; x: number; y: number; r: number; half: number | null;
+  /** 그렸을 때 차지한 상자 [x, y, 폭, 높이]. 지금 상자와 견주면 옮기거나 키웠는지 알 수 있다. */
+  box?: [number, number, number, number] | null; alone: boolean;
+  shape: string | null; metal: string | null; shell: boolean; porous: boolean; cavity: boolean; seed: boolean; vessel: string;
+  parts: string[]; hand: "left" | "right"; values: Record<string, number>; yaw: number | null; pitch: number | null;
+}
+export interface Scene {
+  id: string; name: string; kind: "step" | "structure" | "comparison" | "area"; x: number; y: number; w: number; h: number;
+  /** 한 줄로 이어진 단계(순서를 바꿀 수 있음). */
+  chain: boolean;
+  arts: SceneArt[];
+}
+/** 장면 그림을 고칠 때 고를 수 있는 것(서버 scene-choices). */
+export interface SceneChoices {
+  built_from_parts: boolean; has_metal: boolean; has_hand: boolean; shapes: string[]; metals: string[]; vessels: string[];
+  parts: { id: string; label: string }[]; values: { name: string; label: string; unit: string; value: number }[];
+}
+
 export interface ImageEditSpec {
   content: ContentKind;
   ops: EditOp[];
@@ -104,6 +126,7 @@ export interface ImageEditSpec {
   origin?: Origin | null;
   /** 읽은 논문에서 그린 그림이면 어느 논문의 어느 읽기인지. */
   paper?: { sha256: string; read_id: string } | null;
+  scenes: Scene[];
 }
 
 export interface ImageDoc {
@@ -119,5 +142,5 @@ export interface ImageDoc {
 export const NEUTRAL: Adjust = { black: 0, white: 255, brightness: 0, contrast: 0, gamma: 1, saturation: 0, grayscale: false, invert: false, tint: "none" };
 
 export function emptySpec(): ImageEditSpec {
-  return { content: "research_image", ops: [], adjust: { ...NEUTRAL }, layers: [], links: [], calibration: null, dpi: 300 };
+  return { content: "research_image", ops: [], adjust: { ...NEUTRAL }, layers: [], links: [], scenes: [], calibration: null, dpi: 300 };
 }

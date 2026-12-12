@@ -169,7 +169,7 @@ def _draw_text(ax, layer: dict, family: list[str], dpi: int, z: int, raster: boo
         width = max(t.get_window_extent(renderer).width for t in drawn) * dpi / ax.figure.dpi
         pad = size * 0.15
         right, bottom = width + pad, ((len(lines) - 1) * LINE_HEIGHT + up + down) * size + pad
-        ax.add_patch(Polygon([at(-pad, -pad), at(right, -pad), at(right, bottom), at(-pad, bottom)], closed=True,
+        ax.add_artist(Polygon([at(-pad, -pad), at(right, -pad), at(right, bottom), at(-pad, bottom)], closed=True,
                              facecolor=layer["background"], edgecolor="none", linewidth=0, alpha=alpha, zorder=z - 0.5))
     for t, line in zip(drawn, lines, strict=True):
         t.set(rotation=-layer.get("rotation", 0), rotation_mode="anchor")
@@ -227,7 +227,7 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
         elif kind == "arrow":
             head = _pt(layer.get("head", 20), dpi)
             tips = "<|-|>" if layer.get("both") else "-|>"
-            ax.add_patch(FancyArrowPatch((layer["x1"], layer["y1"]), (layer["x2"], layer["y2"]), color=layer["color"], alpha=alpha,
+            ax.add_artist(FancyArrowPatch((layer["x1"], layer["y1"]), (layer["x2"], layer["y2"]), color=layer["color"], alpha=alpha,
                                          linewidth=_pt(layer["width"], dpi), shrinkA=0, shrinkB=0, zorder=z,
                                          linestyle=(0, (4, 3)) if layer.get("dash") else "-",
                                          arrowstyle=f"{tips},head_length={head / 10:.4f},head_width={head / 20:.4f}", mutation_scale=10))
@@ -243,25 +243,25 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
                       resample=False, alpha=alpha, zorder=z)
             lw = _pt(layer.get("width", 3), dpi)
             if lw > 0:
-                ax.add_patch(Rectangle((layer["x"], layer["y"]), w, h, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
+                ax.add_artist(Rectangle((layer["x"], layer["y"]), w, h, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
                 if layer.get("show_source", True):
-                    ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
+                    ax.add_artist(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor="none", edgecolor=layer["color"], linewidth=lw, alpha=alpha, zorder=z))
         elif kind == "path":
             path = mpl_path(layer["d"])
             width = layer.get("width", 0)
-            ax.add_patch(PathPatch(path, facecolor=layer.get("fill") or "none", edgecolor=layer["color"] if width > 0 else "none",
+            ax.add_artist(PathPatch(path, facecolor=layer.get("fill") or "none", edgecolor=layer["color"] if width > 0 else "none",
                                    linewidth=_pt(width, dpi), linestyle=(0, (4, 3)) if layer.get("dash") else "-", alpha=alpha,
                                    joinstyle="round", capstyle="butt", zorder=z))
         elif kind in ("rect", "ellipse"):
             common = {"edgecolor": layer["color"] if layer.get("width", 0) > 0 else "none", "linewidth": _pt(layer.get("width", 0), dpi),
                       "facecolor": layer.get("fill") or "none", "alpha": alpha, "zorder": z}
             if kind == "rect":
-                ax.add_patch(Rectangle((layer["x"], layer["y"]), layer["w"], layer["h"], **common))
+                ax.add_artist(Rectangle((layer["x"], layer["y"]), layer["w"], layer["h"], **common))
             else:
-                ax.add_patch(Ellipse((layer["x"] + layer["w"] / 2, layer["y"] + layer["h"] / 2), layer["w"], layer["h"], **common))
+                ax.add_artist(Ellipse((layer["x"] + layer["w"] / 2, layer["y"] + layer["h"] / 2), layer["w"], layer["h"], **common))
         elif kind == "scale_bar":
             length = scale_bar_pixels(layer, cal)
-            ax.add_patch(Rectangle((layer["x"], layer["y"] - layer["thickness"]), length, layer["thickness"],
+            ax.add_artist(Rectangle((layer["x"], layer["y"] - layer["thickness"]), length, layer["thickness"],
                                    facecolor=layer["color"], edgecolor="none", alpha=alpha, zorder=z))
             if layer.get("show_label", True):
                 ax.text(layer["x"] + length / 2, layer["y"] - layer["thickness"] - layer["label_size"] * 0.25, scale_bar_label(layer, cal),
@@ -305,12 +305,15 @@ def flatten(base: np.ndarray, spec: dict, images: Images | None = None) -> np.nd
     return np.asarray(Image.alpha_composite(Image.fromarray(base, "RGBA"), Image.fromarray(np.ascontiguousarray(over), "RGBA")))
 
 
-def export(path: Path, spec: dict, fmt: str, images: Images | None = None) -> bytes:
+def export(path: Path, spec: dict, fmt: str, images: Images | None = None, area: tuple[int, int, int, int] | None = None) -> bytes:
+    """area = (x, y, 폭, 높이): 그림의 이 네모만(장면 하나를 따로 내보낼 때)."""
     rgba, _ = load(path)
     base = pixels.apply_all(rgba, spec.get("ops", []), spec.get("adjust", {}))
     dpi = spec.get("dpi", 300)
     if fmt in ("png", "tiff"):
         image = Image.fromarray(flatten(base, spec, images), "RGBA")
+        if area:
+            image = image.crop((area[0], area[1], area[0] + area[2], area[1] + area[3]))
         if image.getchannel("A").getextrema() == (255, 255):
             image = image.convert("RGB")
         buf = io.BytesIO()
@@ -321,9 +324,12 @@ def export(path: Path, spec: dict, fmt: str, images: Images | None = None) -> by
         return buf.getvalue()
     height, width = base.shape[:2]
     with rc_context(RC):
-        fig, ax = _figure(width, height, dpi, transparent=False)
+        fig, ax = _figure(*(area[2:] if area else (width, height)), dpi, transparent=False)
         ax.imshow(base, interpolation="none", extent=(0, width, height, 0), resample=False, zorder=1)
         _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base, images=images)
+        if area:
+            ax.set_xlim(area[0], area[0] + area[2])
+            ax.set_ylim(area[1] + area[3], area[1])
         canvas = FigureCanvasAgg(fig)
         buf = io.BytesIO()
         fig.savefig(buf, format=fmt, dpi=dpi, metadata={"Creator": "Science Visual Studio"} if fmt == "pdf" else None)

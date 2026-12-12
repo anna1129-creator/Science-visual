@@ -27,19 +27,19 @@ def metal_color(name: str) -> str:
 
 
 @lru_cache(maxsize=32)
-def _subject(key: tuple) -> tuple[vz.Piece, ...]:
+def _subject(key: tuple, view: tuple[float, float] | None = None) -> tuple[vz.Piece, ...]:
     raw = dict(key)
     probe = BuildIn.model_validate({"structure": {"model": raw["model"]}}).structure
     keep = {k: v for k, v in raw.items() if k in type(probe).model_fields}
     if raw["model"] == "helicoid":
         keep.update(shell_thickness=0, core="filled", resolution=DETAIL)
     structure = BuildIn.model_validate({"structure": {**keep, "handedness": "right"}}).structure
-    return tuple(vz.structure(builders.build(structure)))
+    return tuple(vz.structure(builders.build(structure), *(view or ())))
 
 
-def subject(structure: dict, hand: str) -> list[vz.Piece]:
+def subject(structure: dict, hand: str, view: tuple[float, float] | None = None) -> list[vz.Piece]:
     """주인공 구조. 왼손은 오른손 그림의 거울상(정확히 뒤집힌 모양)."""
-    pieces = _subject(tuple(sorted((k, v) for k, v in structure.items() if k != "handedness" and not isinstance(v, (dict, list)))))
+    pieces = _subject(tuple(sorted((k, v) for k, v in structure.items() if k != "handedness" and not isinstance(v, (dict, list)))), view)
     if hand == "right":
         return list(pieces)
     return [vz.Piece([loop[::-1] * [-1, 1] for loop in p.loops], p.tone, p.outline) for p in pieces]
@@ -91,10 +91,10 @@ class Sheet:
         return first
 
 
-def assembly(sheet: Sheet, built, x: float, y: float, r: float, frame=None, name: str = "") -> str:
+def assembly(sheet: Sheet, built, x: float, y: float, r: float, frame=None, name: str = "", view: tuple[float, float] | None = None) -> str:
     """조립 구조를 부품마다 자기 색 조각으로. 돌려주는 값은 가장 넓은 부품의 윤곽(화살표가 붙는 곳)."""
     best, widest = "", -1.0
-    for picture in vz.assembly(built, frame):
+    for picture in vz.assembly(built, frame, *(view or ())):
         look = picture.look
         label = look["label"] or name
         first = ""
@@ -120,7 +120,7 @@ def particle(sheet: Sheet, look: Look, structure: dict, hand: str, x: float, y: 
     """입자 하나(모양 · 물질)."""
     color = metal_color(look.metal)
     if look.shape == "subject":
-        return sheet.pieces(subject(structure, hand), x, y, r, color, name)
+        return sheet.pieces(subject(structure, hand, look.view), x, y, r, color, name)
     if look.shape == "cluster":
         first = ""
         for k, (dx, dy) in enumerate([(0, 0), (-0.62, -0.3), (0.55, -0.48), (-0.35, 0.58), (0.62, 0.35), (0.05, -0.85), (-0.9, 0.3)]):
@@ -132,7 +132,16 @@ def particle(sheet: Sheet, look: Look, structure: dict, hand: str, x: float, y: 
     if look.shape == "rod":
         return sheet.pieces([vz.Piece([np.column_stack([0.9 * np.sign(np.cos(t)) * 0.6 + 0.35 * np.cos(t), 0.35 * np.sin(t)])
                                        for t in [np.linspace(0, 2 * np.pi, 49)[:-1]]], 0.5, True)], x, y, r, color, name)
-    return sheet.pieces(vz.crystal(look.shape), x, y, r * 0.8, color, name)
+    return sheet.pieces(vz.crystal(look.shape, *(look.view or ())), x, y, r * 0.8, color, name)
+
+
+def _outline(state: Look) -> np.ndarray:
+    """볼록한 모양(결정 · 구)의 바깥 윤곽: 보이는 면들을 모두 감싸는 선."""
+    from scipy.spatial import ConvexHull
+
+    pieces = vz.crystal(state.shape, *(state.view or ())) if state.shape in vz.CRYSTALS else vz.sphere()
+    points = np.concatenate([loop for p in pieces for loop in p.loops])
+    return points[ConvexHull(points).vertices]
 
 
 def _beaker(sheet: Sheet, x: float, y: float, r: float) -> str:
@@ -167,9 +176,9 @@ def look(sheet: Sheet, state: Look, structure: dict, hand: str, x: float, y: flo
     """단계의 모습 전체. 돌려주는 값은 바깥 윤곽 레이어(화살표가 붙는 곳)."""
     if state.parts:
         built = built_of(structure, state.parts)
-        center, half = vz.frame_of(built)
-        whole = vz.frame_of(built_of(structure, tuple(p["id"] for p in structure["parts"])))[1]
-        return assembly(sheet, built, x, y, r, (center, max(half, min(whole, half / 0.45))), name)
+        center, half = vz.frame_of(built, *(state.view or ()))
+        whole = vz.frame_of(built_of(structure, tuple(p["id"] for p in structure["parts"])), *(state.view or ()))[1]
+        return assembly(sheet, built, x, y, r, (center, max(half, min(whole, half / 0.45))), name, state.view)
     if state.apparatus not in ("", "beaker", "tube"):
         return apparatus.draw(sheet, state.apparatus, x, y, r)
     if state.tube:
@@ -186,10 +195,36 @@ def look(sheet: Sheet, state: Look, structure: dict, hand: str, x: float, y: flo
             rr = r * (0.98 if k % 2 else 0.9) / max(abs(c), abs(s)) ** 0.42
             sheet.add("ellipse", "Pore", x=x + rr * c - r * 0.045, y=y + rr * s - r * 0.045, w=r * 0.09, h=r * 0.09, color=GLASS_EDGE, width=1, fill="#ffffff")
     if state.cavity:  # 빈 속: 주인공 모양의 윤곽만
-        hole = subject(structure, hand)[0] if state.shape == "subject" else vz.crystal(state.shape)[0]
-        sheet.path(vz.path_d(hole.loops, x, y, r * 0.72), "#f7fafc", GLASS_EDGE, 2, "Cavity")
+        hole = subject(structure, hand, state.view)[0].loops if state.shape == "subject" else [_outline(state)]
+        sheet.path(vz.path_d(hole, x, y, r * 0.72), "#f7fafc", GLASS_EDGE, 2, "Cavity")
         if state.seed:
             sheet.pieces(vz.sphere(), x, y, r * 0.19, metal_color(state.metal), f"{state.metal} seed")
     else:
         particle(sheet, state, structure, hand, x, y, r * 0.72, name)
     return first
+
+
+def art(sheet: Sheet, structure: dict, a: dict) -> str:
+    """장면 속 그림 하나(schemas.SceneArt 의 값). 처음 그릴 때와 장면만 다시 그릴 때 같은 길을 쓴다."""
+    view = None if a.get("yaw") is None and a.get("pitch") is None else (float(a.get("yaw") or 0), float(a.get("pitch") or 0))
+    state = Look(shape=a.get("shape"), metal=a.get("metal") or structure.get("material") or "Au", shell=a.get("shell", False), porous=a.get("porous", False),
+                 cavity=a.get("cavity", False), seed=a.get("seed", False), tube=a.get("vessel") == "tube", parts=tuple(a.get("parts") or ()),
+                 apparatus=a.get("vessel") or "", view=view)
+    hand, values, name = a.get("hand", "right"), a.get("values") or {}, a.get("name", "")
+    x, y, r = a["x"], a["y"], a["r"]
+    sheet.group = a["group"]
+    try:
+        if structure["model"] != "composed":
+            return look(sheet, state, {**structure, **values}, hand, x, y, r, name)
+        if not state.parts:
+            return look(sheet, state, structure, hand, x, y, r, name)
+        if not (a.get("alone") or a.get("half")):  # 단계: 전체 크기를 보고 축척을 정한다
+            from app.composed.schema import Composed
+            from app.composed.variants import changed
+
+            return look(sheet, state, changed(Composed.model_validate(structure), hand, values=values, material=a.get("metal")), hand, x, y, r, name)
+        built = built_of(structure, state.parts, hand, values, a.get("metal"), fine=88 if a.get("alone") else 56)
+        frame = (vz.frame_of(built, *(view or ()))[0], a["half"]) if a.get("half") else None
+        return assembly(sheet, built, x, y, r, frame, name, view)
+    finally:
+        sheet.group = None
