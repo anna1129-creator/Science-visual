@@ -362,14 +362,27 @@ export const figures = {
 
 export type VectorSource = { sha256: string; kind: "pdf" | "svg"; filename: string; pages: { width: number; height: number }[] };
 export type VectorRegion = { x: number; y: number; w: number; h: number };
-export type VectorImport = { doc: ImageDoc; shapes: number; texts: number; images: number; skipped: number; truncated: number };
+export type VectorImport = { doc: ImageDoc; shapes: number; texts: number; images: number; points: number; traced: number; skipped: number; truncated: number };
+/** 논문에서 찾은 그림 자리. label 은 "Fig. 3" 처럼 설명 글에서 읽은 이름(없으면 빈 글). */
+export type FoundFigure = VectorRegion & { page: number; label: string; caption: boolean };
 
 /** 논문 그림(PDF · SVG) 가져오기: 선 · 도형 · 글자를 고칠 수 있는 레이어로. */
 export const vectorSources = {
   upload: (projectId: number, file: File) => upload<VectorSource>(`/projects/${projectId}/vector-sources`, file),
-  pageUrl: (projectId: number, sha256: string, index: number) => url(`/projects/${projectId}/vector-sources/${sha256}/pages/${index}.png`),
+  figures: (projectId: number, sha256: string) => request<FoundFigure[]>(`/projects/${projectId}/vector-sources/${sha256}/figures`),
+  pageUrl: (projectId: number, sha256: string, index: number, size: number) => url(`/projects/${projectId}/vector-sources/${sha256}/pages/${index}.png?size=${size}`),
+  /** 가져온 영역의 원본 모습. */
+  regionUrl: (projectId: number, sha256: string, page: number, region: number[] | null, width: number) => {
+    const [x, y, w, h] = region ?? [0, 0, 1, 1];
+    return url(`/projects/${projectId}/vector-sources/${sha256}/region.png?page=${page}&x=${x}&y=${y}&w=${w}&h=${h}&width=${Math.round(width)}`);
+  },
   importShapes: (projectId: number, sha256: string, name: string, page: number, region: VectorRegion | null) =>
     sendJson<VectorImport>(`/projects/${projectId}/vector-sources/${sha256}/import`, "POST", { name, page, region }),
+};
+
+/** 편집기에 놓인 그림 조각(사진 · 점이 많은 부분)의 픽셀. */
+export const layerImages = {
+  url: (projectId: number, sha256: string) => url(`/projects/${projectId}/layer-images/${sha256}`),
 };
 
 /** 그림 파일 편집(원본 + 편집 목록). 원본은 figures.upload 로 올린 이미지. */

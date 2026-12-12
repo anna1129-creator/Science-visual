@@ -12,7 +12,10 @@ import { binary } from "@/lib/api/client";
 import { imageDocs, projects as projectApi } from "@/lib/api/endpoints";
 import type { Project } from "@/lib/api/types";
 import { alignLayers, layerBox, moveLayer, newId, nextPanelLetter, niceLength, shiftLayer, unionBox, type Box } from "./geometry";
+import { LayerProject } from "./LayerShape";
 import { OptionsBar } from "./OptionsBar";
+import { CompareBar, ImportNotice, OriginalOverlay } from "./OriginView";
+import { reorder } from "./pick";
 import { AdjustPanel } from "./panels/AdjustPanel";
 import { DesignPanel } from "./panels/DesignPanel";
 import { LinksPanel } from "./panels/LinksPanel";
@@ -92,6 +95,8 @@ export function ImageEditor({ docId }: { docId: number }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
+  /** 원본과 비교: 왼쪽에서 몇 % 까지 원본을 보일지(null 이면 끔). */
+  const [compare, setCompare] = useState<number | null>(null);
   const [state, setState] = useState<"saved" | "saving" | "error">("saved");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<ExportFormat | null>(null);
@@ -165,7 +170,8 @@ export function ImageEditor({ docId }: { docId: number }) {
   const partialCount = spec.ops.filter(isPartial).length;
   const size = source ? sizeAfter(source.width, source.height, spec.ops) : { width: 1, height: 1 };
   const unit = Math.max(1, Math.min(size.width, size.height));
-  const selected = spec.layers.filter((l) => selectedIds.includes(l.id));
+  const chosen = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selected = useMemo(() => spec.layers.filter((l) => chosen.has(l.id)), [spec.layers, chosen]);
   const single = selected.length === 1 ? selected[0] : null;
   const panning = spaceHeld || tool === "hand" || preview !== null;
 
@@ -260,7 +266,7 @@ export function ImageEditor({ docId }: { docId: number }) {
     if (!selectedIds.length) return;
     // 지운 요소에 딸린 연결은 지우고, 지운 요소가 대상인 연결은 남겨서 '대상 없음'으로 알린다
     const s = history.get();
-    commit({ layers: s.layers.filter((l) => !selectedIds.includes(l.id)), links: s.links.filter((k) => !selectedIds.includes(k.from)) });
+    commit({ layers: s.layers.filter((l) => !chosen.has(l.id)), links: s.links.filter((k) => !chosen.has(k.from)) });
     setSelectedIds([]);
   };
   const groupSelected = () => {
@@ -520,6 +526,9 @@ export function ImageEditor({ docId }: { docId: number }) {
     setGrabbing(false);
   };
 
+  // 자르거나 돌린 뒤에는 원본과 자리가 달라져 겹쳐 볼 수 없다
+  const moved = spec.ops.some((op) => op.kind === "crop" || op.kind === "rotate" || op.kind === "flip" || op.kind === "pad");
+
   if (!doc || !source) return <div className="p-4 text-muted">{error ? tError(error) : t("common.loading")}</div>;
   // 정보 막대: 커서 자리 · 실제 길이 · 픽셀 값
   const info = (() => {
@@ -532,12 +541,13 @@ export function ImageEditor({ docId }: { docId: number }) {
     const real = cal ? ` (${Number((hover.x * cal.pixel_size).toPrecision(4))}, ${Number((hover.y * cal.pixel_size).toPrecision(4))} ${cal.unit})` : "";
     return `x ${x}, y ${y} px${real} · RGB ${shown.data[i]}, ${shown.data[i + 1]}, ${shown.data[i + 2]}`;
   })();
-  const tabs: { key: Tab; label: string }[] = [
-    { key: "design", label: t("ds.tab") }, { key: "links", label: brokenCount ? `${t("lk.tab")} ⚠${brokenCount}` : t("lk.tab") }, { key: "adjust", label: t("ie.tab.adjust") }, { key: "history", label: t("ie.tab.history") }, { key: "draw", label: t("ft.schematicTab") },
-    { key: "export", label: t("ie.tab.export") },
+  const tabs: { key: Tab; label: string; title?: string }[] = [
+    { key: "design", label: t("ds.tab") }, { key: "links", label: brokenCount ? `${t("lk.tab")} ⚠${brokenCount}` : t("lk.tab") }, { key: "adjust", label: t("ie.tab.adjust") }, { key: "history", label: t("ie.tab.history"), title: t("ie.tab.historyHelp") }, { key: "draw", label: t("ft.schematicTab") },
+    { key: "export", label: t("ie.tab.export"), title: t("ie.tab.exportHelp") },
   ];
 
   return (
+    <LayerProject.Provider value={doc.project_id}>
     <div className="flex h-dvh flex-col bg-bg text-ink">
       {/* 위 막대 */}
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 text-[12px]">
@@ -553,6 +563,9 @@ export function ImageEditor({ docId }: { docId: number }) {
           <Button variant="ghost" onClick={fit} title="Ctrl+0">{t("ie.fit")}</Button>
           <Button variant="ghost" onClick={() => setZoom(1)} title="Ctrl+1">100%</Button>
         </div>
+        {spec.origin ? (
+          <Button active={compare !== null} disabled={moved} title={moved ? t("vi.compareMoved") : t("vi.compareHelp")} onClick={() => setCompare((v) => (v === null ? 50 : null))}>{t("vi.compare")}</Button>
+        ) : null}
         <button type="button" onClick={() => setTab("export")}
           title={venue ? t("ie.venueChip", { venue: venueName ?? "" }) : t("ie.freeChip")}
           className={`ml-auto max-w-72 truncate whitespace-nowrap rounded border px-2 py-0.5 text-[11px] ${venue ? "border-warn/60 text-warn" : "border-ok/60 text-ok"}`}>
@@ -562,7 +575,7 @@ export function ImageEditor({ docId }: { docId: number }) {
         <Button variant="primary" disabled={busy !== null || (locked && partialCount > 0)} onClick={() => void download("png")}>{t("ie.exportPng")}</Button>
       </header>
 
-      <OptionsBar tool={tool} selected={selected} style={style} unit={spec.calibration?.unit ?? null}
+      <OptionsBar tool={tool} layers={spec.layers} selected={selected} onSelect={setSelectedIds} style={style} unit={spec.calibration?.unit ?? null}
         onStyle={setStyleValue} onLayer={updateLayer} onSettle={history.settle}
         onAlign={(how) => setLayers(alignLayers(spec.layers, selectedIds, how, size.width, size.height, spec.calibration), true)}
         onDuplicate={() => paste(selected, 20)} onDelete={removeSelected}
@@ -575,23 +588,10 @@ export function ImageEditor({ docId }: { docId: number }) {
 
         {/* 가운데 캔버스 */}
         <main className="relative flex min-w-0 flex-1 flex-col">
-          <div ref={stageBox} onPointerDown={onPanDown} onPointerMove={onPanMove} onPointerUp={onPanUp} onPointerCancel={onPanUp}
-            className="min-h-0 flex-1 overflow-auto bg-[#1b1e23]"
-            style={{ cursor: spaceHeld || tool === "hand" ? (grabbing ? "grabbing" : "grab") : undefined }}>
-            {shown ? (
-              <div className="flex min-h-full min-w-full w-fit items-center justify-center p-6">
-                <div className={`bg-[repeating-conic-gradient(#3a3f47_0%_25%,#2d3138_0%_50%)] bg-[length:16px_16px] shadow-[0_2px_16px_rgba(0,0,0,0.5)] ${preview ? "ring-2 ring-accent" : ""}`}>
-                  <Stage image={shown} zoom={zoom} layers={view.layers} calibration={view.calibration} selectedIds={preview ? [] : selectedIds} tool={tool} panning={panning}
-                    cloneSource={cloneSource} editingId={editingId} nodeEdit={preview ? null : nodeEdit} onNodeEdit={startNodeEdit} onPen={onPen} links={view.links} statuses={statuses}
-                    onSelect={(ids) => { setSelectedIds(ids); if (nodeEdit && !ids.includes(nodeEdit.id)) setNodeEdit(null); }} onLayers={(changed, final) => (final ? history.settle() : updateLayers(changed, false, !editingId))}
-                    onDrawn={onDrawn} onClick={onClick} onHover={setHover} onEditText={finishText} />
-                </div>
-              </div>
-            ) : null}
-          </div>
-
+          <ImportNotice spec={spec} onCompare={() => setCompare(50)}
+            onClose={() => spec.origin && history.amend({ ...history.get(), origin: { ...spec.origin, checked: true } })} />
           {/* 캔버스 위에 뜨는 알림 · 축척 입력 · 단축키 */}
-          <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-col items-center gap-1 px-4">
+          <div className="pointer-events-none relative z-10 flex h-0 translate-y-2 flex-col items-center gap-1 px-4">
             {preview ? <div className="rounded bg-accent px-3 py-1 text-[12px] text-accent-ink shadow">{t("ie.previewing")}</div> : null}
             {notice ? (
               <div className="pointer-events-auto flex items-center gap-2 rounded border border-warn/60 bg-panel px-3 py-1.5 text-[12px] shadow-lg">
@@ -606,6 +606,23 @@ export function ImageEditor({ docId }: { docId: number }) {
             ) : null}
             {locked && partialCount ? <div className="rounded border border-err/60 bg-panel px-3 py-1.5 text-[12px] text-err shadow-lg">{t("ie.lockedExisting", { count: partialCount, venue: venueName ?? "" })}</div> : null}
           </div>
+          <div ref={stageBox} onPointerDown={onPanDown} onPointerMove={onPanMove} onPointerUp={onPanUp} onPointerCancel={onPanUp}
+            className="min-h-0 flex-1 overflow-auto bg-[#1b1e23]"
+            style={{ cursor: spaceHeld || tool === "hand" ? (grabbing ? "grabbing" : "grab") : undefined }}>
+            {shown ? (
+              <div className="flex min-h-full min-w-full w-fit items-center justify-center p-6">
+                <div className={`relative bg-[repeating-conic-gradient(#3a3f47_0%_25%,#2d3138_0%_50%)] bg-[length:16px_16px] shadow-[0_2px_16px_rgba(0,0,0,0.5)] ${preview ? "ring-2 ring-accent" : ""}`}>
+                  <Stage image={shown} zoom={zoom} layers={view.layers} calibration={view.calibration} selectedIds={preview ? [] : selectedIds} tool={tool} panning={panning}
+                    cloneSource={cloneSource} editingId={editingId} nodeEdit={preview ? null : nodeEdit} onNodeEdit={startNodeEdit} onPen={onPen} links={view.links} statuses={statuses}
+                    onSelect={(ids) => { setSelectedIds(ids); if (nodeEdit && !ids.includes(nodeEdit.id)) setNodeEdit(null); }} onLayers={(changed, final) => (final ? history.settle() : updateLayers(changed, false, !editingId))}
+                    onDrawn={onDrawn} onClick={onClick} onHover={setHover} onEditText={finishText} />
+                  {compare !== null && spec.origin && !moved ? <OriginalOverlay projectId={doc.project_id} origin={spec.origin} at={compare} /> : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {compare !== null && !moved ? <CompareBar at={compare} onAt={setCompare} onClose={() => setCompare(null)} /> : null}
           {measure ? (
             <div className="absolute right-3 top-3 w-72 rounded border border-accent/60 bg-panel p-3 text-[12px] shadow-xl">
               <div className="mb-1 font-semibold">{t("ie.measureTitle")}</div>
@@ -652,11 +669,11 @@ export function ImageEditor({ docId }: { docId: number }) {
         </main>
 
         {/* 오른쪽: 탭 + 레이어(늘 같은 자리) */}
-        <aside className="flex w-72 shrink-0 flex-col border-l border-line bg-panel text-[12px]">
+        <aside className="flex w-80 shrink-0 flex-col border-l border-line bg-panel text-[12px]">
           <div className="flex shrink-0 border-b border-line">
             {tabs.map((x) => (
-              <button key={x.key} type="button" onClick={() => setTab(x.key)}
-                className={`flex-1 py-1.5 text-[12px] ${tab === x.key ? "border-b-2 border-accent text-ink" : "text-muted hover:text-ink"}`}>{x.label}</button>
+              <button key={x.key} type="button" title={x.title} onClick={() => setTab(x.key)}
+                className={`flex-auto whitespace-nowrap px-0.5 py-1.5 text-[12px] ${tab === x.key ? "border-b-2 border-accent text-ink" : "text-muted hover:text-ink"}`}>{x.label}</button>
             ))}
           </div>
           <div className="min-h-0 flex-[3] overflow-y-auto">
@@ -708,7 +725,7 @@ export function ImageEditor({ docId }: { docId: number }) {
             ) : null}
           </div>
           <div className="flex min-h-[180px] flex-[2] flex-col border-t border-line">
-            <LayersPanel layers={spec.layers} selectedIds={selectedIds}
+            <LayersPanel layers={spec.layers} selectedIds={selectedIds} calibration={spec.calibration}
               onPick={(id, additive) => {
                 setTool("select");
                 setSelectedIds((ids) => (additive ? (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]) : [id]));
@@ -717,14 +734,11 @@ export function ImageEditor({ docId }: { docId: number }) {
                 updateLayer(l);
                 if (l.locked) setSelectedIds((ids) => ids.filter((x) => x !== l.id));
               }}
-              onReorder={(from, to) => {
-                const layers = [...spec.layers];
-                [layers[from], layers[to]] = [layers[to], layers[from]];
-                commit({ layers });
-              }} />
+              onOrder={(how) => commit({ layers: reorder(spec.layers, selectedIds, how) })} />
           </div>
         </aside>
       </div>
     </div>
+    </LayerProject.Provider>
   );
 }

@@ -57,7 +57,14 @@ export type ScaleBarLayer = LayerBase & {
 export type InsetLayer = LayerBase & {
   kind: "inset"; sx: number; sy: number; sw: number; sh: number; x: number; y: number; w: number; color: string; width: number; show_source: boolean;
 };
-export type Layer = TextLayer | LineLayer | ArrowLayer | RectLayer | EllipseLayer | PathLayer | ScaleBarLayer | InsetLayer;
+/** 그림 조각: 논문 그림 속 사진 · 그러데이션 · 점이 너무 많은 부분. 픽셀은 서버에 보관한 PNG(src = 해시). */
+export type ImageRole = "photo" | "shade" | "points" | "shape";
+export type ImageLayer = LayerBase & {
+  kind: "image"; src: string; role: ImageRole; x: number; y: number; w: number; h: number;
+  /** 가운데를 중심으로 시계 방향 각도. 뒤집기를 먼저 하고 돌린다. */
+  rotation: number; flip_h: boolean; flip_v: boolean;
+};
+export type Layer = TextLayer | LineLayer | ArrowLayer | RectLayer | EllipseLayer | PathLayer | ScaleBarLayer | InsetLayer | ImageLayer;
 
 /** 요소 사이 연결(links.ts 설명 참고). */
 export type LinkEnd = "start" | "end" | "all";
@@ -74,6 +81,18 @@ export type ContentKind = (typeof CONTENT_KINDS)[number];
 /** 제출처가 있을 때 부분 보정을 잠그는 종류(직접 그린 모식도는 손 편집 자유). */
 export const LOCKED_CONTENT: readonly ContentKind[] = ["research_image", "chart"];
 
+/** 논문 그림에서 가져온 문서의 출처와, 모양으로 옮기지 못한 것의 수. */
+export interface Origin {
+  sha256: string;
+  page: number;
+  region: number[] | null;
+  points: number;
+  traced: number;
+  skipped: number;
+  truncated: number;
+  checked: boolean;
+}
+
 export interface ImageEditSpec {
   content: ContentKind;
   ops: EditOp[];
@@ -82,6 +101,7 @@ export interface ImageEditSpec {
   links: Link[];
   calibration: Calibration | null;
   dpi: number;
+  origin?: Origin | null;
 }
 
 export interface ImageDoc {

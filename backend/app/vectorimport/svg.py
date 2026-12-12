@@ -321,7 +321,7 @@ class _Reader:
             self.text(el, m, style)
             return
         if tag == "image":
-            self.image(el, m)
+            self.image(el, m, style["_opacity"])
             return
         segs = self.shape(tag, el)
         if segs:
@@ -421,7 +421,7 @@ class _Reader:
         opacity = style["_opacity"] * _float(style.get("fill-opacity"), 1.0)
         self.col.text(text, ox + ux * ASCENT * size, oy + uy * ASCENT * size, size, fill, rotation, opacity, font, bold, italic, advance)
 
-    def image(self, el, m: Matrix) -> None:
+    def image(self, el, m: Matrix, opacity: float) -> None:
         href = el.get("href") or el.get("{http://www.w3.org/1999/xlink}href") or ""
         match = re.match(r"data:image/(png|jpe?g|gif|webp);base64,(.*)", href.strip(), re.S)
         if not match:
@@ -439,7 +439,35 @@ class _Reader:
         w, h = _length(el.get("width"), image.width), _length(el.get("height"), image.height)
         pts = [m.apply(px, py) for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))]
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        self.col.image(image, (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
+        bw, bh = max(xs) - min(xs), max(ys) - min(ys)
+        if (m.b, m.c) != (0, 0) or m.a < 0 or m.d < 0:  # 돌리거나 뒤집은 사진(matplotlib 은 늘 뒤집어 넣는다)은 펴서
+            image = _warp(image, m, (x, y, w, h), (min(xs), min(ys), bw, bh))
+            if image is None:
+                self.col.out.skipped += 1
+                return
+        self.col.image(image, (min(xs), min(ys), bw, bh), opacity=opacity)
+
+
+def _warp(image, m: Matrix, place: tuple[float, float, float, float], box: tuple[float, float, float, float]):
+    """변환(m)을 적용한 사진을 감싸는 네모 크기로(빈 곳은 투명)."""
+    from PIL import Image
+
+    det = m.a * m.d - m.b * m.c
+    x, y, w, h = place
+    left, top, bw, bh = box
+    if abs(det) < 1e-9 or bw < 1 or bh < 1:
+        return None
+    out = (min(6000, round(bw)), min(6000, round(bh)))
+    sx, sy = bw / out[0], bh / out[1]
+    kx, ky = image.width / w, image.height / h
+
+    # 결과 픽셀 (u, v) → 그림 좌표 (left + u·sx, top + v·sy) → m 의 반대 → 사진 픽셀
+    def back(u: float, v: float) -> tuple[float, float]:
+        px, py = left + u * sx - m.e, top + v * sy - m.f
+        return ((m.d * px - m.c * py) / det - x) * kx, ((m.a * py - m.b * px) / det - y) * ky
+
+    (c, f), (cx, fx), (cy, fy) = back(0, 0), back(1, 0), back(0, 1)
+    return image.transform(out, Image.Transform.AFFINE, (cx - c, cy - c, c, fx - f, fy - f, f), Image.Resampling.BICUBIC)
 
 
 def extract(data: bytes) -> Collected:

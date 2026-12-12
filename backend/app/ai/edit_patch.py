@@ -36,7 +36,7 @@ GUIDE = {
         "font sans|arial|serif, background color|null}; line/arrow {x1,y1,x2,y2, color, width, head (arrow-head length px; 0 for line), "
         "dash, both}; rect/ellipse {x,y,w,h, color, width (0 = no outline), fill color|null}; scale_bar {x,y = bottom-left, length in "
         "calibration unit, thickness, color, label_size, show_label} (only when calibration exists; never invent calibration); inset "
-        "{sx,sy,sw,sh = source box, x,y,w = where it is drawn, color, width, show_source}. Every layer also has id, name, visible, locked, "
+        "{sx,sy,sw,sh = source box, x,y,w = where it is drawn, color, width, show_source}. image {src,x,y,w,h,rotation} is a picture taken from a paper: move or resize it, never create one or change src. Every layer also has id, name, visible, locked, "
         "opacity 0-1. adjust applies to the whole image: black 0-254, white 1-255, brightness -100..100, contrast -100..100, gamma "
         "0.2-5, saturation -100..100, grayscale, invert, tint none|green|magenta|red|blue|cyan|yellow. You may only change /layers, "
         "/adjust and /dpi. New layers need a kind and their required fields; ids of new layers may be omitted."

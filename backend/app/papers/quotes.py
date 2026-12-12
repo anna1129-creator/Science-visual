@@ -10,6 +10,7 @@ import re
 import unicodedata
 
 from app.lazy import lazy
+from app.pdfium import one_at_a_time
 pdfium = lazy("pypdfium2")
 
 
@@ -24,6 +25,7 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", "", text).lower()
 
 
+@one_at_a_time
 def page_texts(pdf: bytes) -> list[str]:
     """쪽마다 글자(1쪽이 [0])."""
     doc = pdfium.PdfDocument(pdf)

@@ -228,7 +228,23 @@ class InsetLayer(LayerBase):
     show_source: bool = True
 
 
-Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, PathLayer, ScaleBarLayer, InsetLayer], Field(discriminator="kind")]
+class ImageLayer(LayerBase):
+    """그림 조각: 논문 그림 속 사진(photo) · 그러데이션(shade) · 점이 너무 많은 부분(points) · 모양으로 자를 수 없는 요소(shape).
+    픽셀은 보관한 PNG(src = 해시)이고, 여기에는 놓는 자리만 있다."""
+
+    kind: Literal["image"]
+    src: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    role: Literal["photo", "shade", "points", "shape"] = "photo"
+    x: Px
+    y: Px
+    w: Size
+    h: Size
+    rotation: Annotated[float, Field(ge=-360, le=360)] = 0  # 가운데를 중심으로 시계 방향 각도
+    flip_h: bool = False
+    flip_v: bool = False
+
+
+Layer = Annotated[Union[TextLayer, LineLayer, BoxLayer, PathLayer, ScaleBarLayer, InsetLayer, ImageLayer], Field(discriminator="kind")]
 
 
 class Link(Strict):
@@ -253,6 +269,26 @@ class Calibration(Strict):
     unit: Annotated[str, Field(min_length=1, max_length=20)]
 
 
+class Origin(Strict):
+    """논문 그림에서 가져온 문서의 출처: 원본과 나란히 보고, 무엇을 그대로 옮기지 못했는지 알리려고 적어 둔다."""
+
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    page: Annotated[int, Field(ge=0, le=10_000)] = 0
+    region: Annotated[list[Annotated[float, Field(ge=0, le=1)]], Field(min_length=4, max_length=4)] | None = None
+    points: Annotated[int, Field(ge=0)] = 0  # 그림 조각으로 만든 작은 모양 수
+    traced: Annotated[int, Field(ge=0)] = 0  # 어떤 글자인지 몰라 모양으로 가져온 글자 수
+    skipped: Annotated[int, Field(ge=0)] = 0  # 읽지 못한 요소 수
+    truncated: Annotated[int, Field(ge=0)] = 0  # 너무 많아 넣지 못한 요소 수
+    checked: bool = False  # 사용자가 안내를 닫았는지
+
+
+class PaperSource(Strict):
+    """읽은 논문에서 그린 그림: 어느 논문의 어느 읽기인지."""
+
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    read_id: Annotated[str, Field(pattern=r"^[0-9]{14}_[0-9a-f]{6}$")]
+
+
 class ImageEditSpec(Strict):
     content: Literal["research_image", "chart", "illustration"] = "research_image"
     ops: list[Op] = Field(default_factory=list, max_length=300)
@@ -261,6 +297,8 @@ class ImageEditSpec(Strict):
     links: list[Link] = Field(default_factory=list, max_length=6000)
     calibration: Calibration | None = None
     dpi: int = Field(300, ge=72, le=1200)
+    origin: Origin | None = None
+    paper: PaperSource | None = None
 
     @model_validator(mode="after")
     def _size(self):

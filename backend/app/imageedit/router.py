@@ -3,7 +3,7 @@
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path as PathParam, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -106,6 +106,28 @@ async def source(doc_id: int, session: AsyncSession = Depends(get_session), stor
                                                           "Access-Control-Expose-Headers": "X-Image-Warnings"})
 
 
+def layer_image(storage: LocalStorage, sha256: str) -> bytes:
+    """그림 조각(PNG) 읽기. 없거나 PNG 가 아니면 ValueError."""
+    if not storage.has_original(sha256):
+        raise ValueError("layer image not found")
+    data = storage.original_path(sha256).read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("layer image is not a png")
+    return data
+
+
+@router.get("/projects/{project_id}/layer-images/{sha256}")
+async def get_layer_image(project_id: int, sha256: str = PathParam(pattern=r"^[0-9a-f]{64}$"), session: AsyncSession = Depends(get_session),
+                          storage: LocalStorage = Depends(get_storage)):
+    """그림 조각 레이어의 픽셀. 내용이 해시로 정해져 있어 오래 보관해도 된다."""
+    await _project(session, project_id)
+    try:
+        body = await asyncio.to_thread(layer_image, storage, sha256)
+    except ValueError:
+        raise api_error(404, "layer_image_not_found") from None
+    return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
 @router.get("/image-docs/{doc_id}/export")
 async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg|pdf|json)$"), session: AsyncSession = Depends(get_session),
                  storage: LocalStorage = Depends(get_storage)):
@@ -124,11 +146,13 @@ async def export(doc_id: int, format: str = Query("png", pattern="^(png|tiff|svg
             body = json.dumps(await asyncio.to_thread(render.record, path, {"filename": asset.filename, "sha256": asset.sha256}, spec, venue),
                               ensure_ascii=False, indent=2).encode()
         else:
-            body = await asyncio.to_thread(render.export, path, spec, format)
+            body = await asyncio.to_thread(render.export, path, spec, format, lambda sha: layer_image(storage, sha))
     except pixels.OpError as exc:
         raise api_error(422, "image_op_outside", index=exc.index + 1, kind=exc.kind) from None
     except render.ScaleBarError:
         raise api_error(422, "image_scale_bar_needs_calibration") from None
+    except render.LayerImageError:
+        raise api_error(422, "layer_image_not_found") from None
     except render.InsetError:
         raise api_error(422, "image_inset_outside") from None
     stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in doc.name)[:60] or "image"

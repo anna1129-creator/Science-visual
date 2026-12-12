@@ -7,6 +7,7 @@
 import hashlib
 import io
 from datetime import UTC, datetime
+from collections.abc import Callable
 from functools import lru_cache
 from math import cos, radians, sin
 from pathlib import Path
@@ -23,6 +24,7 @@ from matplotlib.font_manager import FontProperties, findfont, get_font  # noqa: 
 from matplotlib.ft2font import FT2Font, LoadFlags  # noqa: E402
 from matplotlib.patches import Ellipse, FancyArrowPatch, PathPatch, Polygon, Rectangle  # noqa: E402
 from matplotlib.path import Path as MplPath  # noqa: E402
+from matplotlib.transforms import Affine2D  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from app.figures.compose import _fonts  # noqa: E402
@@ -37,6 +39,10 @@ MEDIA = {"png": "image/png", "tiff": "image/tiff", "svg": "image/svg+xml", "pdf"
 
 class ScaleBarError(ValueError):
     """축척 막대가 있는데 보정(픽셀 크기)이 없음."""
+
+
+class LayerImageError(ValueError):
+    """그림 조각 파일이 없거나 열 수 없음."""
 
 
 class InsetError(ValueError):
@@ -174,7 +180,36 @@ def _draw_text(ax, layer: dict, family: list[str], dpi: int, z: int, raster: boo
             t.set_position((x - gap * (1 - cos(turn)), y + gap * sin(turn)))
 
 
-def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = None, raster: bool = False) -> None:
+def _draw_image(ax, layer: dict, images: "Images | None", z: int, raster: bool) -> None:
+    """그림 조각. 픽셀 그림은 놓을 크기로 줄이고 돌린 뒤 정수 자리에, SVG · PDF 는 원래 픽셀 그대로 자리 변환만."""
+    try:
+        image = Image.open(io.BytesIO(images(layer["src"]))).convert("RGBA") if images else None
+    except (OSError, ValueError) as exc:
+        raise LayerImageError(layer["src"]) from exc
+    if image is None:
+        raise LayerImageError(layer["src"])
+    if layer.get("flip_h"):
+        image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if layer.get("flip_v"):
+        image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    x, y, w, h, turn = layer["x"], layer["y"], layer["w"], layer["h"], layer.get("rotation", 0)
+    alpha = layer.get("opacity", 1)
+    if raster:
+        image = image.resize((max(1, round(w)), max(1, round(h))), Image.Resampling.LANCZOS if image.width > w else Image.Resampling.BICUBIC)
+        if turn:
+            image = image.rotate(-turn, Image.Resampling.BICUBIC, expand=True)
+        left, top = round(x + w / 2 - image.width / 2), round(y + h / 2 - image.height / 2)
+        ax.imshow(np.asarray(image), extent=(left, left + image.width, top + image.height, top), interpolation="nearest", resample=False, alpha=alpha, zorder=z)
+        return
+    shown = ax.imshow(np.asarray(image), extent=(x, x + w, y + h, y), interpolation="none", alpha=alpha, zorder=z)
+    if turn:
+        shown.set_transform(Affine2D().rotate_deg_around(x + w / 2, y + h / 2, turn) + ax.transData)
+
+
+Images = Callable[[str], bytes]  # 그림 조각 해시 → PNG 바이트
+
+
+def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = None, raster: bool = False, images: Images | None = None) -> None:
     """레이어를 목록 순서대로(zorder = 순서, 뒤에 있는 것이 위). 화면 LayerShape.tsx 와 같은 기준."""
     dpi = spec.get("dpi", 300)
     cal = spec.get("calibration")
@@ -196,6 +231,8 @@ def _draw_layers(ax, spec: dict, fonts: list[str], base: np.ndarray | None = Non
                                          linewidth=_pt(layer["width"], dpi), shrinkA=0, shrinkB=0, zorder=z,
                                          linestyle=(0, (4, 3)) if layer.get("dash") else "-",
                                          arrowstyle=f"{tips},head_length={head / 10:.4f},head_width={head / 20:.4f}", mutation_scale=10))
+        elif kind == "image":
+            _draw_image(ax, layer, images, z, raster)
         elif kind == "inset":
             if base is None:
                 continue
@@ -241,17 +278,17 @@ def _figure(width: int, height: int, dpi: int, transparent: bool) -> tuple[Figur
     return fig, ax
 
 
-RC = {"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none", "svg.image_inline": True}
+RC = {"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none", "svg.image_inline": True, "image.composite_image": False}
 
 
-def overlay_rgba(spec: dict, width: int, height: int, base: np.ndarray | None = None) -> np.ndarray | None:
+def overlay_rgba(spec: dict, width: int, height: int, base: np.ndarray | None = None, images: Images | None = None) -> np.ndarray | None:
     """레이어만 투명 배경에 그린 RGBA(정확히 width × height). 레이어가 없으면 None."""
     if not any(layer.get("visible", True) for layer in spec.get("layers", [])):
         return None
     dpi = spec.get("dpi", 300)
     with rc_context(RC):
         fig, ax = _figure(width, height, dpi, transparent=True)
-        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base, raster=True)
+        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base, raster=True, images=images)
         canvas = FigureCanvasAgg(fig)
         canvas.draw()
         buf = np.asarray(canvas.buffer_rgba())
@@ -260,20 +297,20 @@ def overlay_rgba(spec: dict, width: int, height: int, base: np.ndarray | None = 
     return buf
 
 
-def flatten(base: np.ndarray, spec: dict) -> np.ndarray:
+def flatten(base: np.ndarray, spec: dict, images: Images | None = None) -> np.ndarray:
     """편집한 픽셀 + 레이어 → RGBA."""
-    over = overlay_rgba(spec, base.shape[1], base.shape[0], base)
+    over = overlay_rgba(spec, base.shape[1], base.shape[0], base, images)
     if over is None:
         return base
     return np.asarray(Image.alpha_composite(Image.fromarray(base, "RGBA"), Image.fromarray(np.ascontiguousarray(over), "RGBA")))
 
 
-def export(path: Path, spec: dict, fmt: str) -> bytes:
+def export(path: Path, spec: dict, fmt: str, images: Images | None = None) -> bytes:
     rgba, _ = load(path)
     base = pixels.apply_all(rgba, spec.get("ops", []), spec.get("adjust", {}))
     dpi = spec.get("dpi", 300)
     if fmt in ("png", "tiff"):
-        image = Image.fromarray(flatten(base, spec), "RGBA")
+        image = Image.fromarray(flatten(base, spec, images), "RGBA")
         if image.getchannel("A").getextrema() == (255, 255):
             image = image.convert("RGB")
         buf = io.BytesIO()
@@ -286,7 +323,7 @@ def export(path: Path, spec: dict, fmt: str) -> bytes:
     with rc_context(RC):
         fig, ax = _figure(width, height, dpi, transparent=False)
         ax.imshow(base, interpolation="none", extent=(0, width, height, 0), resample=False, zorder=1)
-        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base)
+        _draw_layers(ax, spec, _fonts(_layer_texts(spec)), base, images=images)
         canvas = FigureCanvasAgg(fig)
         buf = io.BytesIO()
         fig.savefig(buf, format=fmt, dpi=dpi, metadata={"Creator": "Science Visual Studio"} if fmt == "pdf" else None)

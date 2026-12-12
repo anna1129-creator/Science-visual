@@ -31,6 +31,7 @@ export const STYLE_KEYS: Record<Layer["kind"], StyleKey[]> = {
   path: ["color", "width", "dash", "fill", "opacity"],
   scale_bar: ["color", "opacity"],
   inset: ["color", "width", "opacity"],
+  image: ["opacity"],
 };
 
 /** 도구 → 그 도구가 만드는 레이어 종류. */
@@ -51,11 +52,11 @@ export function withStyle(layer: Layer, key: StyleKey, value: Style[StyleKey]): 
   return { ...layer, [key]: value } as Layer;
 }
 
-/** 옵션 막대에 보일 칸: 고른 레이어 종류들(없으면 지금 도구가 만드는 종류). 순서는 Style 순서. */
+/** 옵션 막대에 보일 칸: 종류를 섞어 골랐으면 모두에 있는 칸 + 색 · 불투명도(색이 없는 사진은 세지 않음). 순서는 Style 순서. */
 export function visibleKeys(kinds: Layer["kind"][]): StyleKey[] {
   const order: StyleKey[] = ["color", "width", "head", "dash", "both", "size", "font", "bold", "italic", "fill", "background", "opacity"];
-  const set = new Set(kinds.flatMap((k) => STYLE_KEYS[k]));
-  return order.filter((k) => set.has(k));
+  const styled = kinds.filter((k) => k !== "image");
+  return order.filter((key) => (key === "color" || key === "opacity" ? kinds.some((k) => STYLE_KEYS[k].includes(key)) : styled.length > 0 && styled.every((k) => STYLE_KEYS[k].includes(key))));
 }
 
 /** 옵션 막대에 보일 값: 고른 첫 레이어에 있으면 그 값, 아니면 기본 모양. */

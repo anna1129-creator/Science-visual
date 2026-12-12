@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { MessageKey } from "@/i18n/messages";
 import type { Align } from "./geometry";
+import { colorName } from "./naming";
 import { SHAPES, type ShapePreset } from "./pathData";
+import { Popup } from "./Popup";
+import { SelectSame } from "./SelectSame";
 import type { Tool } from "./Stage";
 import { styleValue, TOOL_KIND, visibleKeys, type Style, type StyleKey } from "./style";
 import type { FontKey, Layer } from "./types";
@@ -16,6 +19,7 @@ const ALIGNS: { how: Align; icon: string }[] = [
   { how: "left", icon: "⇤" }, { how: "hcenter", icon: "↔" }, { how: "right", icon: "⇥" },
   { how: "top", icon: "⤒" }, { how: "vcenter", icon: "↕" }, { how: "bottom", icon: "⤓" },
 ];
+const TURNS = [{ how: "flipH", icon: "⇋", key: "ie.flipH" }, { how: "flipV", icon: "⇵", key: "ie.flipV" }, { how: "rot90", icon: "↻", key: "ie.rotate90" }] as const;
 
 const Sep = () => <span className="h-5 w-px shrink-0 bg-line" />;
 
@@ -41,19 +45,19 @@ function Flag({ on, title, children, onClick }: { on: boolean; title: string; ch
 
 function ColorChip({ label, value, allowNone, onChange }: { label: string; value: string | null; allowNone?: boolean; onChange: (c: string | null) => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   return (
-    <span className="relative flex shrink-0 items-center gap-1">
+    <span className="flex shrink-0 items-center gap-1">
       <span className="text-muted">{label}</span>
-      <button type="button" title={value ?? t("ie.none")} aria-label={label} onClick={() => setOpen((v) => !v)}
-        className="h-5 w-7 rounded border border-line" style={{ background: value ?? "repeating-linear-gradient(45deg,#555 0 3px,transparent 3px 6px)" }} />
-      {open ? (
-        <span className="absolute left-0 top-7 z-30 flex items-center gap-1 rounded border border-line bg-panel p-1.5 shadow-lg" onMouseLeave={() => setOpen(false)}>
-          {allowNone ? <button type="button" className="h-5 rounded border border-line px-1 text-[10px]" onClick={() => { onChange(null); setOpen(false); }}>{t("ie.none")}</button> : null}
-          {QUICK.map((c) => <button key={c} type="button" aria-label={c} className="h-5 w-5 rounded border border-line" style={{ background: c }} onClick={() => { onChange(c); setOpen(false); }} />)}
-          <input type="color" aria-label={label} value={value ?? "#000000"} className="h-5 w-7" onChange={(e) => onChange(e.target.value)} />
-        </span>
-      ) : null}
+      <Popup title={value ? colorName(value, t) : t("ie.none")} label={label} className="flex items-center gap-1 p-1.5" buttonClass="h-5 w-7 shrink-0 rounded border border-line"
+        button={<span className="block h-full w-full rounded-[3px]" style={{ background: value ?? "repeating-linear-gradient(45deg,#555 0 3px,transparent 3px 6px)" }} />}>
+        {(close) => (
+          <>
+            {allowNone ? <button type="button" className="h-6 rounded border border-line px-1.5 text-[11px]" onClick={() => { onChange(null); close(); }}>{t("ie.none")}</button> : null}
+            {QUICK.map((c) => <button key={c} type="button" title={colorName(c, t)} aria-label={colorName(c, t)} className="h-6 w-6 rounded border border-line" style={{ background: c }} onClick={() => { onChange(c); close(); }} />)}
+            <input type="color" aria-label={label} title={t("ie.moreColors")} value={value ?? "#000000"} className="h-6 w-8" onChange={(e) => onChange(e.target.value)} />
+          </>
+        )}
+      </Popup>
     </span>
   );
 }
@@ -61,7 +65,6 @@ function ColorChip({ label, value, allowNone, onChange }: { label: string; value
 /** 글자 기호 판: 캔버스에서 글자를 고치는 중이면 커서 자리에, 아니면 고른 글자 끝에 붙인다. */
 function Symbols({ onAppend }: { onAppend: (c: string) => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   const insert = (c: string) => {
     const el = document.activeElement;
     if (el instanceof HTMLTextAreaElement) {
@@ -70,17 +73,33 @@ function Symbols({ onAppend }: { onAppend: (c: string) => void }) {
     } else onAppend(c);
   };
   return (
-    <span className="relative shrink-0">
-      <button type="button" className="h-6 rounded border border-line px-1.5 text-[12px] text-muted hover:text-ink" onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((v) => !v)}
-        title={t("ie.insertSymbol")}>Ω {t("ie.symbols")}</button>
-      {open ? (
-        <span className="absolute left-0 top-7 z-30 grid w-64 grid-cols-10 gap-0.5 rounded border border-line bg-panel p-1.5 shadow-lg" onMouseLeave={() => setOpen(false)}>
-          {SYMBOLS.map((c, i) => (
-            <button key={i} type="button" className="h-6 rounded border border-line text-[12px] hover:border-accent" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(c)}>{c}</button>
+    <Popup button={<>Ω {t("ie.symbols")}</>} title={t("ie.insertSymbol")} className="grid w-64 grid-cols-10 gap-0.5 p-1.5" buttonClass="h-6 shrink-0 rounded border border-line px-1.5 text-[12px] text-muted hover:text-ink">
+      {() => SYMBOLS.map((c, i) => (
+        <button key={i} type="button" className="h-6 rounded border border-line text-[12px] hover:border-accent" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(c)}>{c}</button>
+      ))}
+    </Popup>
+  );
+}
+
+/** 정렬 · 뒤집기 · 90° 돌리기: 아이콘만으로는 알기 어려워 이름과 같이 한곳에. */
+function Arrange({ many, onAlign, onTurn }: { many: boolean; onAlign: (how: Align) => void; onTurn: (how: "flipH" | "flipV" | "rot90") => void }) {
+  const { t } = useI18n();
+  const row = "flex items-center gap-2 px-2.5 py-1 text-left hover:bg-panel-2";
+  return (
+    <Popup button={<>{t("ie.arrange")} ▾</>} title={t("ie.arrangeHelp")} className="flex w-60 flex-col py-1" buttonClass="h-6 shrink-0 rounded border border-line px-1.5 text-muted hover:text-ink">
+      {() => (
+        <>
+          <span className="px-2.5 pb-1 text-[11px] text-muted">{many ? t("ie.alignToSelection") : t("ie.alignToImage")}</span>
+          {ALIGNS.map((a) => (
+            <button key={a.how} type="button" className={row} onClick={() => onAlign(a.how)}><span className="w-4 text-center">{a.icon}</span>{t(`ie.align.${a.how}` as MessageKey)}</button>
           ))}
-        </span>
-      ) : null}
-    </span>
+          <span className="my-1 h-px bg-line" />
+          {TURNS.map((a) => (
+            <button key={a.how} type="button" className={row} onClick={() => onTurn(a.how)}><span className="w-4 text-center">{a.icon}</span>{t(a.key)}</button>
+          ))}
+        </>
+      )}
+    </Popup>
   );
 }
 
@@ -88,9 +107,11 @@ function Symbols({ onAppend }: { onAppend: (c: string) => void }) {
  * 위쪽 옵션 막대(포토샵처럼): 고른 레이어가 있으면 그 값, 없으면 지금 도구로 새로 그릴 모양.
  * 값을 바꾸면 기본 모양과 고른 레이어가 같이 바뀐다.
  */
-export function OptionsBar({ tool, selected, style, unit, nodeEditing, onStyle, onLayer, onSettle, onAlign, onDuplicate, onDelete, onTurn, onNodeEdit, onToPath, onDesigns }: {
+export function OptionsBar({ tool, layers, selected, onSelect, style, unit, nodeEditing, onStyle, onLayer, onSettle, onAlign, onDuplicate, onDelete, onTurn, onNodeEdit, onToPath, onDesigns }: {
   tool: Tool;
+  layers: Layer[];
   selected: Layer[];
+  onSelect: (ids: string[]) => void;
   style: Style;
   /** 축척 단위(축척 막대 길이 옆에). */
   unit: string | null;
@@ -140,7 +161,7 @@ export function OptionsBar({ tool, selected, style, unit, nodeEditing, onStyle, 
       {keys.includes("italic") ? <Flag on={v("italic")} title={t("ie.italic")} onClick={() => set("italic", !v("italic"))}><i>I</i></Flag> : null}
       {keys.includes("background") ? <ColorChip label={t("ie.textBackgroundShort")} value={v("background")} allowNone onChange={(c) => set("background", c)} /> : null}
       {keys.includes("fill") ? <ColorChip label={t("ie.fill")} value={v("fill")} allowNone onChange={(c) => set("fill", c)} /> : null}
-      {kinds.includes("text") ? <Symbols onAppend={(c) => textTarget?.kind === "text" && onLayer({ ...textTarget, text: textTarget.text + c }, true)} /> : null}
+      {kinds.length === 1 && kinds[0] === "text" ? <Symbols onAppend={(c) => textTarget?.kind === "text" && onLayer({ ...textTarget, text: textTarget.text + c }, true)} /> : null}
       {single?.kind === "scale_bar" ? (
         <>
           <Num label={t("ie.length")} value={single.length} min={0.000001} max={1e12} step={0.1} suffix={unit ?? ""} onLive={(x) => x > 0 && onLayer({ ...single, length: x }, false)} onDone={onSettle} />
@@ -161,7 +182,7 @@ export function OptionsBar({ tool, selected, style, unit, nodeEditing, onStyle, 
           {SHAPES.map((k) => <option key={k} value={k}>{t(`ie.shape.${k}` as MessageKey)}</option>)}
         </select>
       ) : null}
-      {single?.kind === "text" ? (
+      {single?.kind === "text" || single?.kind === "image" ? (
         <Num label={t("ie.rotation")} value={single.rotation ?? 0} min={-360} max={360} suffix="°" onLive={(x) => onLayer({ ...single, rotation: x }, false)} onDone={onSettle} />
       ) : null}
       {single && (single.kind === "path" || single.kind === "rect" || single.kind === "ellipse" || single.kind === "line") ? (
@@ -174,17 +195,9 @@ export function OptionsBar({ tool, selected, style, unit, nodeEditing, onStyle, 
       {keys.includes("opacity") ? <Num label={t("ie.opacity")} value={Math.round(v("opacity") * 100)} min={0} max={100} suffix="%" onLive={(x) => set("opacity", x / 100, false)} onDone={onSettle} /> : null}
       {selected.length ? (
         <span className="ml-auto flex shrink-0 items-center gap-1">
+          <SelectSame layers={layers} selected={selected} onSelect={onSelect} />
           <button type="button" title={t("ds.help")} onClick={onDesigns} className="h-6 rounded border border-accent/60 px-1.5 text-ink hover:bg-accent/15">{t("ds.open")}</button>
-          <Sep />
-          {ALIGNS.map((a) => (
-            <button key={a.how} type="button" title={`${t(`ie.align.${a.how}` as MessageKey)} — ${selected.length > 1 ? t("ie.alignToSelection") : t("ie.alignToImage")}`}
-              aria-label={t(`ie.align.${a.how}` as MessageKey)} onClick={() => onAlign(a.how)}
-              className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">{a.icon}</button>
-          ))}
-          <Sep />
-          <button type="button" title={t("ie.flipH")} aria-label={t("ie.flipH")} onClick={() => onTurn("flipH")} className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">⇋</button>
-          <button type="button" title={t("ie.flipV")} aria-label={t("ie.flipV")} onClick={() => onTurn("flipV")} className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">⇵</button>
-          <button type="button" title={t("ie.rotate90")} aria-label={t("ie.rotate90")} onClick={() => onTurn("rot90")} className="h-6 w-6 rounded border border-line text-[12px] text-muted hover:text-ink">↻</button>
+          <Arrange many={selected.length > 1} onAlign={onAlign} onTurn={onTurn} />
           <Sep />
           <button type="button" title="Ctrl+D" onClick={onDuplicate} className="h-6 rounded border border-line px-1.5 text-muted hover:text-ink">{t("ie.duplicate")}</button>
           <button type="button" title="Delete" onClick={onDelete} className="h-6 rounded border border-err/50 px-1.5 text-err hover:bg-err/10">{t("common.delete")}</button>

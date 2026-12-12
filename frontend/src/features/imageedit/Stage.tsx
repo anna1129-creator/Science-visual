@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { constrain, hitLayer, insetBox, layerBox, shiftLayer, snapDelta, snapLines, unionBox, type Box } from "./geometry";
 import { LayerShape } from "./LayerShape";
 import { anchors, formatPath, moveNode, nearestSegment, parsePath, splitSegment, toggleSmooth, type NodePart, type Seg } from "./pathData";
@@ -8,6 +8,7 @@ import type { Pixels } from "./pixels";
 import { FONTS, LINE_HEIGHT, textSize } from "./textSize";
 import { HANDLES, scaleFromHandle, transformLayer, type HandleName } from "./transform";
 import { anchorPoint, dependentPoint, withGroups, type LinkStatus } from "./links";
+import { inBox } from "./pick";
 import type { Calibration, Layer, Link, PathLayer, TextLayer } from "./types";
 
 export type Tool =
@@ -25,9 +26,11 @@ export type NodeEdit = { id: string; node: number | null };
 type Drag =
   | { mode: "move"; start: Pt; originals: Layer[]; box: Box | null; xs: number[]; ys: number[] }
   | { mode: "handle"; layer: Layer; which: "start" | "end" | "corner" }
-  | { mode: "scale"; handle: HandleName; box: Box; originals: Layer[] }
+  | { mode: "scale"; handle: HandleName; box: Box; off: Pt; originals: Layer[] }
   | { mode: "rotate"; center: Pt; from: number; originals: Layer[] }
   | { mode: "node"; layer: PathLayer; segs: Seg[]; i: number; part: NodePart }
+  /** 끌어서 여러 개 고르기. base 는 Shift 로 이어 고를 때 이미 고른 것, click 은 안 끌고 놓았을 때 고를 것. */
+  | { mode: "marquee"; start: Pt; end: Pt; base: string[]; click: string[] }
   | { mode: "draw"; start: Pt; end: Pt };
 
 interface Props {
@@ -148,7 +151,8 @@ export function Stage(props: Props) {
     return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
   };
   const tolerance = 6 / zoom;
-  const selected = layers.filter((l) => selectedIds.includes(l.id));
+  const chosen = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selected = useMemo(() => layers.filter((l) => chosen.has(l.id)), [layers, chosen]);
   const single = selected.length === 1 ? selected[0] : null;
   const editing = layers.find((l): l is TextLayer => l.id === editingId && l.kind === "text") ?? null;
   const nodeLayer = nodeEdit ? (layers.find((l): l is PathLayer => l.id === nodeEdit.id && l.kind === "path") ?? null) : null;
@@ -163,8 +167,9 @@ export function Stage(props: Props) {
   const showFrame = tool === "select" && !editing && !nodeLayer && frame && !ends && !drag?.mode.startsWith("draw");
 
   const startMove = (p: Pt, ids: string[]) => {
-    const originals = layers.filter((l) => ids.includes(l.id));
-    const others = layers.filter((l) => l.visible && !ids.includes(l.id)).map((l) => layerBox(l, calibration));
+    const moving = new Set(ids);
+    const originals = layers.filter((l) => moving.has(l.id));
+    const others = layers.filter((l) => l.visible && !moving.has(l.id)).map((l) => layerBox(l, calibration));
     const { xs, ys } = snapLines(others, W, H);
     setDrag({ mode: "move", start: p, originals, box: unionBox(originals.map((l) => layerBox(l, calibration))), xs, ys });
   };
@@ -186,7 +191,9 @@ export function Stage(props: Props) {
           const center = { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
           return setDrag({ mode: "rotate", center, from: angle(center, p), originals: selected });
         }
-        return setDrag({ mode: "scale", handle: data.frame as HandleName, box: frame, originals: selected });
+        const [hx, hy] = HANDLES[data.frame as HandleName];
+        const off = { x: p.x - (frame.x + frame.w * hx), y: p.y - (frame.y + frame.h * hy) }; // 손잡이를 잡은 자리만큼 튀지 않게
+        return setDrag({ mode: "scale", handle: data.frame as HandleName, box: frame, off, originals: selected });
       }
       const handle = data.handle as "start" | "end" | "corner" | undefined;
       if (handle && single) return setDrag({ mode: "handle", layer: single, which: handle });
@@ -195,11 +202,17 @@ export function Stage(props: Props) {
       if (nodeLayer && hit?.id === nodeLayer.id) return;
       // 묶인 요소는 묶음 전체를(Alt 를 누르면 그 하나만)
       const picked = hit ? (e.altKey ? [hit.id] : withGroups([hit.id], layers)) : [];
+      // 빈 곳, 그림을 거의 덮는 바탕(아직 안 고른 것), 또는 Ctrl 을 누른 채 끌면 네모 안의 요소를 모두 고른다
+      const under = hit ? layerBox(hit, calibration) : null;
+      const backdrop = under !== null && under.w * under.h > W * H * 0.4 && !chosen.has(hit!.id);
+      if (!hit || backdrop || e.ctrlKey || e.metaKey) {
+        const base = e.shiftKey ? selectedIds : [];
+        return setDrag({ mode: "marquee", start: p, end: p, base, click: [...new Set([...base, ...picked])] });
+      }
       if (e.shiftKey) {
         if (hit) onSelect(selectedIds.includes(hit.id) ? selectedIds.filter((id) => !picked.includes(id)) : [...new Set([...selectedIds, ...picked])]);
         return;
       }
-      if (!hit) return onSelect([]);
       const ids = selectedIds.includes(hit.id) && !e.altKey ? selectedIds : picked;
       onSelect(ids);
       return startMove(p, ids);
@@ -230,6 +243,7 @@ export function Stage(props: Props) {
     onHover(p);
     if (tool === "pen" && pen.length) setCursor(e.shiftKey ? constrain(pen[pen.length - 1], p, "angle") : p);
     if (!drag) return;
+    if (drag.mode === "marquee") return setDrag({ ...drag, end: p });
     if (drag.mode === "draw") return setDrag({ ...drag, end: drawEnd(drag.start, p, e.shiftKey) });
     if (drag.mode === "move") {
       const to = e.shiftKey ? constrain(drag.start, p, "axis") : p;
@@ -252,7 +266,7 @@ export function Stage(props: Props) {
       return onLayers(drag.originals.map((l) => shiftLayer(l, dx, dy)), false);
     }
     if (drag.mode === "scale") {
-      const change = scaleFromHandle(drag.box, drag.handle, p, e.shiftKey, e.altKey);
+      const change = scaleFromHandle(drag.box, drag.handle, { x: p.x - drag.off.x, y: p.y - drag.off.y }, e.shiftKey, e.altKey);
       return onLayers(drag.originals.map((l) => transformLayer(l, change)), false);
     }
     if (drag.mode === "rotate") {
@@ -278,6 +292,10 @@ export function Stage(props: Props) {
     const p = toImage(e);
     setDrag(null);
     setGuides({ vx: null, hy: null });
+    if (drag.mode === "marquee") {
+      const moved = Math.hypot(p.x - drag.start.x, p.y - drag.start.y) * zoom >= 4;
+      return onSelect(moved ? [...new Set([...drag.base, ...inBox(layers, box(drag.start, p), calibration)])] : drag.click);
+    }
     if (drag.mode === "draw") {
       const end = drawEnd(drag.start, p, e.shiftKey);
       const moved = Math.hypot(end.x - drag.start.x, end.y - drag.start.y) * zoom;
@@ -322,7 +340,7 @@ export function Stage(props: Props) {
   const handleRect = (key: string, x: number, y: number, cursor: string) => (
     <rect key={key} data-handle={key} x={x - hs} y={y - hs} width={hs * 2} height={hs * 2} fill="#ffffff" stroke={BLUE} strokeWidth={1 / zoom} style={{ cursor }} />
   );
-  const imageInfo = url ? { url, width: W, height: H } : null;
+  const imageInfo = useMemo(() => (url ? { url, width: W, height: H } : null), [url, W, H]);
   const showHandles = single && tool === "select" && !editing && !nodeLayer;
 
   /** 점 고치기 화면: 끝점(네모) · 조절점(동그라미)과 이어진 선. */
@@ -387,6 +405,8 @@ export function Stage(props: Props) {
     if (!showFrame || !frame) return null;
     const top = { x: frame.x + frame.w / 2, y: frame.y };
     const knob = { x: top.x, y: top.y - 24 / zoom };
+    // 작은 요소는 손잡이에 가려지므로, 손잡이를 바깥으로 빼고 가운데 손잡이는 숨긴다
+    const small = { x: frame.w * zoom < 48, y: frame.h * zoom < 48 };
     return (
       <>
         <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} fill="none" stroke={BLUE} strokeWidth={1.2 / zoom} pointerEvents="none" />
@@ -394,7 +414,9 @@ export function Stage(props: Props) {
         <circle data-frame="rot" cx={knob.x} cy={knob.y} r={hs * 1.1} fill="#ffffff" stroke={BLUE} strokeWidth={1 / zoom} style={{ cursor: "grab" }} />
         {(Object.keys(HANDLES) as HandleName[]).map((k) => {
           const [hx, hy] = HANDLES[k];
-          return <rect key={k} data-frame={k} x={frame.x + frame.w * hx - hs} y={frame.y + frame.h * hy - hs} width={hs * 2} height={hs * 2}
+          if ((hx === 0.5 && small.x) || (hy === 0.5 && small.y)) return null;
+          const dx = small.x || small.y ? (hx - 0.5) * 2 * hs : 0, dy = small.x || small.y ? (hy - 0.5) * 2 * hs : 0;
+          return <rect key={k} data-frame={k} x={frame.x + frame.w * hx + dx - hs} y={frame.y + frame.h * hy + dy - hs} width={hs * 2} height={hs * 2}
             fill="#ffffff" stroke={BLUE} strokeWidth={1 / zoom} style={{ cursor: CURSORS[k] }} />;
         })}
       </>
@@ -404,15 +426,22 @@ export function Stage(props: Props) {
   return (
     <div className="relative" style={{ width: W * zoom, height: H * zoom }}>
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" style={{ imageRendering: zoom >= 2 ? "pixelated" : "auto" }} />
-      <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full touch-none select-none"
+      <svg ref={svg} textRendering="geometricPrecision" viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full touch-none select-none overflow-visible"
         style={{ cursor: tool === "select" ? "default" : tool === "eyedropper" ? "copy" : tool === "text" ? "text" : "crosshair", pointerEvents: panning ? "none" : "auto" }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { onHover(null); setCursor(null); }} onDoubleClick={doubleClick}>
-        {layers.map((l) => (l.id === editing?.id ? null : <LayerShape key={l.id} layer={l} calibration={calibration} image={imageInfo} />))}
+        {/* 그림 밖으로 나간 부분은 내보낼 때처럼 잘라 보이고, 손잡이는 밖에서도 잡을 수 있게 둔다 */}
+        <clipPath id="ie-canvas"><rect width={W} height={H} /></clipPath>
+        <g clipPath="url(#ie-canvas)">
+          {layers.map((l) => (l.id === editing?.id ? null : <LayerShape key={l.id} layer={l} calibration={calibration} image={imageInfo} />))}
+        </g>
         {selected.length > 1 || showFrame ? null : selected.map((l) => {
           if (l.id === editing?.id || l.id === nodeLayer?.id) return null;
           const b = layerBox(l, calibration);
           return <rect key={l.id} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={BLUE} strokeWidth={1 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`} pointerEvents="none" />;
         })}
+        {drag?.mode === "marquee" ? (
+          <rect {...(({ x, y, w, h }) => ({ x, y, width: w, height: h }))(box(drag.start, drag.end))} fill="rgba(79,179,255,0.12)" stroke={BLUE} strokeWidth={1 / zoom} pointerEvents="none" />
+        ) : null}
         {linkMarks()}
         {frameHandles()}
         {showHandles && (single.kind === "line" || single.kind === "arrow") ? (

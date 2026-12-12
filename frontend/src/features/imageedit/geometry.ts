@@ -46,8 +46,21 @@ export function moveLayer(layer: Layer, op: EditOp, W: number, H: number): Layer
     const dst = moveBox(insetBox(layer), op, W, H);
     return { ...layer, sx: src.x, sy: src.y, sw: src.w, sh: src.h, x: dst.x, y: dst.y, w: dst.w };
   }
+  if (layer.kind === "image") {
+    // 가운데를 옮기고, 그림이 뒤집히면 조각도 뒤집고(각도는 반대로), 돌면 각도를 더한다
+    const c = m(layer.x + layer.w / 2, layer.y + layer.h / 2);
+    const next = { ...layer, x: c.x - layer.w / 2, y: c.y - layer.h / 2 };
+    if (op.kind === "flip") return { ...next, rotation: -layer.rotation, ...(op.axis === "h" ? { flip_h: !layer.flip_h } : { flip_v: !layer.flip_v }) };
+    return op.kind === "rotate" ? { ...next, rotation: turnBy(layer.rotation, op.turns * 90) } : next;
+  }
   const p = m(layer.x, layer.y);
   return { ...layer, x: p.x, y: p.y };
+}
+
+/** 각도 더하기(-180 ~ 180). */
+export function turnBy(from: number, deg: number): number {
+  const r = (((from + deg) % 360) + 540) % 360 - 180;
+  return Math.abs(r) < 1e-9 ? 0 : Math.round(r * 100) / 100;
 }
 
 /** 요소를 감싸는 상자(고르기 · 선택 표시 · 정렬 · 연결용). */
@@ -71,6 +84,7 @@ export function layerBox(layer: Layer, cal: Calibration | null): Box {
     return { x: layer.x, y: top, w: Math.max(len, 10), h: layer.y - top };
   }
   if (layer.kind === "inset") return insetBox(layer);
+  if (layer.kind === "image" && layer.rotation) return rotatedBox(layer, layer.x + layer.w / 2, layer.y + layer.h / 2, layer.rotation);
   return { x: layer.x, y: layer.y, w: layer.w, h: layer.h };
 }
 

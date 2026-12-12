@@ -3,7 +3,8 @@
  * 예시를 고르면 고른 요소만 바뀌고, 그림의 나머지는 그대로다. 여러 개를 골랐으면 같은 규칙을 모두에 적용한다.
  */
 import { ellipseD, formatPath, parsePath, pathBox, rectD, shapeD, type Seg, type ShapePreset } from "./pathData";
-import { toPath } from "./transform";
+import { toPath, transformLayer } from "./transform";
+import { layerBox } from "./geometry";
 import type { Layer, PathLayer } from "./types";
 
 /** 색약에도 구분되는 8색(Okabe–Ito). 그림에 이미 쓴 색 다음에 쓴다. */
@@ -156,6 +157,16 @@ export function variantsFor(selected: Layer[], palette: string[], seed = 0): Var
     push("thick", "ds.thick", (l) => (l.kind === "inset" ? { ...l, width: Math.min(500, Math.max(2, l.width * 2)) } : l));
     push("noBorder", "ds.noBorder", (l) => (l.kind === "inset" ? { ...l, width: 0 } : l));
     push("source", first.show_source ? "ds.noSource" : "ds.source", (l) => (l.kind === "inset" ? { ...l, show_source: !first.show_source } : l));
+  }
+  else if (first.kind === "image") {
+    // 픽셀이라 색을 하나씩 바꿀 수는 없고, 비치는 정도와 방향만
+    for (const o of [1, 0.6, 0.3]) push(`fade${o}`, "ds.fade", (l) => ({ ...l, opacity: o }), { percent: Math.round(o * 100) });
+    const turn = (sx: number, sy: number) => (l: Layer): Layer => {
+      const b = layerBox(l, null);
+      return transformLayer(l, { kind: "scale", ox: b.x + b.w / 2, oy: b.y + b.h / 2, sx, sy });
+    };
+    push("flipH", "ie.flipH", turn(-1, 1));
+    push("flipV", "ie.flipV", turn(1, -1));
   }
   // 바뀌는 것이 없는 예시는 뺀다(예: 이미 그 글꼴)
   return out.filter((v) => selected.some((l) => JSON.stringify(v.apply(l)) !== JSON.stringify(l)));

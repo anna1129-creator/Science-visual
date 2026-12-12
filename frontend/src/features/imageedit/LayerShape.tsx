@@ -1,8 +1,22 @@
 "use client";
 
+import { createContext, memo, useContext } from "react";
+import { layerImages } from "@/lib/api/endpoints";
 import { insetBox } from "./geometry";
 import { FONTS, LINE_HEIGHT, textSize } from "./textSize";
-import type { Calibration, Layer, TextLayer } from "./types";
+import type { Calibration, ImageLayer, Layer, TextLayer } from "./types";
+
+/** 그림 조각의 주소를 만들 때 쓸 프로젝트 번호(편집기가 넣어 준다). */
+export const LayerProject = createContext<number | null>(null);
+
+function ImageShape({ layer }: { layer: ImageLayer }) {
+  const project = useContext(LayerProject);
+  if (project === null) return null;
+  const cx = layer.x + layer.w / 2, cy = layer.y + layer.h / 2;
+  const flip = layer.flip_h || layer.flip_v ? ` translate(${cx} ${cy}) scale(${layer.flip_h ? -1 : 1} ${layer.flip_v ? -1 : 1}) translate(${-cx} ${-cy})` : "";
+  return <image href={layerImages.url(project, layer.src)} x={layer.x} y={layer.y} width={layer.w} height={layer.h} preserveAspectRatio="none" opacity={layer.opacity}
+    transform={layer.rotation || flip ? `rotate(${layer.rotation} ${cx} ${cy})${flip}` : undefined} />;
+}
 
 /** 글자: 배경 상자는 서버 bbox pad 0.15 와 같게. */
 function TextShape({ layer }: { layer: TextLayer }) {
@@ -36,7 +50,7 @@ interface Props {
 }
 
 /** 레이어 하나를 SVG 로(서버 내보내기 render.py 와 같은 기준: 글자 (x, y) 는 왼쪽 위, 축척 막대 (x, y) 는 왼쪽 아래). */
-export function LayerShape({ layer, calibration, image }: Props) {
+export const LayerShape = memo(function LayerShape({ layer, calibration, image }: Props) {
   if (!layer.visible) return null;
   const o = layer.opacity;
   if (layer.kind === "text") return <TextShape layer={layer} />;
@@ -56,6 +70,7 @@ export function LayerShape({ layer, calibration, image }: Props) {
       </g>
     );
   }
+  if (layer.kind === "image") return <ImageShape layer={layer} />;
   if (layer.kind === "path") {
     return <path d={layer.d} fill={layer.fill ?? "none"} stroke={layer.width > 0 ? layer.color : "none"} strokeWidth={layer.width}
       strokeDasharray={layer.dash ? `${layer.width * 4} ${layer.width * 3}` : undefined} strokeLinejoin="round" opacity={o} />;
@@ -98,4 +113,4 @@ export function LayerShape({ layer, calibration, image }: Props) {
       ) : null}
     </g>
   );
-}
+});

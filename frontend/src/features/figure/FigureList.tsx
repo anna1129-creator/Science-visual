@@ -24,8 +24,8 @@ export function FigureList() {
   const [opening, setOpening] = useState(false);
   const [canvasSize, setCanvasSize] = useState("1600x1000");
   const fileInput = useRef<HTMLInputElement>(null);
-  const paperInput = useRef<HTMLInputElement>(null);
-  const [vector, setVector] = useState<{ source: VectorSource; name: string } | null>(null);
+  const [vector, setVector] = useState<{ project: number; source: VectorSource; name: string } | null>(null);
+  const [over, setOver] = useState(false);
 
   useEffect(() => {
     void figureApi.all().then(setList, setError);
@@ -36,10 +36,19 @@ export function FigureList() {
     }, setError);
   }, []);
 
+  /** 그림을 넣을 프로젝트. 하나도 없으면 "내 그림"을 만들어 쓴다(처음 온 사람이 막히지 않게). */
+  const ensureProject = async (): Promise<number> => {
+    if (projectId) return projectId;
+    const existing = projects[0] ?? (await projectApi.list())[0];
+    const id = existing?.id ?? (await projectApi.create(t("figure.myProject"))).id;
+    setProjects(await projectApi.list());
+    setProjectId(id);
+    return id;
+  };
+
   const create = async () => {
-    if (!projectId) return;
     try {
-      const figure = await figureApi.create(projectId, name.trim() || "Figure");
+      const figure = await figureApi.create(await ensureProject(), name.trim() || "Figure");
       router.push(`/figure/${figure.id}`);
     } catch (e) {
       setError(e);
@@ -48,13 +57,15 @@ export function FigureList() {
   const names = Object.fromEntries(projects.map((p) => [p.id, p.name]));
   /** 그림 파일 열기: 원본을 올리고(바뀌지 않음) 편집 문서를 만든 뒤 편집기로. */
   const openImage = async (file: File | undefined) => {
-    if (!file || !projectId) return;
+    if (!file) return;
     setOpening(true);
+    setError(null);
     try {
       // PDF · SVG 는 그림 한 장이 아니라 선 · 도형 · 글자를 고칠 수 있는 모양으로 가져온다
       if (/\.(pdf|svg)$/i.test(file.name) || file.type === "application/pdf" || file.type === "image/svg+xml") return await openPaper(file);
-      const asset = await figureApi.upload(projectId, file);
-      const doc = await imageDocs.create(projectId, file.name.replace(/\.[^.]+$/, "") || "Image", asset.id);
+      const project = await ensureProject();
+      const asset = await figureApi.upload(project, file);
+      const doc = await imageDocs.create(project, file.name.replace(/\.[^.]+$/, "") || "Image", asset.id);
       router.push(`/figure/image/${doc.id}`);
     } catch (e) {
       setError(e);
@@ -63,18 +74,16 @@ export function FigureList() {
   };
 
   /** 논문 그림(PDF · SVG): 올리고 → PDF 는 쪽 · 영역 고르기 창, SVG 는 바로 모양으로. */
-  const openPaper = async (file: File | undefined) => {
-    if (!file || !projectId) return;
-    setOpening(true);
-    setError(null);
+  const openPaper = async (file: File) => {
     try {
-      const source = await vectorSources.upload(projectId, file);
+      const project = await ensureProject();
+      const source = await vectorSources.upload(project, file);
       const docName = file.name.replace(/\.[^.]+$/, "") || "Figure";
       if (source.kind === "svg") {
-        const out = await vectorSources.importShapes(projectId, source.sha256, docName, 0, null);
+        const out = await vectorSources.importShapes(project, source.sha256, docName, 0, null);
         return router.push(`/figure/image/${out.doc.id}`);
       }
-      setVector({ source, name: docName });
+      setVector({ project, source, name: docName });
       setOpening(false);
     } catch (e) {
       setError(e);
@@ -84,9 +93,10 @@ export function FigureList() {
 
   /** 빈 캔버스(모식도): 흰 PNG 를 원본으로 올리고 '설명 그림' 문서로 만든 뒤 '글 → 모식도' 탭으로. */
   const openBlank = async () => {
-    if (!projectId) return;
     setOpening(true);
+    setError(null);
     try {
+      const project = await ensureProject();
       const [w, h] = canvasSize.split("x").map(Number);
       const canvas = document.createElement("canvas");
       canvas.width = w;
@@ -95,8 +105,8 @@ export function FigureList() {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, w, h);
       const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error("canvas"))), "image/png"));
-      const asset = await figureApi.upload(projectId, new File([blob], "schematic.png", { type: "image/png" }));
-      const doc = await imageDocs.create(projectId, t("ie.blankName"), asset.id);
+      const asset = await figureApi.upload(project, new File([blob], "schematic.png", { type: "image/png" }));
+      const doc = await imageDocs.create(project, t("ie.blankName"), asset.id);
       await imageDocs.save(doc.id, doc.name, { ...doc.spec, content: "illustration" });
       router.push(`/figure/image/${doc.id}?schematic=1`);
     } catch (e) {
@@ -105,46 +115,50 @@ export function FigureList() {
     }
   };
 
+  const projectPicker = projects.length > 1 ? (
+    <Field label={t("figure.project")}>
+      <Select value={projectId ?? ""} onChange={(e) => setProjectId(Number(e.target.value))}>
+        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </Select>
+    </Field>
+  ) : null;
+
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-3 p-4 text-[13px]">
       <h1 className="text-[16px] font-semibold">{t("nav.figure")}</h1>
-      <section className="flex flex-col gap-2 rounded border border-accent/50 bg-panel p-3">
-        <h2 className="text-[14px] font-semibold">{t("ie.listTitle")}</h2>
-        <p className="text-[12px] text-muted">{t("ie.listIntro")}</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label={t("figure.project")}>
-            <Select value={projectId ?? ""} onChange={(e) => setProjectId(Number(e.target.value))}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Button variant="primary" disabled={!projectId || opening} onClick={() => fileInput.current?.click()}>
-            {opening ? t("common.loading") : t("ie.open")}
-          </Button>
+      {error ? <Notice tone="error">{tError(error)}</Notice> : null}
+      <section className="flex flex-col gap-3 rounded border border-accent/50 bg-panel p-3">
+        <div>
+          <h2 className="text-[14px] font-semibold">{t("ie.listTitle")}</h2>
+          <p className="text-[12px] text-muted">{t("ie.listIntro")}</p>
+        </div>
+        <div className={`flex flex-col items-center gap-2 rounded border-2 border-dashed px-4 py-7 text-center ${over ? "border-accent bg-accent/10" : "border-line"}`}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); if (!opening) void openImage(e.dataTransfer.files[0]); }}>
+          <Button variant="primary" disabled={opening} onClick={() => fileInput.current?.click()}>{opening ? t("vi.uploading") : t("ie.open")}</Button>
+          <p className="text-[12px] text-muted">{t("ie.dropHelp")}</p>
+          <ul className="text-left text-[12px] text-muted">
+            <li>{t("ie.openPdf")}</li>
+            <li>{t("ie.openPhoto")}</li>
+          </ul>
           <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.svg,.pdf" className="hidden" onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             void openImage(file);
           }} />
-          <Button disabled={!projectId || opening} title={t("vi.openHelp")} onClick={() => paperInput.current?.click()}>{t("vi.open")}</Button>
-          <input ref={paperInput} type="file" accept=".pdf,.svg,application/pdf,image/svg+xml" className="hidden" onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void openPaper(file);
-          }} />
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          {projectPicker}
+          <span className="ml-auto" />
           <Field label={t("ie.blankSize")}>
             <Select value={canvasSize} onChange={(e) => setCanvasSize(e.target.value)}>
               {["1600x1000", "1200x1200", "1000x1600", "2400x1000"].map((v) => <option key={v} value={v}>{v.replace("x", " × ")}</option>)}
             </Select>
           </Field>
-          <Button disabled={!projectId || opening} onClick={() => void openBlank()}>{t("ie.blank")}</Button>
+          <Button disabled={opening} onClick={() => void openBlank()}>{t("ie.blank")}</Button>
         </div>
-        <p className="text-[11px] text-muted">{t("vi.openHelp")}</p>
-        {vector && projectId ? (
-          <VectorImport projectId={projectId} source={vector.source} name={vector.name} onCancel={() => setVector(null)}
+        {vector ? (
+          <VectorImport projectId={vector.project} source={vector.source} name={vector.name} onCancel={() => setVector(null)}
             onDone={(id) => router.push(`/figure/image/${id}`)} />
         ) : null}
         {images.length === 0 ? <p className="text-[12px] text-muted">{t("ie.empty")}</p> : (
@@ -159,27 +173,18 @@ export function FigureList() {
           </ul>
         )}
       </section>
+      <h2 className="mt-2 text-[14px] font-semibold">{t("figure.composeTitle")}</h2>
       <p className="text-[12px] text-muted">{t("figure.intro")}</p>
       <div className="flex flex-wrap items-end gap-2 rounded border border-line bg-panel p-3">
-        <Field label={t("figure.project")}>
-          <Select value={projectId ?? ""} onChange={(e) => setProjectId(Number(e.target.value))}>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {projectPicker}
         <Field label={t("common.name")}>
           <TextInput value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Button variant="primary" disabled={!projectId} onClick={() => void create()}>
+        <Button onClick={() => void create()}>
           {t("figure.create")}
         </Button>
       </div>
-      {error ? <Notice tone="error">{tError(error)}</Notice> : null}
-      {list.length === 0 ? <p className="text-muted">{t("figure.empty")}</p> : null}
-      <ul className="divide-y divide-line rounded border border-line bg-panel">
+      {list.length === 0 ? <p className="text-muted">{t("figure.empty")}</p> : <ul className="divide-y divide-line rounded border border-line bg-panel">
         {list.map((f) => (
           <li key={f.id} className="flex items-center gap-2 px-3 py-2">
             <Link className="font-medium text-accent hover:underline" href={`/figure/${f.id}`}>
@@ -192,7 +197,7 @@ export function FigureList() {
             <span className="num ml-auto text-[11px] text-muted">{formatDate(f.updated_at, locale)}</span>
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   );
 }

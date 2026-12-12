@@ -1,5 +1,5 @@
 /** 고른 레이어 크기 바꾸기 · 돌리기 · 뒤집기(Illustrator 처럼 상자 손잡이로). 선 굵기는 그대로 둔다. */
-import { insetBox } from "./geometry";
+import { insetBox, turnBy } from "./geometry";
 import { ellipseD, mapPath, rectD } from "./pathData";
 import type { Layer, PathLayer } from "./types";
 
@@ -28,11 +28,6 @@ export function toPath(layer: Layer): PathLayer | null {
   return null;
 }
 
-const norm = (deg: number) => {
-  const r = ((deg % 360) + 540) % 360 - 180;
-  return Math.abs(r) < 1e-9 ? 0 : Math.round(r * 100) / 100;
-};
-
 export function transformLayer(layer: Layer, c: Change): Layer {
   const f = (x: number, y: number) => applyChange(c, x, y);
   if (layer.kind === "path") return { ...layer, d: mapPath(layer.d, f) };
@@ -47,7 +42,7 @@ export function transformLayer(layer: Layer, c: Change): Layer {
   }
   if (layer.kind === "text") {
     const p = f(layer.x, layer.y);
-    if (c.kind === "rotate") return { ...layer, x: p.x, y: p.y, rotation: norm((layer.rotation ?? 0) + c.deg) };
+    if (c.kind === "rotate") return { ...layer, x: p.x, y: p.y, rotation: turnBy(layer.rotation ?? 0, c.deg) };
     const k = Math.sqrt(Math.abs(c.sx * c.sy));
     return { ...layer, x: p.x, y: p.y, size: Math.max(4, Math.min(2000, layer.size * k)) };
   }
@@ -59,6 +54,15 @@ export function transformLayer(layer: Layer, c: Change): Layer {
     }
     const a = f(b.x, b.y), e = f(b.x + b.w, b.y + b.h);
     return { ...layer, x: Math.min(a.x, e.x), y: Math.min(a.y, e.y), w: Math.max(4, Math.abs(e.x - a.x)) };
+  }
+  if (layer.kind === "image") {
+    const m = f(layer.x + layer.w / 2, layer.y + layer.h / 2);
+    if (c.kind === "rotate") return { ...layer, x: m.x - layer.w / 2, y: m.y - layer.h / 2, rotation: turnBy(layer.rotation, c.deg) };
+    // 돌린 그림은 기울어지지 않게 가로세로 같은 비율로만 키운다
+    const same = Math.sqrt(Math.abs(c.sx * c.sy));
+    const w = Math.max(1, layer.w * (layer.rotation ? same : Math.abs(c.sx))), h = Math.max(1, layer.h * (layer.rotation ? same : Math.abs(c.sy)));
+    return { ...layer, x: m.x - w / 2, y: m.y - h / 2, w, h, rotation: c.sx * c.sy < 0 ? -layer.rotation : layer.rotation,
+      flip_h: c.sx < 0 ? !layer.flip_h : layer.flip_h, flip_v: c.sy < 0 ? !layer.flip_v : layer.flip_v };
   }
   const p = f(layer.x, layer.y);
   return { ...layer, x: p.x, y: p.y };

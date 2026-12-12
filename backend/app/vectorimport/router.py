@@ -3,7 +3,7 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Path as PathParam, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Path as PathParam, Query, Response, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
 from app.config import Settings
@@ -48,6 +48,8 @@ class ImportOut(BaseModel):
     shapes: int
     texts: int
     images: int
+    points: int  # 그림 조각으로 만든 작은 모양
+    traced: int  # 모양으로 가져온 글자
     skipped: int
     truncated: int
 
@@ -109,8 +111,24 @@ async def upload(project_id: int, file: UploadFile = File(...), session: AsyncSe
     return {"sha256": sha256, "kind": kind, "filename": clean_filename(file.filename), "pages": pages}
 
 
+@router.get("/projects/{project_id}/vector-sources/{sha256}/figures")
+async def find_figures(project_id: int, sha256: str = PathParam(pattern=SHA), session: AsyncSession = Depends(get_session),
+                       storage: LocalStorage = Depends(get_storage)):
+    """논문 PDF 에서 그림이 있을 만한 자리들. 못 찾으면 빈 목록(사용자가 직접 고른다)."""
+    await _project(session, project_id)
+    path, kind = _source(storage, sha256)
+    if kind != "pdf":
+        return []
+    try:
+        return await asyncio.to_thread(pdf.figures, path)
+    except pdf.PdfUnsupported:
+        raise api_error(422, "figure_pdf_unsupported") from None
+    except pdf.PdfInvalid:
+        raise api_error(422, "vector_source_invalid") from None
+
+
 @router.get("/projects/{project_id}/vector-sources/{sha256}/pages/{index}.png")
-async def page_preview(project_id: int, index: int, sha256: str = PathParam(pattern=SHA), session: AsyncSession = Depends(get_session),
+async def page_preview(project_id: int, index: int, sha256: str = PathParam(pattern=SHA), size: int = Query(1400, ge=100, le=2400), session: AsyncSession = Depends(get_session),
                        storage: LocalStorage = Depends(get_storage)):
     """PDF 쪽 미리 보기(영역을 고를 때)."""
     await _project(session, project_id)
@@ -118,7 +136,7 @@ async def page_preview(project_id: int, index: int, sha256: str = PathParam(patt
     if kind != "pdf":
         raise api_error(422, "vector_source_invalid")
     try:
-        body = await asyncio.to_thread(pdf.preview_png, path, index)
+        body = await asyncio.to_thread(pdf.preview_png, path, index, size)
     except pdf.PdfUnsupported:
         raise api_error(422, "figure_pdf_unsupported") from None
     except pdf.PdfInvalid:
@@ -126,19 +144,42 @@ async def page_preview(project_id: int, index: int, sha256: str = PathParam(patt
     return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
+@router.get("/projects/{project_id}/vector-sources/{sha256}/region.png")
+async def region_preview(project_id: int, sha256: str = PathParam(pattern=SHA), page: int = Query(0, ge=0, le=10_000), x: float = Query(0, ge=0, le=1),
+                         y: float = Query(0, ge=0, le=1), w: float = Query(1, gt=0, le=1), h: float = Query(1, gt=0, le=1), width: int = Query(1600, ge=100, le=3000),
+                         session: AsyncSession = Depends(get_session), storage: LocalStorage = Depends(get_storage)):
+    """원본에서 가져온 영역 그대로(편집기의 원본 보기)."""
+    await _project(session, project_id)
+    path, kind = _source(storage, sha256)
+    if kind == "svg":  # 화면이 img 로만 쓴다. 주소를 직접 열어도 스크립트가 돌지 않게 막는다
+        return Response(await asyncio.to_thread(path.read_bytes), media_type="image/svg+xml",
+                        headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox", "Cache-Control": "private, max-age=3600"})
+    try:
+        body = await asyncio.to_thread(pdf.region_png, path, page, (x, y, w, h), width)
+    except pdf.PdfUnsupported:
+        raise api_error(422, "figure_pdf_unsupported") from None
+    except pdf.PdfInvalid:
+        raise api_error(422, "vector_page_unknown", page=page + 1) from None
+    return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.post("/projects/{project_id}/vector-sources/{sha256}/import", status_code=201, response_model=ImportOut)
 async def import_shapes(project_id: int, body: ImportIn, sha256: str = PathParam(pattern=SHA), session: AsyncSession = Depends(get_session),
                         storage: LocalStorage = Depends(get_storage)):
-    """고른 쪽(영역)의 모양을 레이어로 꺼내 편집 문서를 만든다. 바탕 그림(바탕색 + 그림 속 사진)은 새 이미지로 보관."""
+    """고른 쪽(영역)의 모양을 레이어로 꺼내 편집 문서를 만든다. 바탕 그림(바탕색)과 그림 조각(사진 · 점이 많은 부분)은 새 이미지로 보관."""
     await _project(session, project_id)
     path, kind = _source(storage, sha256)
 
+    region = (body.region.x, body.region.y, min(body.region.w, 1 - body.region.x), min(body.region.h, 1 - body.region.y)) if body.region and kind == "pdf" else None
+
     def run():
         if kind == "pdf":
-            region = (body.region.x, body.region.y, min(body.region.w, 1 - body.region.x), min(body.region.h, 1 - body.region.y)) if body.region else None
             got = pdf.extract(path, body.page, region)
         else:
             got = svg.extract(path.read_bytes())
+        for layer in got.layers:
+            if layer["kind"] == "image":
+                layer["src"], _ = storage.save_bytes(layer.pop("png"))
         return got, shapes.base_png(got)
 
     try:
@@ -151,8 +192,10 @@ async def import_shapes(project_id: int, body: ImportIn, sha256: str = PathParam
         raise api_error(422, "vector_source_invalid") from None
     if not got.layers and not got.images:
         raise api_error(422, "vector_nothing_found")
+    origin = {"sha256": sha256, "page": body.page if kind == "pdf" else 0, "region": region and list(region), "points": got.points, "traced": got.traced,
+              "skipped": got.skipped, "truncated": got.truncated}
     try:
-        spec = ImageEditSpec.model_validate({"content": "illustration", "layers": got.layers, "dpi": got.dpi}).model_dump()
+        spec = ImageEditSpec.model_validate({"content": "illustration", "layers": got.layers, "dpi": got.dpi, "origin": origin}).model_dump()
     except ValidationError:
         raise api_error(422, "vector_import_failed") from None
     base_sha, size = await asyncio.to_thread(storage.save_bytes, png)
@@ -164,5 +207,6 @@ async def import_shapes(project_id: int, body: ImportIn, sha256: str = PathParam
     session.add(doc)
     await session.commit()
     texts = sum(1 for layer in got.layers if layer["kind"] == "text")
-    return {"doc": ImageDocOut.model_validate(doc), "shapes": len(got.layers) - texts, "texts": texts, "images": len(got.images),
-            "skipped": got.skipped, "truncated": got.truncated}
+    images = sum(1 for layer in got.layers if layer["kind"] == "image")
+    return {"doc": ImageDocOut.model_validate(doc), "shapes": len(got.layers) - texts - images, "texts": texts, "images": images + len(got.images),
+            "points": got.points, "traced": got.traced, "skipped": got.skipped, "truncated": got.truncated}

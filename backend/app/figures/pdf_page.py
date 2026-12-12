@@ -6,6 +6,8 @@ PDF 를 그리는 데 pypdfium2(무료, Apache-2.0 / BSD-3)를 쓴다. 설치되
 import io
 from pathlib import Path
 
+from app.pdfium import one_at_a_time
+
 DPI = 300
 MAX_SIDE = 6000  # 큰 판형 PDF 가 너무 큰 그림이 되지 않게
 
@@ -23,6 +25,7 @@ def is_pdf(path: Path) -> bool:
         return f.read(5) == b"%PDF-"
 
 
+@one_at_a_time
 def first_page_png(path: Path) -> tuple[bytes, int, int]:
     """첫 쪽을 흰 바탕 PNG 로(긴 변 MAX_SIDE 이하). (PNG 바이트, 가로, 세로)."""
     try:

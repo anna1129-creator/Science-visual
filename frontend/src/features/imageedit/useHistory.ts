@@ -42,6 +42,9 @@ export function useHistory<T>(initial: T, limit = 100) {
     set(next);
   }, []);
 
+  /** 기록 없이 값만 고치기(안내를 닫음처럼 되돌릴 것이 아닌 것). */
+  const amend = useCallback((next: T) => set(next), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const undo = useCallback(() => {
     settle();
     const prev = past.current.at(-1);
@@ -69,5 +72,5 @@ export function useHistory<T>(initial: T, limit = 100) {
     set(next);
   }, []);
 
-  return { value, commit, live, settle, undo, redo, reset, canUndo: past.current.length > 0, canRedo: future.current.length > 0, get: () => current.current };
+  return { value, commit, live, settle, amend, undo, redo, reset, canUndo: past.current.length > 0, canRedo: future.current.length > 0, get: () => current.current };
 }

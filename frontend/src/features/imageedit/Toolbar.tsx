@@ -25,7 +25,7 @@ export function Toolbar({ tool, locked, color, onTool, onColor, onHelp }: {
 }) {
   const { t } = useI18n();
   return (
-    <aside className="flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-line bg-panel py-1.5">
+    <aside className="flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden border-r border-line bg-panel py-1.5">
       {GROUPS.map((g, gi) => (
         <div key={g.key} className={`flex flex-col items-center gap-0.5 ${gi ? "mt-1 border-t border-line pt-1.5" : ""}`}>
           {g.tools.map((k) => {

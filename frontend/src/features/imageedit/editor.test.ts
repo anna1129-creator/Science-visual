@@ -40,7 +40,8 @@ describe("options bar style", () => {
 
   it("shows the keys of the chosen kinds in a fixed order", () => {
     expect(visibleKeys(["line"])).toEqual(["color", "width", "dash", "opacity"]);
-    expect(visibleKeys(["text", "line"])).toEqual(["color", "width", "dash", "size", "font", "bold", "italic", "background", "opacity"]);
+    expect(visibleKeys(["text", "line"])).toEqual(["color", "opacity"]); // 섞어 고르면 모두에 있는 것만
+    expect(visibleKeys(["line", "path", "image"])).toEqual(["color", "width", "dash", "opacity"]);
   });
 
   it("reads from the first layer that has the key, else the default", () => {
