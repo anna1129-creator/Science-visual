@@ -9,6 +9,7 @@ import { SHAPES, type ShapePreset } from "./pathData";
 import { Popup } from "./Popup";
 import { SelectSame } from "./SelectSame";
 import type { Tool } from "./Stage";
+import { baseColor, isShaded } from "./shade";
 import { styleValue, TOOL_KIND, visibleKeys, type Style, type StyleKey } from "./style";
 import type { FontKey, Layer } from "./types";
 
@@ -134,7 +135,8 @@ export function OptionsBar({ tool, layers, selected, onSelect, style, unit, node
   const toolKind = TOOL_KIND[tool];
   const kinds = selected.length ? [...new Set(selected.map((l) => l.kind))] : toolKind ? [toolKind] : [];
   const keys = visibleKeys(kinds);
-  const v = <K extends StyleKey>(k: K) => styleValue(selected, style, k) as Style[K];
+  const shaded = isShaded(selected);
+  const v = <K extends StyleKey>(k: K) => (shaded && k === "fill" ? baseColor(selected) : styleValue(selected, style, k)) as Style[K];
   const set = (k: StyleKey, value: Style[StyleKey], final = true) => onStyle(k, value, final);
   const single = selected.length === 1 ? selected[0] : null;
   const textTarget = selected.find((l) => l.kind === "text");
@@ -145,7 +147,7 @@ export function OptionsBar({ tool, layers, selected, onSelect, style, unit, node
         {selected.length ? (single ? t(`ie.kind.${single.kind}` as MessageKey) : t("ie.selectedMany", { count: selected.length })) : t(`ie.tool.${tool}` as MessageKey)}
       </span>
       {keys.length ? <Sep /> : <span className="truncate text-muted">{t(`ie.toolHelp.${tool}` as MessageKey)}</span>}
-      {keys.includes("color") ? <ColorChip label={t("ie.color")} value={v("color")} onChange={(c) => c && set("color", c)} /> : null}
+      {keys.includes("color") && !shaded ? <ColorChip label={t("ie.color")} value={v("color")} onChange={(c) => c && set("color", c)} /> : null}
       {keys.includes("width") ? <Num label={t("ie.width")} value={v("width")} min={0} max={500} onLive={(x) => set("width", x, false)} onDone={onSettle} /> : null}
       {keys.includes("head") ? <Num label={t("ie.head")} value={v("head")} min={0} max={1000} onLive={(x) => set("head", x, false)} onDone={onSettle} /> : null}
       {keys.includes("dash") ? <Flag on={v("dash")} title={t("ie.dash")} onClick={() => set("dash", !v("dash"))}>┄</Flag> : null}

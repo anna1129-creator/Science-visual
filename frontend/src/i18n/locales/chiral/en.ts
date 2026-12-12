@@ -293,6 +293,7 @@ export const chiralEn = {
   "paper.loadPrevious": "Load the saved result (free)",
   "paper.readAgain": "Read again (check cost)",
   "error.paper_read_not_found": "That saved reading was not found in the library.",
+  "error.paper_figure_empty": "This reading has no steps or values to draw.",
   "paper.about": "Sends the PDF to the AI and asks for the structure values and synthesis steps, each with its page and a quote. The server checks every quote against the PDF text. Nothing changes until you press Apply. The PDF is not stored; the send log keeps only the file name and fingerprint.",
   "paper.noKey": "No API key yet. Put GEMINI_API_KEY (or ANTHROPIC_API_KEY) in backend/.env and restart the server.",
   "paper.file": "Paper (PDF, up to 32 MB)",

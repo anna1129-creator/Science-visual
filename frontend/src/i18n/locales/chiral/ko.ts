@@ -294,6 +294,7 @@ export const chiralKo: Record<keyof typeof chiralEn, string> = {
   "paper.loadPrevious": "보관함 결과 불러오기 (무료)",
   "paper.readAgain": "다시 읽기 (요금 확인)",
   "error.paper_read_not_found": "보관함에서 그 읽기 결과를 찾지 못했어요.",
+  "error.paper_figure_empty": "이 읽기에는 그림으로 그릴 단계나 값이 없어요.",
   "paper.about": "PDF 를 AI(Gemini 또는 Claude)에 보내 구조 값과 합성 단계를 쪽 번호 · 인용 문장과 함께 받아요. 서버가 인용마다 PDF 원문에 정말 있는지 확인해요. [적용]을 누르기 전에는 아무것도 바뀌지 않아요. PDF 는 저장하지 않고, 보낸 기록에는 파일 이름과 지문만 남아요.",
   "paper.noKey": "아직 API 키가 없어요. backend/.env 에 GEMINI_API_KEY(또는 ANTHROPIC_API_KEY)를 넣고 서버를 다시 켜 주세요.",
   "paper.file": "논문 (PDF, 32 MB 까지)",

@@ -386,6 +386,13 @@ export const layerImages = {
 };
 
 /** 그림 파일 편집(원본 + 편집 목록). 원본은 figures.upload 로 올린 이미지. */
+/** 읽은 논문의 내용으로 그린 그림(AI 호출 없음). */
+export const paperFigures = {
+  previewUrl: (sha256: string, readId: string) => url(`/papers/library/${sha256}/reads/${readId}/figure.png`),
+  create: (sha256: string, readId: string, projectId: number) =>
+    sendJson<ImageDoc>(`/papers/library/${sha256}/reads/${readId}/figure`, "POST", { project_id: projectId }),
+};
+
 export const imageDocs = {
   all: () => request<ImageDoc[]>("/image-docs"),
   create: (projectId: number, name: string, assetId: number) => sendJson<ImageDoc>(`/projects/${projectId}/image-docs`, "POST", { name, asset_id: assetId }),

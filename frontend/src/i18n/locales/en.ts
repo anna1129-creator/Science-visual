@@ -1399,6 +1399,7 @@ export const en = {
   "figure.myProject": "My figures",
   "figure.composeTitle": "Combine several images into one figure",
   "figure.project": "Project",
+  "figure.saveTo": "Save in project",
   "figure.create": "New figure",
   "figure.empty": "No figures yet.",
   "figure.width": "Width (mm)",

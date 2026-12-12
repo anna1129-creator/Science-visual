@@ -14,6 +14,7 @@ import type { Project } from "@/lib/api/types";
 import { alignLayers, layerBox, moveLayer, newId, nextPanelLetter, niceLength, shiftLayer, unionBox, type Box } from "./geometry";
 import { LayerProject } from "./LayerShape";
 import { OptionsBar } from "./OptionsBar";
+import { isShaded, reshade } from "./shade";
 import { CompareBar, ImportNotice, OriginalOverlay } from "./OriginView";
 import { reorder } from "./pick";
 import { AdjustPanel } from "./panels/AdjustPanel";
@@ -299,7 +300,10 @@ export function ImageEditor({ docId }: { docId: number }) {
   };
   const setStyleValue = (key: StyleKey, value: Style[StyleKey], final: boolean) => {
     setStyle((s) => ({ ...s, [key]: value }));
-    if (selected.length) updateLayers(selected.map((l) => withStyle(l, key, value)), final);
+    if (!selected.length) return;
+    // 명암이 있는 입체 그림은 칠 · 색을 바꿔도 밝고 어두운 차이를 지킨다
+    const shade = (key === "fill" || key === "color") && typeof value === "string" && isShaded(selected) ? reshade(selected, value) : null;
+    updateLayers(selected.map((l) => (shade ? shade(l) : withStyle(l, key, value))), final);
   };
   /** 글자 고치기 끝: 비었으면 지운다. */
   const finishText = (id: string | null) => {

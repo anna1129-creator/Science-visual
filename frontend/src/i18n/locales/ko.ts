@@ -1400,6 +1400,7 @@ export const ko: Messages = {
   "figure.myProject": "내 그림",
   "figure.composeTitle": "여러 그림을 한 장으로 모으기",
   "figure.project": "프로젝트",
+  "figure.saveTo": "저장할 프로젝트",
   "figure.create": "새 그림",
   "figure.empty": "아직 그림이 없어요.",
   "figure.width": "너비(mm)",

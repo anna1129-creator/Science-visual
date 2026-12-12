@@ -9,6 +9,7 @@ import { figures as figureApi, imageDocs, projects as projectApi, vectorSources,
 import type { ImageDoc } from "@/features/imageedit/types";
 import type { FigureInfo, ProjectSummary } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
+import { PaperFigures } from "./PaperFigures";
 import { VectorImport } from "./VectorImport";
 
 /** 논문 그림 목록 · 새 그림. */
@@ -116,7 +117,7 @@ export function FigureList() {
   };
 
   const projectPicker = projects.length > 1 ? (
-    <Field label={t("figure.project")}>
+    <Field label={t("figure.saveTo")}>
       <Select value={projectId ?? ""} onChange={(e) => setProjectId(Number(e.target.value))}>
         {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select>
@@ -127,7 +128,8 @@ export function FigureList() {
     <div className="mx-auto flex max-w-4xl flex-col gap-3 p-4 text-[13px]">
       <h1 className="text-[16px] font-semibold">{t("nav.figure")}</h1>
       {error ? <Notice tone="error">{tError(error)}</Notice> : null}
-      <section className="flex flex-col gap-3 rounded border border-accent/50 bg-panel p-3">
+      <PaperFigures images={images} projects={projects} projectFor={ensureProject} onError={setError} />
+      <section className="flex flex-col gap-3 rounded border border-line bg-panel p-3">
         <div>
           <h2 className="text-[14px] font-semibold">{t("ie.listTitle")}</h2>
           <p className="text-[12px] text-muted">{t("ie.listIntro")}</p>

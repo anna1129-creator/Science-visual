@@ -2,6 +2,17 @@ import type { imageeditEn } from "./en";
 
 /** 그림 파일 편집기 화면 · 오류. */
 export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
+  "pf.title": "논문으로 그림 그리기",
+  "pf.intro": "읽은 논문의 단계 · 값 · 비교로 그린 그림이에요. 누르면 열리고, 모양 · 글자 · 화살표를 하나씩 고칠 수 있어요. 돈이 들지 않아요.",
+  "pf.open": "{title} 그림 열기",
+  "pf.edit": "이 그림 고치기",
+  "pf.continue": "이어서 고치기",
+  "pf.again": "처음부터 새로 그리기",
+  "pf.drawing": "읽은 내용으로 그리는 중이에요…",
+  "pf.noPreview": "미리 보기를 그리지 못했어요.",
+  "pf.readNew": "새 논문 PDF 읽기",
+  "pf.reading": "논문을 읽고 있어요. 몇 분 걸려요…",
+  "pf.readNewHelp": "AI 가 읽는 요금을 먼저 보여 드리고, 승인해야 읽어요. 이미 읽은 논문은 바로 그려요.",
   "ie.listTitle": "그림 파일 고치기",
   "ie.listIntro": "논문 그림을 열어 색 · 글자 · 모양을 고치고 논문용 파일로 내보내요. 원본 파일은 바뀌지 않아요.",
   "ie.open": "파일 고르기",
@@ -227,7 +238,7 @@ export const imageeditKo: Record<keyof typeof imageeditEn, string> = {
   "ft.make": "만들기 (요금 확인)",
   "ft.sources": "글에서 온 값 {verified} / {total} 개가 원문과 맞아요",
   "ft.sceneInstruction": "(선택) 예) 금 나노막대만, 천천히 돌게",
-  "ie.blank": "빈 캔버스(모식도)",
+  "ie.blank": "빈 종이에 직접 그리기",
   "ie.blankSize": "캔버스 크기(px)",
   "ie.blankName": "모식도",
   "ft.sceneTab": "글 → 장면",

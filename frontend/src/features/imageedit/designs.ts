@@ -5,10 +5,14 @@
 import { ellipseD, formatPath, parsePath, pathBox, rectD, shapeD, type Seg, type ShapePreset } from "./pathData";
 import { toPath, transformLayer } from "./transform";
 import { layerBox } from "./geometry";
+import { baseColor, isShaded, reshade } from "./shade";
 import type { Layer, PathLayer } from "./types";
 
 /** 색약에도 구분되는 8색(Okabe–Ito). 그림에 이미 쓴 색 다음에 쓴다. */
 export const SAFE = ["#000000", "#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#f0e442"];
+
+/** 입체 그림에 대 볼 금속 색(금 · 은 · 구리). */
+const METALS = ["#f9e6ac", "#d5dbe6", "#d08a5e"];
 
 export type Variant = {
   key: string;
@@ -129,17 +133,23 @@ export function variantsFor(selected: Layer[], palette: string[], seed = 0): Var
     push("dash", first.dash ? "ds.solidLine" : "ds.dashed", (l) => (l.kind === "line" || l.kind === "arrow" ? { ...l, dash: !first.dash } : l));
     if (first.kind === "arrow") push("bigHead", "ds.bigHead", (l) => (l.kind === "arrow" ? { ...l, head: Math.min(1000, l.head * 1.6) } : l));
   } else if (first.kind === "path" || first.kind === "rect" || first.kind === "ellipse") {
-    colors.forEach((c) => push(`color${c}`, "ds.color", (l) => recolor(l, c), { color: c }));
+    // 명암이 있는 입체 그림은 밝고 어두운 차이를 지키며 색만 바꾼다(검정은 명암이 사라져서 빼고)
+    const shaded = isShaded(selected);
+    if (shaded) {
+      const own = new Set(selected.flatMap((l) => [("fill" in l && l.fill) || "", "color" in l ? l.color : ""]).map((c) => c.toLowerCase()));
+      candidateColors(baseColor(selected), [...METALS, ...SAFE.slice(1)].filter((c) => !own.has(c)), seed, 6).filter((c) => c !== "#000000")
+        .forEach((c) => push(`color${c}`, "ds.color", reshade(selected, c), { color: c }));
+    } else colors.forEach((c) => push(`color${c}`, "ds.color", (l) => recolor(l, c), { color: c }));
     const filled = first.fill !== null;
     if (filled) push("outline", "ds.outline", (l) => (l.kind === "path" || l.kind === "rect" || l.kind === "ellipse" ? { ...l, fill: null, width: Math.max(l.width, 2) } : l));
-    if (!filled || !same(first.fill, first.color)) push("solid", "ds.solid", (l) => (l.kind === "path" || l.kind === "rect" || l.kind === "ellipse" ? { ...l, fill: l.color } : l));
+    if (!shaded && (!filled || !same(first.fill, first.color))) push("solid", "ds.solid", (l) => (l.kind === "path" || l.kind === "rect" || l.kind === "ellipse" ? { ...l, fill: l.color } : l));
     if (!filled || same(first.fill, first.color)) push("light", "ds.light", (l) => (l.kind === "path" || l.kind === "rect" || l.kind === "ellipse" ? { ...l, fill: lighten(l.color, 0.7), width: Math.max(l.width, 2) } : l));
     if (first.width > 0) {
       push("thin", "ds.thin", (l) => (stroked(l) ? ({ ...l, width: Math.max(0.5, l.width * 0.5) } as Layer) : l));
       push("thick", "ds.thick", (l) => (stroked(l) ? ({ ...l, width: Math.min(500, l.width * 2) } as Layer) : l));
     }
     if (first.kind === "path") push("dash", first.dash ? "ds.solidLine" : "ds.dashed", (l) => (l.kind === "path" ? { ...l, dash: !first.dash } : l));
-    if (closedShapes(selected)) {
+    if (!shaded && closedShapes(selected)) {
       for (const shape of ["ellipse", "rect", "rounded", "triangle", "diamond", "hexagon", "star"] as const) {
         if ((shape === "ellipse" && first.kind === "ellipse") || (shape === "rect" && first.kind === "rect")) continue;
         push(`shape${shape}`, shape === "ellipse" || shape === "rect" ? `ds.shape.${shape}` : `ie.shape.${shape}`, (l) => swapShape(l, shape));

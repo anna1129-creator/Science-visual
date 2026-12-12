@@ -102,6 +102,8 @@ export interface ImageEditSpec {
   calibration: Calibration | null;
   dpi: number;
   origin?: Origin | null;
+  /** 읽은 논문에서 그린 그림이면 어느 논문의 어느 읽기인지. */
+  paper?: { sha256: string; read_id: string } | null;
 }
 
 export interface ImageDoc {
