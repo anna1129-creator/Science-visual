@@ -57,7 +57,7 @@ def built_of(structure: dict, show: tuple[str, ...] | None = None, hand: str | N
     from app.composed.schema import Composed
     from app.composed.variants import changed
 
-    raw = {**changed(Composed.model_validate(structure), hand, values=values, material=material), "resolution": fine}
+    raw = {**changed(Composed.model_validate(structure), hand, values=values, material=material, among=show), "resolution": fine}
     if show is not None:
         raw["show"] = list(show)
     return _built(json.dumps({"structure": raw}, sort_keys=True))
@@ -222,7 +222,7 @@ def art(sheet: Sheet, structure: dict, a: dict) -> str:
             from app.composed.schema import Composed
             from app.composed.variants import changed
 
-            return look(sheet, state, changed(Composed.model_validate(structure), hand, values=values, material=a.get("metal")), hand, x, y, r, name)
+            return look(sheet, state, changed(Composed.model_validate(structure), hand, values=values, material=a.get("metal"), among=state.parts), hand, x, y, r, name)
         built = built_of(structure, state.parts, hand, values, a.get("metal"), fine=88 if a.get("alone") else 56)
         frame = (vz.frame_of(built, *(view or ()))[0], a["half"]) if a.get("half") else None
         return assembly(sheet, built, x, y, r, frame, name, view)

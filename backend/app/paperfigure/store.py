@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.papers import library
 
-VERSION = 4  # 그리는 방법이 바뀌면 올린다(예전 것은 다시 그림)
+VERSION = 5  # 그리는 방법이 바뀌면 올린다(예전 것은 다시 그림)
 PREVIEW_WIDTH = 1000
 _one = threading.Lock()
 _scene = threading.Lock()  # 장면 하나 다시 그리기는 미리 보기들을 기다리지 않는다

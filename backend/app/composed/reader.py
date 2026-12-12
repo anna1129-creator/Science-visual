@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from app.composed import expr
 from app.composed.build import build
-from app.composed.schema import Composed, Part, Value
+from app.composed.schema import DIMS, REPEAT_DIMS, Composed, Part, Value
 
 BASES = ("stated_in_text", "measured_from_figure", "assumed")
 
@@ -95,10 +95,33 @@ def _value(raw: dict) -> Value:
                  page=page if basis != "assumed" and page > 0 else None, quote=str(raw.get("quote") or "")[:600] if basis != "assumed" else "")
 
 
+_REMARKS = {"label", "name", "id", "note", "notes", "comment", "description"}
+
+
+def _tidy(item, table: dict = DIMS):
+    """AI 가 칸 자리를 틀린 것만 바로잡는다: 치수를 dims 밖에 적었으면 안으로, 설명 칸은 뺀다. 모양이 달라질 수 있는 다른 모르는 칸은 두어 검사에서 걸리게 한다."""
+    if not isinstance(item, dict) or item.get("kind") not in table:
+        return item
+    need, extra = table[item["kind"]]
+    out = {k: v for k, v in item.items() if v is not None and k not in _REMARKS}
+    stray = {k: out.pop(k) for k in (*need, *extra) if k in out}
+    if stray:
+        out["dims"] = {**stray, **(out.get("dims") or {})}
+    if isinstance(out.get("repeats"), list):
+        out["repeats"] = [_tidy(r, REPEAT_DIMS) for r in out["repeats"]]
+    return out
+
+
 def _part(raw: dict) -> Part:
     shape = json.loads(raw.get("shape_json") or "{}")
     if not isinstance(shape, dict):
         raise ValueError("shape_json is not an object")
+    for key in ("solid", "join", "cuts", "within", "repeats"):
+        table = REPEAT_DIMS if key == "repeats" else DIMS
+        if isinstance(shape.get(key), list):
+            shape[key] = [_tidy(s, table) for s in shape[key]]
+        elif key != "repeats":
+            shape[key] = _tidy(shape.get(key), table)
     color, finish, page = raw.get("color") or None, raw.get("finish"), raw.get("page") or 0
     opacity = float(raw.get("opacity") or 1)
     return Part.model_validate({

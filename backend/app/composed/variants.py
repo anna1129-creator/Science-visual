@@ -7,15 +7,17 @@ from app.composed.schema import Composed
 
 
 def changed(composed: Composed, handedness: str | None = None, *, material: str | None = None, values: dict[str, float] | None = None,
-            **_other) -> dict:
-    """바꾼 구조(dict). material 은 금속 부품의 물질을 바꾼다(금속이 여럿이면 처음 나오는 금속과 같은 부품들)."""
+            among: tuple[str, ...] | list[str] | None = None, **_other) -> dict:
+    """바꾼 구조(dict). material 은 금속 부품의 물질을 바꾼다. 금속이 여럿이면 지금 보이는 부품(among, 없으면 완성품) 가운데 마지막(바깥) 금속이 주인공이라
+    그 금속만 바꾸고, 속의 씨앗 같은 다른 금속은 둔다."""
     out = composed.model_dump()
     if handedness:
         out["handedness"] = handedness
     if material:
-        first = next((m for m in (metal_of(p.material) for p in composed.parts) if m), None)
+        here = set(among or composed.show or ()) or {p.id for p in composed.parts}
+        main = next((m for m in (metal_of(p.material) for p in reversed(composed.parts) if p.id in here) if m), None)
         for part in out["parts"]:
-            if first and metal_of(part["material"]) == first:
+            if main and metal_of(part["material"]) == main:
                 part.update(material=material, color=None)
     for item in out["values"]:
         if values and item["name"] in values and item["value"] != values[item["name"]]:

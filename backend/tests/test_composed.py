@@ -12,6 +12,7 @@ from app.chiral import builders
 from app.composed import expr, reader, repeat
 from app.composed.examples import EXAMPLES, example
 from app.composed.schema import Composed
+from app.composed.variants import changed
 from app.papers import extract
 from app.storyboard import build as sb_build
 from app.storyboard.schema import Storyboard
@@ -152,6 +153,27 @@ def test_invented_quote_is_not_verified():
 def test_nothing_usable_gives_no_structure():
     composed, notes = reader.to_composed({"values": [], "parts": [{"id": "x", "shape_json": "not json"}]})
     assert composed is None and notes
+
+
+def test_sizes_written_outside_dims_are_moved_in_and_the_raw_answer_is_kept():
+    """AI 가 치수를 dims 밖에 적어도 부품을 버리지 않는다. 모르는 칸은 그대로 걸린다."""
+    ball = {"solid": {"kind": "sphere", "radius": 50, "label": "mold"}, "cuts": [
+        {"kind": "sphere", "dims": {"radius": 3}, "note": "pore", "repeats": [{"kind": "on_sphere", "count": 30, "dims": {"radius": 50}}]}]}
+    raw = {"values": [], "parts": [{"id": "mold", "shape_json": json.dumps(ball)},
+                                   {"id": "odd", "shape_json": json.dumps({"solid": {"kind": "sphere", "dims": {"radius": 5}, "rotate": 30}})}]}
+    composed, notes = reader.to_composed(raw)
+    assert [p.id for p in composed.parts] == ["mold"] and composed.parts[0].cuts[0].repeats[0].dims == {"count": 30, "radius": 50}
+    assert [n["code"] for n in notes] == ["structure_part_dropped"] and "rotate" in notes[0]["problem"]
+    result = read(SOLAR_CELL)
+    assert result["raw"] == SOLAR_CELL
+    assert read(result["raw"])["structure"] == result["structure"]
+
+
+def test_changing_the_metal_changes_the_finished_one_not_the_template_or_the_seed():
+    ball = lambda i, r, m: {"id": i, "material": m, "solid": solid("sphere", {"radius": r})}  # noqa: E731
+    composed = Composed.model_validate({"parts": [ball("template", 9, "Au"), ball("seed", 3, "Au"), ball("shell", 9, "Ag")], "show": ["seed", "shell"]})
+    metals = lambda **k: [p["material"] for p in changed(composed, material="Pt", **k)["parts"]]  # noqa: E731
+    assert metals() == ["Au", "Au", "Pt"] and metals(among=["template"]) == ["Pt", "Pt", "Ag"]
 
 
 # --- 영상 ---

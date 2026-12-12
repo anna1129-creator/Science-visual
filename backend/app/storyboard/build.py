@@ -57,7 +57,7 @@ def structure_for(sb: Storyboard, warnings: list[dict], **override) -> dict:
     """주인공 구조(모형 기본값 + 줄거리 값). 모형에 없는 이름은 무시하고 알린다."""
     if sb.subject.model == "composed":
         try:
-            return composed_variants.changed(sb.subject.composed, sb.subject.handedness, **{k: v for k, v in override.items() if not k.startswith("_")})
+            return composed_variants.changed(sb.subject.composed, sb.subject.handedness, among=composed_variants.final_parts(sb), **{k: v for k, v in override.items() if not k.startswith("_")})
         except ValueError as exc:
             raise StoryboardError("storyboard_bad_structure", message=str(exc)[:300]) from exc
     base = {"model": sb.subject.model, "material": sb.subject.material, "handedness": sb.subject.handedness, **DETAIL.get(sb.subject.model, {})}

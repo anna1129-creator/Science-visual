@@ -214,6 +214,8 @@ async def extract_google(client, model: str, pdf: bytes, focus: str) -> dict:
 
 def finish(result: dict, pdf: bytes, usage: dict, model: str, request_id) -> dict:
     """인용 대조 · 줄거리 검사 · 사용량(두 공급자 공통)."""
+    # AI 가 적은 그대로도 남긴다: 검사 방법을 고치면 돈을 다시 내지 않고 finish(raw) 로 되살린다
+    raw = json.loads(json.dumps(result))
     result.setdefault("values", [])
     result.setdefault("steps", [])
     pages = quotes.page_texts(pdf)
@@ -233,6 +235,7 @@ def finish(result: dict, pdf: bytes, usage: dict, model: str, request_id) -> dic
     result["model"] = model
     result["request_id"] = request_id
     result["prompt_version"] = PROMPT_VERSION
+    result["raw"] = raw
     return result
 
 

@@ -49,6 +49,7 @@ def save_read(storage_dir: Path, *, sha256: str, file: str, pages: int, kind: st
         "verified_count": sum(1 for v in values if v.get("verified")),
         "structure_notes": result.get("structure_notes") or [],
         "result": {k: result.get(k) for k in ("values", "structure", "structure_notes", "steps", "storyboard", "storyboard_error", "storyboard_quotes", "usage", "model", "prompt_version")},
+        "raw": result.get("raw"),
     }
     (base / "reads" / f"{read['id']}.json").write_text(json.dumps(read, ensure_ascii=False), encoding="utf-8")
     return {k: read[k] for k in SUMMARY_KEYS}
